@@ -3,7 +3,7 @@
   "title": "A thin space in text sets a full space",
   "body": "`doc::Builder::inline_command` turns `\\,` in running text into `Inline::Tie`, a full interword space that does not break. LaTeX sets a thin space there, a sixth of an em, as in `5\\,km`.\n\n## Proposal\n\n`doc::Inline` gains a kern of fixed width, and `layout::paragraph::set` sets it as a box.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
@@ -13,16 +13,19 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.747289567Z",
-  "updated_at": "2026-11-24T21:17:43.747289567Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-24T21:26:38.275468853Z",
+  "closed_at": "2026-11-24T21:26:38.275468853Z",
+  "close_reason": "Fixed in ae15111: `\\,` produces `doc::Inline::Kern` of a sixth of an em.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "ae15111",
+      "branch": "dev"
+    }
   }
 }

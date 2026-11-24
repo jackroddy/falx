@@ -1,0 +1,12 @@
+[package]
+name = "falx-gui"
+version = "0.1.0"
+description = "a viewer for falx documents: the render of a file, redrawn when the file is saved"
+readme = "../../README.md"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]
+falx = { path = "../falx", version = "0.1.0" }

@@ -1,0 +1,43 @@
+#!/bin/sh
+# Build falx's CLI or GUI if its source changed, then run it. Run as falx
+# or falx-gui, it runs the release build. Run as falx-dev or falx-gui-dev,
+# it runs the debug build. The script reports a failed build with
+# notify-send, because a launch from the app menu has no terminal.
+#
+# The script stays in the caller's directory, so a relative path given to
+# falx render still names the caller's file.
+
+set -u
+
+PATH=$HOME/.cargo/bin:$PATH
+repo=$(dirname "$(dirname "$(readlink -f "$0")")")
+name=$(basename "$0")
+
+case $name in
+falx-gui*)
+    package=falx-gui
+    bin=falx-gui
+    ;;
+*)
+    package=falx-cli
+    bin=falx
+    ;;
+esac
+
+case $name in
+*-dev)
+    profile=debug
+    flags=
+    ;;
+*)
+    profile=release
+    flags=--release
+    ;;
+esac
+
+if ! log=$(cargo build -q $flags --manifest-path "$repo/Cargo.toml" -p "$package" 2>&1); then
+    printf '%s\n' "$log" >&2
+    notify-send -u critical "$name did not build" "$(printf '%s\n' "$log" | tail -n 8)"
+    exit 1
+fi
+exec "$repo/target/$profile/$bin" "$@"

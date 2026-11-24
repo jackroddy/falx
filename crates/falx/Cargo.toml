@@ -1,0 +1,11 @@
+[package]
+name = "falx"
+version = "0.1.0"
+description = "almost LaTeX: typesets documents written in a strict subset of LaTeX"
+readme = "../../README.md"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[dependencies]

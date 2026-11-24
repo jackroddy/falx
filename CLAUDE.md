@@ -1,0 +1,90 @@
+# falx
+
+falx is almost LaTeX. It reads a document written in a strict subset of LaTeX
+and typesets it to PDF. It is a cargo workspace of three crates under
+`crates/`. `falx` is the library. `falx-cli` builds the `falx` command, which
+checks and renders files. `falx-gui` builds `falx-gui`, a viewer that redraws a
+document when its file is saved.
+
+Work and facts live in foam, not here. `foam ready` lists what is open, and
+`foam memories` lists what earlier sessions found. This file holds the rules.
+
+## The language
+
+A falx document is a LaTeX document. The core rule is that every file falx
+accepts also compiles with `pdflatex`, given the preamble the file declares.
+Hold to this rule unless it starts to block a feature, and raise it with Jack
+when it does.
+
+falx keeps the math syntax, structure commands such as `\section` and `\label`,
+and paragraph line breaking from LaTeX. It drops the rest. There is no macro
+expansion language, no catcodes, no package system and no second compile pass
+for references.
+
+falx reads a fixed set of commands and environments, and `doc` gives each one
+its meaning. A command falx does not know is an error with a line and column,
+never something to skip. Skipping it would let a file render in falx and fail
+in LaTeX, or render differently in each.
+
+The preamble names packages with `\usepackage`. falx accepts the packages
+whose commands it implements and rejects the rest.
+
+## Layers
+
+- `lang` turns source text into a syntax tree. Every node carries its byte
+  span, and every error names a line and column.
+- `doc` turns the tree into a document. It gives commands their meaning,
+  numbers sections, equations and figures, and resolves references.
+- `text`, `math` and `fonts` shape text and lay out formulas. They know
+  nothing about documents. Another program can use them to set a label or a
+  formula.
+- `layout` breaks paragraphs into lines and lines into pages.
+- `render` draws pages to PDF, or to an image for the viewer.
+
+`lang`, `doc` and `layout` never touch a file or a screen, so they carry the
+unit tests.
+
+The `falx` crate is a library. `falx-cli` and `falx-gui` are programs built on
+it. The library takes values and returns values. Code that reads a file,
+writes to disk or opens a window goes in a program crate, never in `falx`. A
+figure's image bytes reach the library from the program that read them.
+
+The library has no GUI dependencies.
+
+## Running falx
+
+`scripts/launch` builds falx if its source changed, then runs it. Linked as
+`falx` or `falx-gui`, it runs the release build. Linked as `falx-dev` or
+`falx-gui-dev`, it runs the debug build.
+
+## Branches
+
+All working changes go on `dev`. Do not open a feature branch unless Jack asks
+for one.
+
+`main` carries releases and nothing else.
+
+## Releases
+
+Each crate follows [semantic versioning](https://semver.org/spec/v2.0.0.html)
+on its own. While a crate is below 1.0, a breaking change takes the minor
+number. A change moves only the version of the crate it changes.
+
+Tag every release, annotated, as `<crate>-vMAJOR.MINOR.PATCH`, on the commit
+that was published.
+
+## Formatting
+
+`rustfmt` is the format. Run `cargo fmt --all` before committing.
+
+## Changelog
+
+Each crate keeps a `CHANGELOG.md` in its own directory, following
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Anything that changes
+what a user of that crate sees goes under `[Unreleased]` in the commit that
+changes it.
+
+## Temporary files
+
+Scratch goes in `tmp-claude/` at the root, one directory per task, and never
+into git.

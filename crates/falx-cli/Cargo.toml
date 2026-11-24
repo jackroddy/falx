@@ -1,0 +1,16 @@
+[package]
+name = "falx-cli"
+version = "0.1.0"
+description = "the falx command: checks falx documents and renders them to PDF"
+readme = "../../README.md"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "falx"
+path = "src/main.rs"
+
+[dependencies]
+falx = { path = "../falx", version = "0.1.0" }

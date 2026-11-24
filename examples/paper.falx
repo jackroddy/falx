@@ -1,0 +1,61 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,graphicx}
+
+\title{Almost \LaTeX: a first falx document}
+\author{A. Author \and B. Author}
+\date{24 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+This document exercises what the first version of falx sets: sections,
+paragraphs, inline and display math, a figure, lists and references. It
+also compiles with \texttt{pdflatex}.
+\end{abstract}
+
+\section{Introduction}
+Typesetting a paper should not need a macro language. falx reads a fixed
+set of commands, so an unknown one is an error at a line and column rather
+than a page of cryptic output. Section~\ref{sec:math} shows formulas, and
+Figure~\ref{fig:gradient} shows an image.
+
+A second paragraph is indented, as \LaTeX\ indents it. Quotes ``look like
+this'' and dashes come in two sizes: pages 3--5, and a pause --- like this.
+
+\section{Mathematics}\label{sec:math}
+Inline math such as $e^{i\pi} + 1 = 0$ and $\sqrt{a^2 + b^2}$ sits in the
+line. A display formula stands apart:
+\[
+  \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}.
+\]
+A numbered equation can be referenced:
+\begin{equation}
+  \sum_{k=1}^{n} k = \frac{n(n+1)}{2} \label{eq:sum}
+\end{equation}
+Equation~\eqref{eq:sum} is Gauss's sum.
+
+\subsection{Lists}
+\begin{itemize}
+  \item The first item.
+  \item The second item, which is long enough to wrap onto a second line
+        so that the hanging indent shows.
+\end{itemize}
+\begin{enumerate}
+  \item One.
+  \item Two.
+\end{enumerate}
+
+\section{Figures}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.6\linewidth]{gradient.png}
+  \caption{A gradient, embedded from a PNG file.}
+  \label{fig:gradient}
+\end{figure}
+
+\begin{quote}
+A quotation is set narrower than the text around it.
+\end{quote}
+
+\end{document}

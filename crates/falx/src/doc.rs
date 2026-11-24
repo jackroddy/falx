@@ -134,7 +134,22 @@ pub enum Inline {
     /// A space that does not break.
     Tie,
     LineBreak,
+    /// Fixed space that does not break, in ems.
+    Kern(f32),
     Math(Formula),
+    /// A `\ref` or `\eqref`, which `build` replaces with the number it
+    /// names before it returns.
+    Ref(Reference),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Reference {
+    pub key: String,
+    /// True for `\eqref`, which puts the number in parentheses.
+    pub paren: bool,
+    /// The style of the text around it, which the number takes.
+    pub style: Style,
+    pub span: Span,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -220,13 +235,6 @@ struct Builder {
     /// last numbered.
     current: String,
     labels: HashMap<String, String>,
-    refs: Vec<Ref>,
-}
-
-struct Ref {
-    key: String,
-    paren: bool,
-    span: Span,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -682,21 +690,18 @@ impl Builder {
                 );
                 return Ok(());
             }
-            " " | "," => {
-                out.push(if c.name == " " {
-                    Inline::Space
-                } else {
-                    Inline::Tie
-                });
+            " " => {
+                out.push(Inline::Space);
                 return Ok(());
             }
-            "quad" | "qquad" => {
-                let em = if c.name == "quad" {
-                    "\u{2003}"
-                } else {
-                    "\u{2003}\u{2003}"
+            "," | "quad" | "qquad" => {
+                let ems = match c.name {
+                    // \thinspace is a sixth of an em
+                    "," => 1.0 / 6.0,
+                    "quad" => 1.0,
+                    _ => 2.0,
                 };
-                out.push(Inline::Text(em.to_string(), style));
+                out.push(Inline::Kern(ems));
                 return Ok(());
             }
             "\\" => {
@@ -709,13 +714,12 @@ impl Builder {
                 return Ok(());
             }
             "ref" | "eqref" => {
-                self.refs.push(Ref {
+                out.push(Inline::Ref(Reference {
                     key: required(c, 0).raw().to_string(),
                     paren: c.name == "eqref",
+                    style,
                     span: c.span.clone(),
-                });
-                // a placeholder that `resolve` replaces
-                out.push(Inline::Text(format!("\u{0}{}", self.refs.len() - 1), style));
+                }));
                 return Ok(());
             }
             name => {
@@ -767,31 +771,27 @@ impl Builder {
         Ok(())
     }
 
-    fn resolve_inlines(&self, inlines: &mut [Inline]) -> Result<(), Error> {
-        for inline in inlines {
-            let Inline::Text(text, _) = inline else {
+    fn resolve_inlines(&self, inlines: &mut Vec<Inline>) -> Result<(), Error> {
+        let mut resolved = Vec::with_capacity(inlines.len());
+        for inline in inlines.drain(..) {
+            let Inline::Ref(r) = inline else {
+                resolved.push(inline);
                 continue;
             };
-            while let Some(at) = text.find('\u{0}') {
-                let digits = text[at + 1..]
-                    .find(|c: char| !c.is_ascii_digit())
-                    .map_or(text.len(), |i| at + 1 + i);
-                let index: usize = text[at + 1..digits].parse().expect("a placeholder index");
-                let r = &self.refs[index];
-                let Some(number) = self.labels.get(&r.key) else {
-                    return Err(Error::new(
-                        format!("no `\\label{{{}}}` matches this", r.key),
-                        r.span.clone(),
-                    ));
-                };
-                let number = if r.paren {
-                    format!("({number})")
-                } else {
-                    number.clone()
-                };
-                text.replace_range(at..digits, &number);
-            }
+            let Some(number) = self.labels.get(&r.key) else {
+                return Err(Error::new(
+                    format!("no `\\label{{{}}}` matches this", r.key),
+                    r.span,
+                ));
+            };
+            let number = if r.paren {
+                format!("({number})")
+            } else {
+                number.clone()
+            };
+            push_text(&mut resolved, &number, r.style);
         }
+        *inlines = resolved;
         Ok(())
     }
 }
@@ -928,6 +928,8 @@ mod tests {
                 Inline::Space => " ".into(),
                 Inline::Tie => "~".into(),
                 Inline::LineBreak => "\n".into(),
+                Inline::Kern(_) => "_".into(),
+                Inline::Ref(_) => "?".into(),
                 Inline::Math(f) => format!("${}$", f.source),
             })
             .collect()
@@ -1025,6 +1027,35 @@ mod tests {
             panic!()
         };
         assert_eq!(text(inlines), "Figure~1.");
+    }
+
+    #[test]
+    fn thin_space_and_quad_are_kerns() {
+        let d = doc("5\\,km\\quad x");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let kerns: Vec<f32> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Kern(ems) => Some(*ems),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(kerns, [1.0 / 6.0, 1.0]);
+    }
+
+    #[test]
+    fn a_reference_takes_the_style_around_it() {
+        let d = doc("\\textbf{see \\ref{s}}\\section{S}\\label{s}");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let bold = Style {
+            bold: true,
+            ..Style::default()
+        };
+        assert_eq!(inlines.last(), Some(&Inline::Text("1".into(), bold)));
     }
 
     #[test]

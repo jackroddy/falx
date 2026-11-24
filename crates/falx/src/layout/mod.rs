@@ -249,7 +249,7 @@ impl Setter<'_> {
                 let mut all = Vec::new();
                 for (i, author) in authors.iter().enumerate() {
                     if i > 0 {
-                        all.push(Inline::Text("\u{2003}\u{2003}".into(), Style::default()));
+                        all.push(Inline::Kern(2.0));
                     }
                     all.extend(author.iter().cloned());
                 }

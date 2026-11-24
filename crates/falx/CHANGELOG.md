@@ -29,3 +29,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   text can be selected, and with PNG and JPEG figures. `render::raster`
   draws one page to an RGBA pixel buffer for a viewer.
 - `Document::images` lists the images a document's figures embed.
+
+### Fixed
+
+- `\,` in text sets a thin space, a sixth of an em, in place of a full
+  space that does not break. `\quad` and `\qquad` set one and two ems.
+- A `\ref` number takes the style of the text around it.

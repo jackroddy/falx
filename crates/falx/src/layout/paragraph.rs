@@ -96,6 +96,8 @@ pub fn set(
                 let (w, y, z) = space(fonts, size, last_text);
                 push(glue(w, y, z), None);
             }
+            Inline::Kern(ems) => push(Item::Box { width: ems * size }, None),
+            Inline::Ref(_) => unreachable!("doc::build resolves every reference"),
             Inline::LineBreak => {
                 push(penalty(FORBIDDEN), None);
                 push(fil, None);

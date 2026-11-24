@@ -3,8 +3,9 @@
 use crate::doc::{Inline, Style};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
+use crate::lang::Span;
 use crate::layout::lines::{self, FIL, FORBIDDEN, FORCED, Item};
-use crate::layout::{Line, Mark};
+use crate::layout::{Kind, Line, Mark};
 use crate::math::{self, MathBox};
 use crate::text;
 
@@ -69,14 +70,17 @@ pub fn set(
     let mut last_text: Option<(&str, Style)> = None;
     for inline in inlines {
         match inline {
-            Inline::Text(t, style) => {
+            Inline::Text(t, style, source) => {
                 let shaped = text::shape(fonts, face(*style), size, t);
                 let piece = Piece {
-                    marks: vec![Mark::Glyphs {
+                    marks: vec![Mark {
                         x: 0.0,
                         y: 0.0,
-                        glyphs: shaped.glyphs,
-                        text: shaped.text,
+                        source: source.clone(),
+                        kind: Kind::Glyphs {
+                            glyphs: shaped.glyphs,
+                            text: shaped.text,
+                        },
                     }],
                     height: size * STRUT_HEIGHT,
                     depth: size * STRUT_DEPTH,
@@ -111,7 +115,13 @@ pub fn set(
                     )
                 })?;
                 let width = set.width;
-                push(Item::Box { width }, Some(math_piece(set)));
+                let (height, depth) = (set.height, set.depth);
+                let piece = Piece {
+                    marks: math_marks(set, formula.span()),
+                    height,
+                    depth,
+                };
+                push(Item::Box { width }, Some(piece));
                 last_text = None;
             }
         }
@@ -180,32 +190,29 @@ pub fn set(
 }
 
 /// The marks of a formula, relative to its start on the baseline.
-pub fn math_marks(set: MathBox) -> Vec<Mark> {
+pub fn math_marks(set: MathBox, source: Span) -> Vec<Mark> {
     let mut marks = Vec::with_capacity(1 + set.rules.len());
-    marks.push(Mark::Glyphs {
+    marks.push(Mark {
         x: 0.0,
         y: 0.0,
-        glyphs: set.glyphs,
-        text: set.text,
+        source: source.clone(),
+        kind: Kind::Glyphs {
+            glyphs: set.glyphs,
+            text: set.text,
+        },
     });
     for rule in set.rules {
-        marks.push(Mark::Rule {
+        marks.push(Mark {
             x: rule.x,
             y: rule.y,
-            width: rule.width,
-            height: rule.height,
+            source: source.clone(),
+            kind: Kind::Rule {
+                width: rule.width,
+                height: rule.height,
+            },
         });
     }
     marks
-}
-
-fn math_piece(set: MathBox) -> Piece {
-    let (height, depth) = (set.height, set.depth);
-    Piece {
-        marks: math_marks(set),
-        height,
-        depth,
-    }
 }
 
 // the extent of plain TeX's \strut, which every line has at least

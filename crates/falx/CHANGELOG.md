@@ -7,6 +7,20 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- Every `layout::Mark` carries `source`, the span of source it sets.
+  Marks falx adds itself, such as page numbers, have an empty span.
+- `layout::source_at` finds the source under a point on a page, and
+  `layout::place_of` finds the page and rectangle where a source offset
+  is drawn. `Mark::bounds` gives the rectangle a mark covers.
+- `doc::Inline::Text` carries the span of the source it came from.
+
+### Changed
+
+- `layout::Mark` is a struct with `x`, `y`, `source` and a `kind`. The
+  glyphs, rule or image it draws moved to `layout::Kind`.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

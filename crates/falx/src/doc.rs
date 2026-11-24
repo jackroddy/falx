@@ -127,9 +127,18 @@ pub struct Formula {
     pub start: usize,
 }
 
+impl Formula {
+    /// The bytes of the source the formula spans.
+    pub fn span(&self) -> Span {
+        self.start..self.start + self.source.len()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Inline {
-    Text(String, Style),
+    /// Text, its style, and the source it came from. Text that falx
+    /// adds, such as a figure's "Figure 1:", has an empty span.
+    Text(String, Style, Span),
     Space,
     /// A space that does not break.
     Tie,
@@ -398,7 +407,11 @@ impl Builder {
                 };
                 let date = match &self.date {
                     Some(date) => date.clone(),
-                    None => vec![Inline::Text(self.today.clone(), Style::default())],
+                    None => vec![Inline::Text(
+                        self.today.clone(),
+                        Style::default(),
+                        c.span.clone(),
+                    )],
                 };
                 return Ok(Some(Block::Title {
                     title,
@@ -597,7 +610,7 @@ impl Builder {
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
         match node {
-            Node::Text(text, _) => push_text(out, &typography(text), style),
+            Node::Text(text, span) => push_text(out, &typography(text), style, span),
             Node::Space(_) => {
                 if !matches!(
                     out.last(),
@@ -687,6 +700,7 @@ impl Builder {
                         mono: true,
                         ..style
                     },
+                    &c.span,
                 );
                 return Ok(());
             }
@@ -729,7 +743,7 @@ impl Builder {
                 ));
             }
         };
-        push_text(out, text, style);
+        push_text(out, text, style, &c.span);
         Ok(())
     }
 
@@ -789,7 +803,7 @@ impl Builder {
             } else {
                 number.clone()
             };
-            push_text(&mut resolved, &number, r.style);
+            push_text(&mut resolved, &number, r.style, &r.span);
         }
         *inlines = resolved;
         Ok(())
@@ -883,14 +897,17 @@ fn trim(mut inlines: Vec<Inline>) -> Vec<Inline> {
     inlines
 }
 
-fn push_text(out: &mut Vec<Inline>, text: &str, style: Style) {
-    if let Some(Inline::Text(last, last_style)) = out.last_mut()
+// text joins the text before it when the styles match, and the span
+// grows to cover both
+fn push_text(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
+    if let Some(Inline::Text(last, last_style, last_span)) = out.last_mut()
         && *last_style == style
     {
         last.push_str(text);
+        last_span.end = span.end;
         return;
     }
-    out.push(Inline::Text(text.to_string(), style));
+    out.push(Inline::Text(text.to_string(), style, span.clone()));
 }
 
 // the TeX ligatures the fonts leave to the input: dashes and quotes
@@ -924,7 +941,7 @@ mod tests {
         inlines
             .iter()
             .map(|i| match i {
-                Inline::Text(t, _) => t.clone(),
+                Inline::Text(t, ..) => t.clone(),
                 Inline::Space => " ".into(),
                 Inline::Tie => "~".into(),
                 Inline::LineBreak => "\n".into(),
@@ -990,9 +1007,16 @@ mod tests {
             panic!()
         };
         assert_eq!(text(inlines), "\u{201c}A\u{201d} \u{2014} b c d~e");
-        assert!(inlines.contains(&Inline::Text("c".into(), Style::default())));
-        assert!(inlines.contains(&Inline::Text(
-            "d".into(),
+        let styled: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, s, _) => Some((t.as_str(), *s)),
+                _ => None,
+            })
+            .collect();
+        assert!(styled.contains(&("c", Style::default())));
+        assert!(styled.contains(&(
+            "d",
             Style {
                 bold: true,
                 ..Style::default()
@@ -1055,7 +1079,7 @@ mod tests {
             bold: true,
             ..Style::default()
         };
-        assert_eq!(inlines.last(), Some(&Inline::Text("1".into(), bold)));
+        assert!(matches!(inlines.last(), Some(Inline::Text(t, s, _)) if t == "1" && *s == bold));
     }
 
     #[test]

@@ -5,16 +5,18 @@
 mod lines;
 mod pages;
 mod paragraph;
+mod source;
 
 use std::collections::HashMap;
 
 use crate::doc::{Block, Document, Image as Figure, Inline, Item, Style, Width};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
-use crate::lang::Error;
+use crate::lang::{Error, Span};
 use crate::math;
 use crate::text::{self, Glyph};
 use paragraph::Align;
+pub use source::{Rect, place_of, source_at};
 
 /// One page of a typeset document, in points with y down from the top.
 #[derive(Clone, Debug)]
@@ -26,27 +28,26 @@ pub struct Page {
 
 /// Something drawn on a page.
 #[derive(Clone, Debug)]
-pub enum Mark {
-    /// Glyphs whose positions are relative to `x` and the baseline `y`.
+pub struct Mark {
+    pub x: f32,
+    pub y: f32,
+    /// The bytes of the source this mark sets. Marks that falx adds,
+    /// such as page numbers, have an empty span.
+    pub source: Span,
+    pub kind: Kind,
+}
+
+/// What a mark draws.
+#[derive(Clone, Debug)]
+pub enum Kind {
+    /// Glyphs placed relative to the mark's `x` and its baseline `y`.
     /// Each glyph's `text` is a range into `text`.
-    Glyphs {
-        x: f32,
-        y: f32,
-        glyphs: Vec<Glyph>,
-        text: String,
-    },
-    /// A filled rectangle with its top-left corner at `x`, `y`.
-    Rule {
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-    },
+    Glyphs { glyphs: Vec<Glyph>, text: String },
+    /// A filled rectangle with its top-left corner at the mark's `x`, `y`.
+    Rule { width: f32, height: f32 },
     /// An image from the document's images, with its top-left corner at
-    /// `x`, `y`.
+    /// the mark's `x`, `y`.
     Image {
-        x: f32,
-        y: f32,
         width: f32,
         height: f32,
         path: String,
@@ -54,39 +55,19 @@ pub enum Mark {
 }
 
 impl Mark {
-    pub fn shifted(self, dx: f32, dy: f32) -> Mark {
-        match self {
-            Mark::Glyphs { x, y, glyphs, text } => Mark::Glyphs {
-                x: x + dx,
-                y: y + dy,
-                glyphs,
-                text,
-            },
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => Mark::Rule {
-                x: x + dx,
-                y: y + dy,
-                width,
-                height,
-            },
-            Mark::Image {
-                x,
-                y,
-                width,
-                height,
-                path,
-            } => Mark::Image {
-                x: x + dx,
-                y: y + dy,
-                width,
-                height,
-                path,
-            },
+    fn glyphs(x: f32, y: f32, glyphs: Vec<Glyph>, text: String, source: Span) -> Mark {
+        Mark {
+            x,
+            y,
+            source,
+            kind: Kind::Glyphs { glyphs, text },
         }
+    }
+
+    pub fn shifted(mut self, dx: f32, dy: f32) -> Mark {
+        self.x += dx;
+        self.y += dy;
+        self
     }
 }
 
@@ -205,13 +186,14 @@ pub fn layout(
             sizes.normal,
             &(number + 1).to_string(),
         );
-        page.marks.push(Mark::Glyphs {
-            x: (width - shaped.width) / 2.0,
+        page.marks.push(Mark::glyphs(
+            (width - shaped.width) / 2.0,
             // LaTeX's footskip is 30pt below the text block
-            y: top + sizes.text_height + 30.0,
-            glyphs: shaped.glyphs,
-            text: shaped.text,
-        });
+            top + sizes.text_height + 30.0,
+            shaped.glyphs,
+            shaped.text,
+            0..0,
+        ));
     }
     Ok(pages)
 }
@@ -265,7 +247,7 @@ impl Setter<'_> {
                     ..Style::default()
                 };
                 self.set(
-                    &[Inline::Text("Abstract".into(), bold)],
+                    &[Inline::Text("Abstract".into(), bold, 0..0)],
                     small,
                     left,
                     width,
@@ -299,19 +281,20 @@ impl Setter<'_> {
                 })?;
                 let (height, depth) = (set.height, set.depth);
                 let x = left + (width - set.width) / 2.0;
-                let mut marks: Vec<Mark> = paragraph::math_marks(set)
+                let mut marks: Vec<Mark> = paragraph::math_marks(set, formula.span())
                     .into_iter()
                     .map(|m| m.shifted(x, 0.0))
                     .collect();
                 if let Some(number) = number {
                     let shaped =
                         text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
-                    marks.push(Mark::Glyphs {
-                        x: left + width - shaped.width,
-                        y: 0.0,
-                        glyphs: shaped.glyphs,
-                        text: shaped.text,
-                    });
+                    marks.push(Mark::glyphs(
+                        left + width - shaped.width,
+                        0.0,
+                        shaped.glyphs,
+                        shaped.text,
+                        0..0,
+                    ));
                 }
                 // LaTeX's \predisplaypenalty forbids a page break just
                 // before a display
@@ -405,12 +388,13 @@ impl Setter<'_> {
         let title: Vec<Inline> = title
             .iter()
             .map(|i| match i {
-                Inline::Text(t, style) => Inline::Text(
+                Inline::Text(t, style, source) => Inline::Text(
                     t.clone(),
                     Style {
                         bold: true,
                         ..*style
                     },
+                    source.clone(),
                 ),
                 other => other.clone(),
             })
@@ -420,12 +404,9 @@ impl Setter<'_> {
         self.entries.push(Entry::Skip(above));
         let mut lines = paragraph::set(self.fonts, &title, size, width, indent, Align::Left)?;
         if let (Some(lead), Some(first)) = (lead, lines.first_mut()) {
-            first.marks.push(Mark::Glyphs {
-                x: 0.0,
-                y: 0.0,
-                glyphs: lead.glyphs,
-                text: lead.text,
-            });
+            first
+                .marks
+                .push(Mark::glyphs(0.0, 0.0, lead.glyphs, lead.text, 0..0));
         }
         for line in lines {
             self.push_line(line, left, size);
@@ -475,12 +456,7 @@ impl Setter<'_> {
                     let shaped = text::shape(self.fonts, Face::Regular, size, &text);
                     let w = shaped.width;
                     Some((
-                        vec![Mark::Glyphs {
-                            x: 0.0,
-                            y: 0.0,
-                            glyphs: shaped.glyphs,
-                            text: shaped.text,
-                        }],
+                        vec![Mark::glyphs(0.0, 0.0, shaped.glyphs, shaped.text, 0..0)],
                         w,
                     ))
                 }
@@ -524,21 +500,24 @@ impl Setter<'_> {
         let mut marks = Vec::new();
         let mut y = 0.0;
         let gap = size;
-        let mut row: Vec<(f32, f32, &str)> = Vec::new();
-        let flush = |row: &mut Vec<(f32, f32, &str)>, y: &mut f32, marks: &mut Vec<Mark>| {
+        let mut row: Vec<(f32, f32, &str, &Span)> = Vec::new();
+        let flush = |row: &mut Vec<(f32, f32, &str, &Span)>, y: &mut f32, marks: &mut Vec<Mark>| {
             if row.is_empty() {
                 return;
             }
             let total: f32 = row.iter().map(|r| r.0).sum::<f32>() + gap * (row.len() - 1) as f32;
             let tallest = row.iter().map(|r| r.1).fold(0.0, f32::max);
             let mut x = (width - total).max(0.0) / 2.0;
-            for (w, h, path) in row.drain(..) {
-                marks.push(Mark::Image {
+            for (w, h, path, source) in row.drain(..) {
+                marks.push(Mark {
                     x,
                     y: *y + tallest - h,
-                    width: w,
-                    height: h,
-                    path: path.to_string(),
+                    source: source.clone(),
+                    kind: Kind::Image {
+                        width: w,
+                        height: h,
+                        path: path.to_string(),
+                    },
                 });
                 x += w + gap;
             }
@@ -561,14 +540,14 @@ impl Setter<'_> {
             if !row.is_empty() && used + w > width {
                 flush(&mut row, &mut y, &mut marks);
             }
-            row.push((w, h, &figure.path));
+            row.push((w, h, &figure.path, &figure.span));
         }
         flush(&mut row, &mut y, &mut marks);
         if let Some(caption) = caption {
             // \abovecaptionskip
             y += 10.0;
             let mut inlines = vec![
-                Inline::Text(format!("Figure {number}:"), Style::default()),
+                Inline::Text(format!("Figure {number}:"), Style::default(), 0..0),
                 Inline::Space,
             ];
             inlines.extend(caption.iter().cloned());
@@ -593,7 +572,11 @@ fn label_width(line: &Line) -> f32 {
     line.marks
         .iter()
         .map(|m| match m {
-            Mark::Glyphs { x, glyphs, .. } => glyphs.last().map_or(0.0, |g| x + g.x + g.advance),
+            Mark {
+                x,
+                kind: Kind::Glyphs { glyphs, .. },
+                ..
+            } => glyphs.last().map_or(0.0, |g| x + g.x + g.advance),
             _ => 0.0,
         })
         .fold(0.0, f32::max)

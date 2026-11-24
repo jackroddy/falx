@@ -14,7 +14,7 @@ use krilla::text::{Font as PdfFont, GlyphId, KrillaGlyph};
 
 use crate::fonts::{Face, Fonts};
 use crate::image::{Format, Image};
-use crate::layout::{Mark, Page};
+use crate::layout::{Kind, Mark, Page};
 use crate::text::Glyph;
 
 /// The pages as a PDF, one PDF page to each. Text is set in the
@@ -64,8 +64,9 @@ struct Drawing<'a> {
 
 impl<'a> Drawing<'a> {
     fn mark(&mut self, surface: &mut Surface, mark: &'a Mark) -> Result<(), String> {
-        match mark {
-            Mark::Glyphs { x, y, glyphs, text } => {
+        let (x, y) = (&mark.x, &mark.y);
+        match &mark.kind {
+            Kind::Glyphs { glyphs, text } => {
                 let mut start = 0;
                 while start < glyphs.len() {
                     let (face, size) = (glyphs[start].face, glyphs[start].size);
@@ -78,12 +79,7 @@ impl<'a> Drawing<'a> {
                     start += len;
                 }
             }
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => {
+            Kind::Rule { width, height } => {
                 if let Some(rect) = Rect::from_xywh(*x, *y, *width, *height) {
                     let mut builder = PathBuilder::new();
                     builder.push_rect(rect);
@@ -94,9 +90,7 @@ impl<'a> Drawing<'a> {
                     }
                 }
             }
-            Mark::Image {
-                x,
-                y,
+            Kind::Image {
                 width,
                 height,
                 path,

@@ -8,7 +8,7 @@ use zune_jpeg::zune_core::bytestream::ZCursor;
 
 use crate::fonts::Fonts;
 use crate::image::{Format, Image};
-use crate::layout::{Mark, Page};
+use crate::layout::{Kind, Page};
 
 /// A page drawn to pixels.
 pub struct Raster {
@@ -43,8 +43,9 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
     black.anti_alias = true;
 
     for mark in &page.marks {
-        match mark {
-            Mark::Glyphs { x, y, glyphs, .. } => {
+        let (x, y) = (mark.x, mark.y);
+        match &mark.kind {
+            Kind::Glyphs { glyphs, .. } => {
                 for g in glyphs {
                     let face = fonts.typeface(g.face).face();
                     let mut outline = Outline(PathBuilder::new());
@@ -64,20 +65,13 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
                     pixmap.fill_path(&path, &black, FillRule::Winding, place, None);
                 }
             }
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => {
+            Kind::Rule { width, height } => {
                 let rect = Rect::from_xywh(x * scale, y * scale, width * scale, height * scale);
                 if let Some(rect) = rect {
                     pixmap.fill_rect(rect, &black, Transform::identity(), None);
                 }
             }
-            Mark::Image {
-                x,
-                y,
+            Kind::Image {
                 width,
                 height,
                 path,

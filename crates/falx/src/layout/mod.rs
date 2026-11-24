@@ -1,1 +1,626 @@
+//! Typesetting a document onto pages: paragraphs into lines, blocks into
+//! a vertical list, and the list onto pages. The dimensions are LaTeX's
+//! `article` class and its `size10.clo` to `size12.clo`.
+
 mod lines;
+mod pages;
+mod paragraph;
+
+use std::collections::HashMap;
+
+use crate::doc::{Block, Document, Image as Figure, Inline, Item, Style, Width};
+use crate::fonts::{Face, Fonts};
+use crate::image::Image;
+use crate::lang::Error;
+use crate::math;
+use crate::text::{self, Glyph};
+use paragraph::Align;
+
+/// One page of a typeset document, in points with y down from the top.
+#[derive(Clone, Debug)]
+pub struct Page {
+    pub width: f32,
+    pub height: f32,
+    pub marks: Vec<Mark>,
+}
+
+/// Something drawn on a page.
+#[derive(Clone, Debug)]
+pub enum Mark {
+    /// Glyphs whose positions are relative to `x` and the baseline `y`.
+    /// Each glyph's `text` is a range into `text`.
+    Glyphs {
+        x: f32,
+        y: f32,
+        glyphs: Vec<Glyph>,
+        text: String,
+    },
+    /// A filled rectangle with its top-left corner at `x`, `y`.
+    Rule {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+    },
+    /// An image from the document's images, with its top-left corner at
+    /// `x`, `y`.
+    Image {
+        x: f32,
+        y: f32,
+        width: f32,
+        height: f32,
+        path: String,
+    },
+}
+
+impl Mark {
+    pub fn shifted(self, dx: f32, dy: f32) -> Mark {
+        match self {
+            Mark::Glyphs { x, y, glyphs, text } => Mark::Glyphs {
+                x: x + dx,
+                y: y + dy,
+                glyphs,
+                text,
+            },
+            Mark::Rule {
+                x,
+                y,
+                width,
+                height,
+            } => Mark::Rule {
+                x: x + dx,
+                y: y + dy,
+                width,
+                height,
+            },
+            Mark::Image {
+                x,
+                y,
+                width,
+                height,
+                path,
+            } => Mark::Image {
+                x: x + dx,
+                y: y + dy,
+                width,
+                height,
+                path,
+            },
+        }
+    }
+}
+
+/// A line of text: marks relative to the left edge of the text and
+/// the baseline, and its extent above and below the baseline.
+#[derive(Clone, Debug)]
+struct Line {
+    height: f32,
+    depth: f32,
+    marks: Vec<Mark>,
+}
+
+/// An entry of the vertical list that pages are cut from.
+#[derive(Clone, Debug)]
+enum Entry {
+    /// A line and the baseline-to-baseline distance it wants from the
+    /// line before.
+    Line(Line, f32),
+    /// Space that vanishes at the top of a page.
+    Skip(f32),
+    /// No page break between the entries on either side.
+    Keep,
+    Float(Float),
+    NewPage,
+}
+
+/// A figure: marks relative to its top-left corner at the left edge of
+/// the text.
+#[derive(Clone, Debug)]
+struct Float {
+    height: f32,
+    marks: Vec<Mark>,
+}
+
+/// The dimensions of a document's text block and its type sizes.
+#[derive(Clone, Copy, Debug)]
+struct Sizes {
+    normal: f32,
+    small: f32,
+    large: f32,
+    huge: f32,
+    larger: f32,
+    text_width: f32,
+    text_height: f32,
+    par_indent: f32,
+}
+
+impl Sizes {
+    // size10.clo, size11.clo and size12.clo, letter paper
+    fn new(normal: f32) -> Sizes {
+        let (small, large, larger, huge, text_width, text_height, par_indent) = if normal >= 12.0 {
+            (10.95, 14.4, 17.28, 20.74, 390.0, 563.0, 18.0)
+        } else if normal >= 11.0 {
+            (10.0, 12.0, 14.4, 17.28, 360.0, 568.0, 17.0)
+        } else {
+            (9.0, 12.0, 14.4, 17.28, 345.0, 550.0, 15.0)
+        };
+        Sizes {
+            normal,
+            small,
+            large,
+            larger,
+            huge,
+            text_width,
+            text_height,
+            par_indent,
+        }
+    }
+}
+
+// the baselineskip LaTeX pairs with each type size
+fn baseline_skip(size: f32) -> f32 {
+    match size {
+        10.0 => 12.0,
+        11.0 => 13.6,
+        12.0 => 14.5,
+        _ => size * 1.2,
+    }
+}
+
+/// Typeset `document` onto pages. `images` holds each image a figure
+/// names, by the path as written.
+pub fn layout(
+    document: &Document,
+    fonts: &Fonts,
+    images: &HashMap<String, Image>,
+) -> Result<Vec<Page>, Error> {
+    let sizes = Sizes::new(document.size);
+    let mut setter = Setter {
+        fonts,
+        images,
+        sizes,
+        entries: Vec::new(),
+        align: Align::Justify,
+        lists: 0,
+    };
+    setter.blocks(&document.blocks, 0.0, sizes.text_width, sizes.normal)?;
+    let (width, height) = document.paper.size();
+    let left = (width - sizes.text_width) / 2.0;
+    let top = (height - sizes.text_height) / 2.0;
+    let mut pages = pages::cut(
+        setter.entries,
+        pages::Frame {
+            width,
+            height,
+            left,
+            top,
+            text_height: sizes.text_height,
+            top_skip: sizes.normal,
+        },
+    );
+    for (number, page) in pages.iter_mut().enumerate() {
+        let shaped = text::shape(
+            fonts,
+            Face::Regular,
+            sizes.normal,
+            &(number + 1).to_string(),
+        );
+        page.marks.push(Mark::Glyphs {
+            x: (width - shaped.width) / 2.0,
+            // LaTeX's footskip is 30pt below the text block
+            y: top + sizes.text_height + 30.0,
+            glyphs: shaped.glyphs,
+            text: shaped.text,
+        });
+    }
+    Ok(pages)
+}
+
+struct Setter<'a> {
+    fonts: &'a Fonts,
+    images: &'a HashMap<String, Image>,
+    sizes: Sizes,
+    entries: Vec<Entry>,
+    align: Align,
+    /// How deep the lists being set are nested.
+    lists: usize,
+}
+
+impl Setter<'_> {
+    fn blocks(&mut self, blocks: &[Block], left: f32, width: f32, size: f32) -> Result<(), Error> {
+        for block in blocks {
+            self.block(block, left, width, size)?;
+        }
+        Ok(())
+    }
+
+    fn block(&mut self, block: &Block, left: f32, width: f32, size: f32) -> Result<(), Error> {
+        let em = size;
+        match block {
+            Block::Title {
+                title,
+                authors,
+                date,
+            } => {
+                let s = self.sizes;
+                self.entries.push(Entry::Skip(2.0 * em));
+                self.set(title, s.huge, left, width, 0.0, Align::Center)?;
+                self.entries.push(Entry::Skip(1.5 * em));
+                let mut all = Vec::new();
+                for (i, author) in authors.iter().enumerate() {
+                    if i > 0 {
+                        all.push(Inline::Text("\u{2003}\u{2003}".into(), Style::default()));
+                    }
+                    all.extend(author.iter().cloned());
+                }
+                self.set(&all, s.large, left, width, 0.0, Align::Center)?;
+                self.entries.push(Entry::Skip(em));
+                self.set(date, s.large, left, width, 0.0, Align::Center)?;
+                self.entries.push(Entry::Skip(1.5 * em));
+            }
+            Block::Abstract(blocks) => {
+                let small = self.sizes.small;
+                let bold = Style {
+                    bold: true,
+                    ..Style::default()
+                };
+                self.set(
+                    &[Inline::Text("Abstract".into(), bold)],
+                    small,
+                    left,
+                    width,
+                    0.0,
+                    Align::Center,
+                )?;
+                self.entries.push(Entry::Skip(0.5 * small));
+                let margin = 2.5 * em;
+                self.blocks(blocks, left + margin, width - 2.0 * margin, small)?;
+                self.entries.push(Entry::Skip(em));
+            }
+            Block::Heading {
+                level,
+                number,
+                title,
+            } => self.heading(*level, number.as_deref(), title, left, width)?,
+            Block::Paragraph { indent, inlines } => {
+                let indent = if *indent && self.align == Align::Justify {
+                    self.sizes.par_indent.min(1.5 * em)
+                } else {
+                    0.0
+                };
+                self.set(inlines, size, left, width, indent, self.align)?;
+            }
+            Block::Equation { number, formula } => {
+                let set = math::layout(self.fonts, &formula.source, true, size).map_err(|e| {
+                    Error::new(
+                        e.message,
+                        formula.start + e.span.start..formula.start + e.span.end,
+                    )
+                })?;
+                let (height, depth) = (set.height, set.depth);
+                let x = left + (width - set.width) / 2.0;
+                let mut marks: Vec<Mark> = paragraph::math_marks(set)
+                    .into_iter()
+                    .map(|m| m.shifted(x, 0.0))
+                    .collect();
+                if let Some(number) = number {
+                    let shaped =
+                        text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
+                    marks.push(Mark::Glyphs {
+                        x: left + width - shaped.width,
+                        y: 0.0,
+                        glyphs: shaped.glyphs,
+                        text: shaped.text,
+                    });
+                }
+                // LaTeX's \predisplaypenalty forbids a page break just
+                // before a display
+                self.entries.push(Entry::Keep);
+                self.entries.push(Entry::Skip(size));
+                self.entries.push(Entry::Line(
+                    Line {
+                        height: height.max(0.7 * size),
+                        depth: depth.max(0.3 * size),
+                        marks,
+                    },
+                    baseline_skip(size),
+                ));
+                self.entries.push(Entry::Skip(size));
+            }
+            Block::Figure {
+                number,
+                images,
+                caption,
+            } => {
+                let float = self.figure(number, images, caption.as_deref(), width, size)?;
+                self.entries.push(Entry::Float(float));
+            }
+            Block::List { ordered, items } => self.list(*ordered, items, left, width, size)?,
+            Block::Quote(blocks) => {
+                let margin = 2.5 * em;
+                self.entries.push(Entry::Skip(0.8 * size));
+                self.blocks(blocks, left + margin, width - 2.0 * margin, size)?;
+                self.entries.push(Entry::Skip(0.8 * size));
+            }
+            Block::Center(blocks) => {
+                let align = std::mem::replace(&mut self.align, Align::Center);
+                self.entries.push(Entry::Skip(0.8 * size));
+                self.blocks(blocks, left, width, size)?;
+                self.entries.push(Entry::Skip(0.8 * size));
+                self.align = align;
+            }
+            Block::PageBreak => self.entries.push(Entry::NewPage),
+        }
+        Ok(())
+    }
+
+    fn set(
+        &mut self,
+        inlines: &[Inline],
+        size: f32,
+        left: f32,
+        width: f32,
+        indent: f32,
+        align: Align,
+    ) -> Result<(), Error> {
+        let lines = paragraph::set(self.fonts, inlines, size, width, indent, align)?;
+        for line in lines {
+            self.push_line(line, left, size);
+        }
+        Ok(())
+    }
+
+    fn push_line(&mut self, mut line: Line, left: f32, size: f32) {
+        line.marks = line
+            .marks
+            .into_iter()
+            .map(|m| m.shifted(left, 0.0))
+            .collect();
+        self.entries.push(Entry::Line(line, baseline_skip(size)));
+    }
+
+    // article's \section is \Large bold with 3.5ex above and 2.3ex below,
+    // \subsection \large with 3.25ex and 1.5ex, and \subsubsection the
+    // body size with the same spaces as \subsection
+    fn heading(
+        &mut self,
+        level: u8,
+        number: Option<&str>,
+        title: &[Inline],
+        left: f32,
+        width: f32,
+    ) -> Result<(), Error> {
+        let s = self.sizes;
+        let size = match level {
+            1 => s.larger,
+            2 => s.large,
+            _ => s.normal,
+        };
+        let ex = 0.43 * s.normal;
+        let (above, below) = if level == 1 {
+            (3.5 * ex, 2.3 * ex)
+        } else {
+            (3.25 * ex, 1.5 * ex)
+        };
+        let title: Vec<Inline> = title
+            .iter()
+            .map(|i| match i {
+                Inline::Text(t, style) => Inline::Text(
+                    t.clone(),
+                    Style {
+                        bold: true,
+                        ..*style
+                    },
+                ),
+                other => other.clone(),
+            })
+            .collect();
+        let lead = number.map(|n| text::shape(self.fonts, Face::Bold, size, n));
+        let indent = lead.as_ref().map_or(0.0, |n| n.width + size);
+        self.entries.push(Entry::Skip(above));
+        let mut lines = paragraph::set(self.fonts, &title, size, width, indent, Align::Left)?;
+        if let (Some(lead), Some(first)) = (lead, lines.first_mut()) {
+            first.marks.push(Mark::Glyphs {
+                x: 0.0,
+                y: 0.0,
+                glyphs: lead.glyphs,
+                text: lead.text,
+            });
+        }
+        for line in lines {
+            self.push_line(line, left, size);
+            self.entries.push(Entry::Keep);
+        }
+        self.entries.push(Entry::Skip(below));
+        Ok(())
+    }
+
+    // LaTeX's list environment: \leftmargin 2.5em, labels set flush
+    // right \labelsep (0.5em) short of the text, \topsep 8pt and
+    // \itemsep 4pt at 10pt
+    fn list(
+        &mut self,
+        ordered: bool,
+        items: &[Item],
+        left: f32,
+        width: f32,
+        size: f32,
+    ) -> Result<(), Error> {
+        let em = size;
+        let margin = 2.5 * em;
+        let sep = 0.5 * em;
+        let depth = self.lists;
+        self.lists += 1;
+        self.entries.push(Entry::Skip(0.8 * size));
+        for (i, item) in items.iter().enumerate() {
+            if i > 0 {
+                self.entries.push(Entry::Skip(0.4 * size));
+            }
+            let first = self.entries.len();
+            self.blocks(&item.blocks, left + margin, width - margin, size)?;
+            let label = match &item.label {
+                Some(label) => paragraph::set(self.fonts, label, size, width, 0.0, Align::Left)?
+                    .into_iter()
+                    .next()
+                    .map(|l| {
+                        let w = label_width(&l);
+                        (l.marks, w)
+                    }),
+                None => {
+                    let text = if ordered {
+                        enumeration(depth, i + 1)
+                    } else {
+                        bullet(depth).into()
+                    };
+                    let shaped = text::shape(self.fonts, Face::Regular, size, &text);
+                    let w = shaped.width;
+                    Some((
+                        vec![Mark::Glyphs {
+                            x: 0.0,
+                            y: 0.0,
+                            glyphs: shaped.glyphs,
+                            text: shaped.text,
+                        }],
+                        w,
+                    ))
+                }
+            };
+            let Some((marks, label_width)) = label else {
+                continue;
+            };
+            let x = left + margin - sep - label_width;
+            let line = self.entries[first..].iter_mut().find_map(|e| match e {
+                Entry::Line(line, _) => Some(line),
+                _ => None,
+            });
+            match line {
+                Some(line) => line
+                    .marks
+                    .extend(marks.into_iter().map(|m| m.shifted(x, 0.0))),
+                None => self.push_line(
+                    Line {
+                        height: 0.7 * size,
+                        depth: 0.3 * size,
+                        marks: marks.into_iter().map(|m| m.shifted(x, 0.0)).collect(),
+                    },
+                    0.0,
+                    size,
+                ),
+            }
+        }
+        self.entries.push(Entry::Skip(0.8 * size));
+        self.lists -= 1;
+        Ok(())
+    }
+
+    fn figure(
+        &mut self,
+        number: &str,
+        images: &[Figure],
+        caption: Option<&[Inline]>,
+        width: f32,
+        size: f32,
+    ) -> Result<Float, Error> {
+        let mut marks = Vec::new();
+        let mut y = 0.0;
+        let gap = size;
+        let mut row: Vec<(f32, f32, &str)> = Vec::new();
+        let flush = |row: &mut Vec<(f32, f32, &str)>, y: &mut f32, marks: &mut Vec<Mark>| {
+            if row.is_empty() {
+                return;
+            }
+            let total: f32 = row.iter().map(|r| r.0).sum::<f32>() + gap * (row.len() - 1) as f32;
+            let tallest = row.iter().map(|r| r.1).fold(0.0, f32::max);
+            let mut x = (width - total).max(0.0) / 2.0;
+            for (w, h, path) in row.drain(..) {
+                marks.push(Mark::Image {
+                    x,
+                    y: *y + tallest - h,
+                    width: w,
+                    height: h,
+                    path: path.to_string(),
+                });
+                x += w + gap;
+            }
+            *y += tallest;
+        };
+        for figure in images {
+            let Some(image) = self.images.get(&figure.path) else {
+                return Err(Error::new(
+                    format!("falx cannot read the image `{}`", figure.path),
+                    figure.span.clone(),
+                ));
+            };
+            let w = match figure.width {
+                Some(Width::Points(points)) => points,
+                Some(Width::Line(fraction)) => fraction * width,
+                None => image.width,
+            };
+            let h = w * image.height / image.width;
+            let used: f32 = row.iter().map(|r| r.0 + gap).sum();
+            if !row.is_empty() && used + w > width {
+                flush(&mut row, &mut y, &mut marks);
+            }
+            row.push((w, h, &figure.path));
+        }
+        flush(&mut row, &mut y, &mut marks);
+        if let Some(caption) = caption {
+            // \abovecaptionskip
+            y += 10.0;
+            let mut inlines = vec![
+                Inline::Text(format!("Figure {number}:"), Style::default()),
+                Inline::Space,
+            ];
+            inlines.extend(caption.iter().cloned());
+            // \@makecaption centers a caption that fits on one line
+            let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
+            if lines.len() == 1 {
+                lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
+            }
+            let skip = baseline_skip(size);
+            for (i, line) in lines.into_iter().enumerate() {
+                let baseline = y + if i == 0 { line.height } else { skip };
+                marks.extend(line.marks.into_iter().map(|m| m.shifted(0.0, baseline)));
+                y = baseline;
+            }
+            y += 0.3 * size;
+        }
+        Ok(Float { height: y, marks })
+    }
+}
+
+fn label_width(line: &Line) -> f32 {
+    line.marks
+        .iter()
+        .map(|m| match m {
+            Mark::Glyphs { x, glyphs, .. } => glyphs.last().map_or(0.0, |g| x + g.x + g.advance),
+            _ => 0.0,
+        })
+        .fold(0.0, f32::max)
+}
+
+// itemize's labels by depth: \textbullet, \textendash, \textasteriskcentered, \textperiodcentered
+fn bullet(depth: usize) -> &'static str {
+    ["\u{2022}", "\u{2013}", "\u{2217}", "\u{00b7}"][depth.min(3)]
+}
+
+// enumerate's labels by depth: 1. (a) i. A.
+fn enumeration(depth: usize, n: usize) -> String {
+    match depth {
+        0 => format!("{n}."),
+        1 => format!("({})", (b'a' + ((n - 1) % 26) as u8) as char),
+        2 => format!("{}.", roman(n)),
+        _ => format!("{}.", (b'A' + ((n - 1) % 26) as u8) as char),
+    }
+}
+
+fn roman(mut n: usize) -> String {
+    let mut out = String::new();
+    for (value, digits) in [(10, "x"), (9, "ix"), (5, "v"), (4, "iv"), (1, "i")] {
+        while n >= value {
+            out.push_str(digits);
+            n -= value;
+        }
+    }
+    out
+}

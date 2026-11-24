@@ -19,3 +19,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `fonts` embeds New Computer Modern, `text::shape` shapes a run of text
   into positioned glyphs, and `math::layout` sets a formula over the
   OpenType MATH table, following TeXbook appendix G.
+- `layout::layout` typesets a `Document` onto pages of marks: glyph runs,
+  rules and images, in points on letter or A4 paper. It sets paragraphs
+  with Knuth-Plass line breaking, keeps headings with the line after
+  them, and moves a figure that does not fit to the top of the next
+  page. Its dimensions follow LaTeX's `article` class.
+- `image::Image` reads a PNG or JPEG file's format and size.

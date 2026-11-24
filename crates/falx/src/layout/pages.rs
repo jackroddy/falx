@@ -1,0 +1,133 @@
+//! Cutting the vertical list into pages.
+
+use crate::layout::{Entry, Float, Mark, Page};
+
+/// Where the text block sits on the paper.
+pub struct Frame {
+    pub width: f32,
+    pub height: f32,
+    pub left: f32,
+    pub top: f32,
+    pub text_height: f32,
+    /// The distance from the top of the text block to the first
+    /// baseline, at least.
+    pub top_skip: f32,
+}
+
+// LaTeX's \lineskip, the gap between lines too tall for the
+// baselineskip, and \intextsep and \textfloatsep for 10pt
+const LINE_SKIP: f32 = 1.0;
+const IN_TEXT_SEP: f32 = 12.0;
+const TEXT_FLOAT_SEP: f32 = 20.0;
+
+/// Cut `entries` into pages. A page breaks before the first line that
+/// does not fit, or earlier when `Keep` ties that line to the ones
+/// before it. A figure goes where it is when it fits there, and at the
+/// top of the next page otherwise.
+pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
+    let mut pages = Vec::new();
+    let mut pending: Vec<Float> = Vec::new();
+    let mut i = 0;
+    while i < entries.len() || !pending.is_empty() {
+        let mut page = Page {
+            width: frame.width,
+            height: frame.height,
+            marks: Vec::new(),
+        };
+        let place = |page: &mut Page, marks: &[Mark], y: f32| {
+            page.marks.extend(
+                marks
+                    .iter()
+                    .cloned()
+                    .map(|m| m.shifted(frame.left, frame.top + y)),
+            );
+        };
+
+        // the floats left over from the page before go first
+        let mut top = 0.0;
+        let mut waiting = std::mem::take(&mut pending).into_iter();
+        for float in waiting.by_ref() {
+            if top > 0.0 && top + float.height > frame.text_height {
+                pending.push(float);
+                break;
+            }
+            place(&mut page, &float.marks, top);
+            top += float.height + TEXT_FLOAT_SEP;
+        }
+        pending.extend(waiting);
+
+        // the last baseline and the depth below it
+        let mut last: Option<(f32, f32)> = None;
+        let mut skip = 0.0;
+        let mut keep = false;
+        // the last place a break is allowed: the entry, and how many
+        // marks and pending floats the page had there
+        let mut allowed: Option<(usize, usize, usize)> = None;
+        let mut j = i;
+        loop {
+            let Some(entry) = entries.get(j) else {
+                i = j;
+                break;
+            };
+            match entry {
+                Entry::Skip(s) => {
+                    if last.is_some() {
+                        skip += s;
+                    }
+                }
+                Entry::Keep => keep = true,
+                Entry::NewPage => {
+                    if last.is_some() || top > 0.0 {
+                        i = j + 1;
+                        break;
+                    }
+                }
+                Entry::Line(line, baseline_skip) => {
+                    let baseline = match last {
+                        None => top + frame.top_skip.max(line.height),
+                        Some((b, d)) => {
+                            let gap = baseline_skip - d - line.height;
+                            b + skip
+                                + if gap >= 0.0 {
+                                    *baseline_skip
+                                } else {
+                                    d + LINE_SKIP + line.height
+                                }
+                        }
+                    };
+                    if last.is_some() && !keep {
+                        allowed = Some((j, page.marks.len(), pending.len()));
+                    }
+                    keep = false;
+                    if last.is_some() && baseline > frame.text_height {
+                        let (at, marks, floats) =
+                            allowed.unwrap_or((j, page.marks.len(), pending.len()));
+                        page.marks.truncate(marks);
+                        pending.truncate(floats);
+                        i = at;
+                        break;
+                    }
+                    place(&mut page, &line.marks, baseline);
+                    last = Some((baseline, line.depth));
+                    skip = 0.0;
+                }
+                Entry::Float(float) => {
+                    let bottom = last.map_or(top, |(b, d)| b + d);
+                    let sep = if last.is_some() { IN_TEXT_SEP } else { 0.0 };
+                    if pending.is_empty() && bottom + sep + float.height <= frame.text_height {
+                        place(&mut page, &float.marks, bottom + sep);
+                        // the float stands in for a line with no depth
+                        // and the separation below it
+                        last = Some((bottom + sep + float.height, 0.0));
+                        skip = IN_TEXT_SEP - LINE_SKIP;
+                    } else {
+                        pending.push(float.clone());
+                    }
+                }
+            }
+            j += 1;
+        }
+        pages.push(page);
+    }
+    pages
+}

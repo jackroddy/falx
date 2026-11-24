@@ -1,6 +1,6 @@
 # falx
 
-falx is almost LaTeX. It reads a document written in a strict subset of LaTeX
+falx is almost latex. It reads a document written in a strict subset of LaTeX
 and typesets it to PDF. It is a cargo workspace of three crates under
 `crates/`. `falx` is the library. `falx-cli` builds the `falx` command, which
 checks and renders files. `falx-gui` builds `falx-gui`, a viewer that redraws a

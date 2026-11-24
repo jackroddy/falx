@@ -1,4 +1,4 @@
-//! falx: almost LaTeX. Checks a document written in a strict subset of
+//! falx is almost latex. Checks a document written in a strict subset of
 //! LaTeX and renders it to PDF or PNG.
 
 use std::collections::HashMap;
@@ -19,7 +19,7 @@ use falx::{doc, layout, render};
 #[derive(Parser)]
 #[command(
     name = "falx",
-    about = "almost LaTeX: typesets a strict subset of LaTeX"
+    about = "falx is almost latex: typesets a strict subset of LaTeX"
 )]
 struct Cli {
     #[command(subcommand)]

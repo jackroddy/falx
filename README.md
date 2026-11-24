@@ -1,6 +1,6 @@
 # falx
 
-> almost LaTeX
+> **<u>f</u>alx is <u>a</u>lmost <u>l</u>ate<u>x</u>**
 
 ## about
 

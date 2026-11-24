@@ -1,0 +1,28 @@
+{
+  "id": "falx-003665",
+  "title": "Math commands pass without the packages they need",
+  "body": "`doc::Builder::needs` checks that the preamble loads the package a text command needs, from the `package` field of `lang::COMMANDS`. Formulas go to `math::layout` as strings, and no check covers the commands inside them. `$\\mathbb{R}$` renders without `\\usepackage{amssymb}`, and `$\\text{x}$` renders without `amsmath`, although pdflatex rejects both.\n\n## Proposal\n\n`math` exposes the package each of its commands needs, and `math::layout` returns the packages a formula used, or takes the loaded set and fails at the command's byte range.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-24T21:17:43.740117171Z",
+  "updated_at": "2026-11-24T21:17:43.740117171Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "6b32781",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

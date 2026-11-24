@@ -11,7 +11,32 @@ pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
     pub size: f32,
+    /// The packages the source loads, in order.
+    pub packages: Vec<String>,
     pub blocks: Vec<Block>,
+    /// Every `\label`, in source order.
+    pub labels: Vec<Label>,
+    /// Every `\ref` and `\eqref`, in source order. The text of each one
+    /// in `blocks` carries its index in `Style::reference`.
+    pub references: Vec<Reference>,
+}
+
+/// A `\label` and the numbered block it names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Label {
+    pub key: String,
+    pub target: Target,
+    /// The number of the block, such as `2.1` for a subsection. A target
+    /// and a number name one block.
+    pub number: String,
+}
+
+/// The kind of block a `\label` names, which numbers its own sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Target {
+    Section,
+    Equation,
+    Figure,
 }
 
 impl Document {
@@ -166,6 +191,9 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    /// The index in `Document::references` of the reference this text
+    /// is the resolved number of.
+    pub reference: Option<usize>,
 }
 
 /// The packages falx implements. A document may load only these.
@@ -182,7 +210,10 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let mut document = Document {
         paper: Paper::Letter,
         size: 10.0,
+        packages: Vec::new(),
         blocks: Vec::new(),
+        labels: Vec::new(),
+        references: Vec::new(),
     };
     let mut body = None;
     let mut class = false;
@@ -227,6 +258,9 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
+    document.packages = builder.packages;
+    document.labels = builder.label_list;
+    document.references = builder.references;
     Ok(document)
 }
 
@@ -243,7 +277,11 @@ struct Builder {
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
+    /// The kind of block `current` numbers, or `None` before the first.
+    current_target: Option<Target>,
     labels: HashMap<String, String>,
+    label_list: Vec<Label>,
+    references: Vec<Reference>,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -328,6 +366,17 @@ impl Builder {
             }
         }
         Ok(())
+    }
+
+    fn add_label(&mut self, key: &str) {
+        self.labels.insert(key.to_string(), self.current.clone());
+        if let Some(target) = self.current_target {
+            self.label_list.push(Label {
+                key: key.to_string(),
+                target,
+                number: self.current.clone(),
+            });
+        }
     }
 
     fn needs(&self, package: Option<&str>, what: &str, span: &Span) -> Result<(), Error> {
@@ -443,6 +492,7 @@ impl Builder {
             let parts: Vec<String> = self.sections[..=depth].iter().map(u32::to_string).collect();
             let number = parts.join(".");
             self.current = number.clone();
+            self.current_target = Some(Target::Section);
             Some(number)
         };
         Ok(Some(Block::Heading {
@@ -456,11 +506,11 @@ impl Builder {
         let number = numbered.then(|| {
             self.equations += 1;
             self.current = self.equations.to_string();
+            self.current_target = Some(Target::Equation);
             self.current.clone()
         });
         for label in &m.labels {
-            self.labels
-                .insert(label.name.to_string(), self.current.clone());
+            self.add_label(label.name);
         }
         Block::Equation {
             number,
@@ -560,6 +610,7 @@ impl Builder {
         self.figures += 1;
         let number = self.figures.to_string();
         self.current = number.clone();
+        self.current_target = Some(Target::Figure);
         let mut images = Vec::new();
         let mut caption = None;
         for node in nodes {
@@ -577,8 +628,7 @@ impl Builder {
                     caption = Some(self.inlines(text, Style::default())?);
                 }
                 Node::Command(c) if c.name == "label" => {
-                    self.labels
-                        .insert(required(c, 0).raw().to_string(), number.clone());
+                    self.add_label(required(c, 0).raw());
                 }
                 node => {
                     return Err(Error::new(
@@ -689,6 +739,11 @@ impl Builder {
             "%" | "&" | "#" | "_" | "$" | "{" | "}" => c.name,
             "ldots" | "dots" => "…",
             "textbackslash" => "\\",
+            "textasciitilde" => "~",
+            "textasciicircum" => "^",
+            "textless" => "<",
+            "textgreater" => ">",
+            "textbar" => "|",
             "LaTeX" => "LaTeX",
             "TeX" => "TeX",
             "today" => &self.today.clone(),
@@ -723,8 +778,7 @@ impl Builder {
                 return Ok(());
             }
             "label" => {
-                self.labels
-                    .insert(required(c, 0).raw().to_string(), self.current.clone());
+                self.add_label(required(c, 0).raw());
                 return Ok(());
             }
             "ref" | "eqref" => {
@@ -747,7 +801,7 @@ impl Builder {
         Ok(())
     }
 
-    fn resolve(&self, blocks: &mut [Block]) -> Result<(), Error> {
+    fn resolve(&mut self, blocks: &mut [Block]) -> Result<(), Error> {
         for block in blocks {
             match block {
                 Block::Title {
@@ -785,7 +839,7 @@ impl Builder {
         Ok(())
     }
 
-    fn resolve_inlines(&self, inlines: &mut Vec<Inline>) -> Result<(), Error> {
+    fn resolve_inlines(&mut self, inlines: &mut Vec<Inline>) -> Result<(), Error> {
         let mut resolved = Vec::with_capacity(inlines.len());
         for inline in inlines.drain(..) {
             let Inline::Ref(r) = inline else {
@@ -803,7 +857,12 @@ impl Builder {
             } else {
                 number.clone()
             };
-            push_text(&mut resolved, &number, r.style, &r.span);
+            let style = Style {
+                reference: Some(self.references.len()),
+                ..r.style
+            };
+            push_text(&mut resolved, &number, style, &r.span);
+            self.references.push(r);
         }
         *inlines = resolved;
         Ok(())
@@ -1070,6 +1129,38 @@ mod tests {
     }
 
     #[test]
+    fn labels_and_references_are_kept() {
+        let d = doc(
+            "\\section{A}\\label{s}\n\\begin{equation}x\\label{e}\\end{equation}\n\\ref{s} \\eqref{e}",
+        );
+        let label = |key: &str, target, number: &str| Label {
+            key: key.into(),
+            target,
+            number: number.into(),
+        };
+        assert_eq!(
+            d.labels,
+            [
+                label("s", Target::Section, "1"),
+                label("e", Target::Equation, "1")
+            ]
+        );
+        let keys: Vec<_> = d.references.iter().map(|r| (&*r.key, r.paren)).collect();
+        assert_eq!(keys, [("s", false), ("e", true)]);
+        let Some(Block::Paragraph { inlines, .. }) = d.blocks.last() else {
+            panic!("a paragraph ends the document")
+        };
+        let marked: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, style, _) => style.reference.map(|r| (t.as_str(), r)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marked, [("1", 0), ("(1)", 1)]);
+    }
+
+    #[test]
     fn a_reference_takes_the_style_around_it() {
         let d = doc("\\textbf{see \\ref{s}}\\section{S}\\label{s}");
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
@@ -1077,6 +1168,7 @@ mod tests {
         };
         let bold = Style {
             bold: true,
+            reference: Some(0),
             ..Style::default()
         };
         assert!(matches!(inlines.last(), Some(Inline::Text(t, s, _)) if t == "1" && *s == bold));

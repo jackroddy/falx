@@ -25,3 +25,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   them, and moves a figure that does not fit to the top of the next
   page. Its dimensions follow LaTeX's `article` class.
 - `image::Image` reads a PNG or JPEG file's format and size.
+- `render::pdf` draws pages to a PDF with the fonts embedded as subsets, so
+  text can be selected, and with PNG and JPEG figures. `render::raster`
+  draws one page to an RGBA pixel buffer for a viewer.
+- `Document::images` lists the images a document's figures embed.

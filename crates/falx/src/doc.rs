@@ -14,6 +14,36 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
+impl Document {
+    /// The images the figures embed, in document order.
+    pub fn images(&self) -> Vec<&Image> {
+        let mut found = Vec::new();
+        collect_images(&self.blocks, &mut found);
+        found
+    }
+}
+
+fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
+    for block in blocks {
+        match block {
+            Block::Figure { images, .. } => found.extend(images),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                collect_images(inner, found)
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    collect_images(&item.blocks, found);
+                }
+            }
+            Block::Title { .. }
+            | Block::Heading { .. }
+            | Block::Paragraph { .. }
+            | Block::Equation { .. }
+            | Block::PageBreak => {}
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paper {
     Letter,

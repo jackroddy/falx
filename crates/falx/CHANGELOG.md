@@ -16,3 +16,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   paragraphs, equations, figures, lists, quotes and a title block. It
   numbers sections, equations and figures, resolves `\ref` and `\eqref`,
   and rejects a command whose package the preamble does not load.
+- `fonts` embeds New Computer Modern, `text::shape` shapes a run of text
+  into positioned glyphs, and `math::layout` sets a formula over the
+  OpenType MATH table, following TeXbook appendix G.

@@ -9,6 +9,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- `falx latex <file>` writes the document as a LaTeX file, to `--out` or
+  the input path with the extension `tex`.
 - `falx check <file>` builds and lays out a document, and prints
   `path:line:column: message` to stderr and exits 1 on an error.
 - `falx render <file>` writes a PDF, or with `--format png` or a `.png`

@@ -13,6 +13,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
+use falx::latex::{self, Profile};
 use falx::layout::Page;
 use falx::{doc, layout, render};
 
@@ -32,6 +33,19 @@ enum Command {
     Check(CheckArgs),
     /// Render a document to a PDF, or to a PNG for each page
     Render(RenderArgs),
+    /// Write a document as a LaTeX file, for `pdflatex` or Overleaf
+    Latex(LatexArgs),
+}
+
+#[derive(Args)]
+struct LatexArgs {
+    /// The document to convert
+    #[arg(value_name = "file")]
+    file: PathBuf,
+
+    /// Where the LaTeX goes [default: the file with the extension tex]
+    #[arg(long, value_name = "path")]
+    out: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -103,6 +117,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Render(args) => render_file(args),
+        Command::Latex(args) => latex_file(args),
     }
 }
 
@@ -141,6 +156,16 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
         fonts,
         images,
     })
+}
+
+fn latex_file(args: LatexArgs) -> anyhow::Result<()> {
+    let file = &args.file;
+    let source = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let document = doc::build(&source, &today())
+        .map_err(|e| Located(format!("{}:{}", file.display(), e.display(&source))))?;
+    let out = args.out.unwrap_or_else(|| file.with_extension("tex"));
+    let tex = latex::write(&document, Profile::packages());
+    fs::write(&out, tex).with_context(|| format!("writing {}", out.display()))
 }
 
 fn render_file(args: RenderArgs) -> anyhow::Result<()> {

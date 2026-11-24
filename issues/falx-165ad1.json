@@ -1,0 +1,28 @@
+{
+  "id": "falx-165ad1",
+  "title": "Examples are checked against pdflatex",
+  "body": "`CLAUDE.md` says every file falx accepts also compiles with pdflatex. No test checks this. `crates/falx/tests/examples.rs` builds and lays out each `examples/*.falx` file, and nothing runs LaTeX on them.\n\n## Proposal\n\nA test runs `pdflatex -halt-on-error` on each example in a scratch directory. It is skipped, with a message, when `pdflatex` is not on `PATH`. CI installs a small TeX Live with amsmath, amssymb, graphicx and url, and runs it there.\n\n## Open\n\nWhether the test should also compare page counts between the two outputs. That would catch layout far from LaTeX's, but small spacing differences would make it flaky.",
+  "type": "task",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-24T21:17:43.718443188Z",
+  "updated_at": "2026-11-24T21:17:43.718443188Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "6b32781",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

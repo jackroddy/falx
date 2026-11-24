@@ -26,6 +26,19 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `\textasciitilde`, `\textasciicircum`, `\textless`, `\textgreater` and
   `\textbar` set the characters that have no plain form in text.
 
+- `tabular` and `table` environments. A column spec reads `l`, `c`, `r`,
+  `p{width}`, `|` and `@{}`. Cells are separated by `&` and rows by `\\`.
+  The rules are `\hline` and, with booktabs, `\toprule`, `\midrule`,
+  `\bottomrule` and `\cmidrule`. `\multicolumn` spans columns. `&` is
+  still an error outside a `tabular`.
+- `doc::Block::Table` is a `table` float and `doc::Block::Tabular` is a
+  `tabular` outside one. A `table` numbers apart from figures and takes
+  its caption above or below the `tabular`, as the source writes it.
+  `latex::write` writes both.
+- `layout` sets a table with LaTeX's `\tabcolsep`, `\arrayrulewidth` and
+  booktabs rule widths and spaces. `layout::layout_with_warnings` also
+  returns a `Warning` for each table wider than the text.
+
 ### Changed
 
 - `layout::Mark` is a struct with `x`, `y`, `source` and a `kind`. The

@@ -7,6 +7,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- `falx check` and `falx render` print a warning to stderr for a table
+  wider than the text.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

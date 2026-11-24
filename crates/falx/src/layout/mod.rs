@@ -6,10 +6,11 @@ mod lines;
 mod pages;
 mod paragraph;
 mod source;
+mod table;
 
 use std::collections::HashMap;
 
-use crate::doc::{Block, Document, Image as Figure, Inline, Item, Reference, Style, Width};
+use crate::doc::{Block, Document, Image as Figure, Inline, Item, Reference, Style, Table, Width};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
 use crate::lang::{Error, Span};
@@ -148,6 +149,13 @@ fn baseline_skip(size: f32) -> f32 {
     }
 }
 
+/// A problem that does not stop typesetting, at a place in the source.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warning {
+    pub message: String,
+    pub span: Span,
+}
+
 /// Typeset `document` onto pages. `images` holds each image a figure
 /// names, by the path as written.
 pub fn layout(
@@ -155,6 +163,16 @@ pub fn layout(
     fonts: &Fonts,
     images: &HashMap<String, Image>,
 ) -> Result<Vec<Page>, Error> {
+    layout_with_warnings(document, fonts, images).map(|(pages, _)| pages)
+}
+
+/// Typeset `document` as [`layout`] does, and report what overflowed
+/// the text block, such as a table wider than the text.
+pub fn layout_with_warnings(
+    document: &Document,
+    fonts: &Fonts,
+    images: &HashMap<String, Image>,
+) -> Result<(Vec<Page>, Vec<Warning>), Error> {
     let sizes = Sizes::new(document.size);
     let mut setter = Setter {
         fonts,
@@ -163,6 +181,7 @@ pub fn layout(
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
+        warnings: Vec::new(),
     };
     setter.blocks(&document.blocks, 0.0, sizes.text_width, sizes.normal)?;
     let (width, height) = document.paper.size();
@@ -195,7 +214,7 @@ pub fn layout(
             0..0,
         ));
     }
-    Ok(pages)
+    Ok((pages, setter.warnings))
 }
 
 struct Setter<'a> {
@@ -206,6 +225,7 @@ struct Setter<'a> {
     align: Align,
     /// How deep the lists being set are nested.
     lists: usize,
+    warnings: Vec<Warning>,
 }
 
 impl Setter<'_> {
@@ -322,6 +342,23 @@ impl Setter<'_> {
                 let float = self.figure(number, images, caption.as_deref(), width, size)?;
                 self.entries.push(Entry::Float(float));
             }
+            Block::Table {
+                number,
+                table,
+                caption,
+                caption_above,
+                centered,
+                ..
+            } => {
+                let caption = match caption {
+                    Some(text) => Some(self.caption("Table", number, text, width, size)?),
+                    None => None,
+                };
+                let float =
+                    self.table_float(table, caption, *caption_above, *centered, width, size)?;
+                self.entries.push(Entry::Float(float));
+            }
+            Block::Tabular(table) => self.tabular(table, left, width, size)?,
             Block::List { ordered, items } => self.list(*ordered, items, left, width, size)?,
             Block::Quote(blocks) => {
                 let margin = 2.5 * em;
@@ -555,40 +592,157 @@ impl Setter<'_> {
         }
         flush(&mut row, &mut y, &mut marks);
         if let Some(caption) = caption {
-            // \abovecaptionskip
-            y += 10.0;
-            let mut inlines = vec![
-                Inline::Text(format!("Figure {number}:"), Style::default(), 0..0),
-                Inline::Space,
-            ];
-            inlines.extend(caption.iter().cloned());
-            // \@makecaption centers a caption that fits on one line
-            let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
-            if lines.len() == 1 {
-                lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
-            }
-            let skip = baseline_skip(size);
-            for (i, line) in lines.into_iter().enumerate() {
-                let baseline = y + if i == 0 { line.height } else { skip };
-                marks.extend(line.marks.into_iter().map(|m| m.shifted(0.0, baseline)));
-                y = baseline;
-            }
-            y += 0.3 * size;
+            let (below, height) = self.caption("Figure", number, caption, width, size)?;
+            marks.extend(below.into_iter().map(|m| m.shifted(0.0, y)));
+            y += height;
         }
         Ok(Float { height: y, marks })
+    }
+
+    // the caption's marks from its top, and its height
+    fn caption(
+        &self,
+        name: &str,
+        number: &str,
+        caption: &[Inline],
+        width: f32,
+        size: f32,
+    ) -> Result<(Vec<Mark>, f32), Error> {
+        let mut marks = Vec::new();
+        let mut y = 0.0;
+        // \abovecaptionskip
+        y += 10.0;
+        let mut inlines = vec![
+            Inline::Text(format!("{name} {number}:"), Style::default(), 0..0),
+            Inline::Space,
+        ];
+        inlines.extend(caption.iter().cloned());
+        // \@makecaption centers a caption that fits on one line
+        let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
+        if lines.len() == 1 {
+            lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
+        }
+        let skip = baseline_skip(size);
+        for (i, line) in lines.into_iter().enumerate() {
+            let baseline = y + if i == 0 { line.height } else { skip };
+            marks.extend(line.marks.into_iter().map(|m| m.shifted(0.0, baseline)));
+            y = baseline;
+        }
+        y += 0.3 * size;
+        Ok((marks, y))
+    }
+
+    fn set_table(&mut self, table: &Table, width: f32, size: f32) -> Result<table::Set, Error> {
+        let set = table::set(self.fonts, table, size, width)?;
+        if set.width > width + 0.5 {
+            self.warnings.push(Warning {
+                message: format!(
+                    "this table is {:.1}pt wide and runs past the {width:.1}pt text",
+                    set.width
+                ),
+                span: table.span.clone(),
+            });
+        }
+        Ok(set)
+    }
+
+    // a table float, with the caption (its marks and height) where the
+    // source puts it
+    fn table_float(
+        &mut self,
+        table: &Table,
+        mut caption: Option<(Vec<Mark>, f32)>,
+        caption_above: bool,
+        centered: bool,
+        width: f32,
+        size: f32,
+    ) -> Result<Float, Error> {
+        let set = self.set_table(table, width, size)?;
+        let mut marks = Vec::new();
+        let mut y = 0.0;
+        let mut put_caption = |y: &mut f32, marks: &mut Vec<Mark>| {
+            if let Some((caption, height)) = caption.take() {
+                marks.extend(caption.into_iter().map(|m| m.shifted(0.0, *y)));
+                *y += height;
+            }
+        };
+        if caption_above {
+            put_caption(&mut y, &mut marks);
+        }
+        let x = if centered {
+            (width - set.width) / 2.0
+        } else {
+            0.0
+        };
+        for row in set.rows {
+            y += row.above + row.height;
+            marks.extend(row.marks.into_iter().map(|m| m.shifted(x, y)));
+            y += row.depth;
+        }
+        y += set.below;
+        put_caption(&mut y, &mut marks);
+        Ok(Float { height: y, marks })
+    }
+
+    // a tabular in the text, one line to a row. LaTeX never breaks a
+    // tabular, so the rows are kept together unless they fill a page
+    fn tabular(&mut self, table: &Table, left: f32, width: f32, size: f32) -> Result<(), Error> {
+        let set = self.set_table(table, width, size)?;
+        let x = left
+            + if self.align == Align::Center {
+                (width - set.width) / 2.0
+            } else {
+                0.0
+            };
+        // the first row sits a line below the text before it, and each
+        // later row exactly the gap above it and its own height below
+        // the row before. The hair keeps rounding from taking a `lineskip`.
+        let mut above = None;
+        for row in set.rows {
+            let skip = match above {
+                None => baseline_skip(size),
+                Some(depth) => {
+                    self.entries.push(Entry::Keep);
+                    depth + row.height + 0.001
+                }
+            };
+            above = Some(row.depth);
+            self.entries.push(Entry::Skip(row.above));
+            let marks = row.marks.into_iter().map(|m| m.shifted(x, 0.0)).collect();
+            let line = Line {
+                height: row.height,
+                depth: row.depth,
+                marks,
+            };
+            self.entries.push(Entry::Line(line, skip));
+        }
+        self.entries.push(Entry::Skip(set.below));
+        Ok(())
     }
 }
 
 fn label_width(line: &Line) -> f32 {
-    line.marks
+    extent(&line.marks)
+}
+
+/// The right edge of the marks, from the origin they are placed against.
+fn extent(marks: &[Mark]) -> f32 {
+    marks
         .iter()
         .map(|m| match m {
             Mark {
                 x,
                 kind: Kind::Glyphs { glyphs, .. },
                 ..
-            } => glyphs.last().map_or(0.0, |g| x + g.x + g.advance),
-            _ => 0.0,
+            } => glyphs
+                .iter()
+                .map(|g| x + g.x + g.advance)
+                .fold(0.0, f32::max),
+            Mark {
+                x,
+                kind: Kind::Rule { width, .. } | Kind::Image { width, .. },
+                ..
+            } => x + width,
         })
         .fold(0.0, f32::max)
 }

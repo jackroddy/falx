@@ -58,6 +58,8 @@ pub enum Node<'a> {
     Par(Span),
     /// `~`, a space that does not break.
     Tie(Span),
+    /// `&`, which separates cells inside a `tabular`.
+    Amp(Span),
     /// A `{ ... }` group.
     Group(Vec<Node<'a>>, Span),
     Command(Command<'a>),
@@ -72,6 +74,7 @@ impl Node<'_> {
             | Node::Space(span)
             | Node::Par(span)
             | Node::Tie(span)
+            | Node::Amp(span)
             | Node::Group(_, span) => span.clone(),
             Node::Command(command) => command.span.clone(),
             Node::Environment(environment) => environment.span.clone(),
@@ -160,6 +163,8 @@ pub enum Param {
     Optional,
     /// `[...]`, kept as written.
     OptionalRaw,
+    /// `(...)`, kept as written.
+    OptionalParenRaw,
     /// `{...}`, parsed as text.
     Required,
     /// `{...}`, kept as written.
@@ -189,7 +194,7 @@ const fn sig(
     }
 }
 
-use Param::{Optional, OptionalRaw, Required, RequiredRaw};
+use Param::{Optional, OptionalParenRaw, OptionalRaw, Required, RequiredRaw};
 
 /// Every command falx reads. Any other is an error.
 pub const COMMANDS: &[Signature] = &[
@@ -219,6 +224,22 @@ pub const COMMANDS: &[Signature] = &[
         Some("graphicx"),
     ),
     sig("caption", &[Optional, Required], false, None),
+    sig("hline", &[], false, None),
+    sig("toprule", &[], false, Some("booktabs")),
+    sig("midrule", &[], false, Some("booktabs")),
+    sig("bottomrule", &[], false, Some("booktabs")),
+    sig(
+        "cmidrule",
+        &[OptionalParenRaw, RequiredRaw],
+        false,
+        Some("booktabs"),
+    ),
+    sig(
+        "multicolumn",
+        &[RequiredRaw, RequiredRaw, Required],
+        false,
+        None,
+    ),
     sig("centering", &[], false, None),
     sig("item", &[Optional], false, None),
     sig("noindent", &[], false, None),
@@ -284,6 +305,8 @@ pub const ENVIRONMENTS: &[EnvironmentSignature] = &[
     env("document", &[], Content::Text, None),
     env("abstract", &[], Content::Text, None),
     env("figure", &[OptionalRaw], Content::Text, None),
+    env("table", &[OptionalRaw], Content::Text, None),
+    env("tabular", &[OptionalRaw, RequiredRaw], Content::Text, None),
     env("center", &[], Content::Text, None),
     env("quote", &[], Content::Text, None),
     env("itemize", &[], Content::Text, None),
@@ -376,6 +399,10 @@ impl<'a> Parser<'a> {
                     nodes.push(Node::Tie(start..self.at));
                 }
                 '$' => nodes.push(Node::Math(self.dollar_math()?)),
+                '&' if matches!(stop, Stop::Environment("tabular")) => {
+                    self.at += 1;
+                    nodes.push(Node::Amp(start..self.at));
+                }
                 '&' => {
                     return Err(Error::new(
                         "`&` is only for tables and alignments; write `\\&` for an ampersand",
@@ -539,11 +566,12 @@ impl<'a> Parser<'a> {
             let before = self.at;
             self.skip_spaces();
             let open = match param {
+                OptionalParenRaw => '(',
                 Optional | OptionalRaw => '[',
                 Required | RequiredRaw => '{',
             };
             if self.peek() != Some(open) {
-                if open == '[' {
+                if open != '{' {
                     self.at = before;
                     args.push(None);
                     continue;
@@ -558,7 +586,7 @@ impl<'a> Parser<'a> {
             let arg = match param {
                 Optional => Arg::Nodes(self.nodes(Stop::Bracket)?, start..self.at),
                 Required => Arg::Nodes(self.nodes(Stop::Brace)?, start..self.at),
-                OptionalRaw | RequiredRaw => {
+                OptionalRaw | OptionalParenRaw | RequiredRaw => {
                     let text = self.raw(open)?;
                     Arg::Raw(text, start..self.at)
                 }
@@ -572,7 +600,11 @@ impl<'a> Parser<'a> {
     // braces inside balanced
     fn raw(&mut self, open: char) -> Result<&'a str, Error> {
         let start = self.at;
-        let close = if open == '[' { ']' } else { '}' };
+        let close = match open {
+            '[' => ']',
+            '(' => ')',
+            _ => '}',
+        };
         let mut depth = 0usize;
         let mut chars = self.rest().char_indices();
         while let Some((i, c)) = chars.next() {
@@ -907,14 +939,64 @@ mod tests {
             "1:16: `\\end{quote}` closes `\\begin{center}`"
         );
         assert_eq!(
-            error("\\begin{tabular}"),
-            "1:1: falx does not know the environment `tabular`"
+            error("\\begin{tikzpicture}"),
+            "1:1: falx does not know the environment `tikzpicture`"
         );
         assert_eq!(
             error("\\emph x"),
             "1:7: `\\emph` takes an argument in `{...}` here"
         );
         assert_eq!(error("$x"), "1:1: this formula has no closing `$`");
+    }
+
+    #[test]
+    fn ampersands_separate_cells_only_in_a_tabular() {
+        let nodes = parse_ok("\\begin{tabular}{ll}a & b \\\\ c & d\\end{tabular}");
+        let Node::Environment(e) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(e.args[1].as_ref().unwrap().raw(), "ll");
+        let Body::Nodes(body) = &e.body else { panic!() };
+        let amps = body.iter().filter(|n| matches!(n, Node::Amp(_))).count();
+        assert_eq!(amps, 2);
+        assert_eq!(
+            error("\\begin{center}a & b\\end{center}"),
+            "1:17: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+        assert_eq!(
+            error("\\begin{tabular}{l}{a & b}\\end{tabular}"),
+            "1:22: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+    }
+
+    #[test]
+    fn table_commands_read_their_arguments() {
+        let nodes =
+            parse_ok("\\cmidrule(lr){2-3}\\cmidrule{1-1}\\multicolumn{2}{c}{x \\textbf{y}}");
+        let Node::Command(first) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(first.args[0].as_ref().unwrap().raw(), "lr");
+        assert_eq!(first.args[1].as_ref().unwrap().raw(), "2-3");
+        let Node::Command(second) = &nodes[1] else {
+            panic!()
+        };
+        assert!(second.args[0].is_none());
+        let Node::Command(multi) = &nodes[2] else {
+            panic!()
+        };
+        assert_eq!(multi.args[0].as_ref().unwrap().raw(), "2");
+        assert_eq!(multi.args[1].as_ref().unwrap().raw(), "c");
+        assert!(matches!(&multi.args[2], Some(Arg::Nodes(..))));
+    }
+
+    #[test]
+    fn a_column_spec_keeps_its_braces() {
+        let nodes = parse_ok("\\begin{tabular}{@{}lp{3cm}@{}}a\\end{tabular}");
+        let Node::Environment(e) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(e.args[1].as_ref().unwrap().raw(), "@{}lp{3cm}@{}");
     }
 
     #[test]

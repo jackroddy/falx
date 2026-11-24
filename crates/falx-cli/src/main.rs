@@ -150,7 +150,15 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
         };
     }
     let fonts = Fonts::embedded();
-    let pages = layout::layout(&document, &fonts, &images).map_err(at)?;
+    let (pages, warnings) = layout::layout_with_warnings(&document, &fonts, &images).map_err(at)?;
+    for warning in warnings {
+        let warning = Error::new(warning.message, warning.span);
+        eprintln!(
+            "{}:{}",
+            file.display(),
+            warning.display(&source).replacen(": ", ": warning: ", 1)
+        );
+    }
     Ok(Typeset {
         pages,
         fonts,

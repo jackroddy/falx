@@ -1,6 +1,8 @@
 //! Writes a `Document` as a LaTeX source file.
 
-use crate::doc::{Block, Document, Formula, Image, Inline, Item, Style, Width};
+use crate::doc::{
+    Block, CellAlign, Document, Formula, Image, Inline, Item, Row, Rule, Spec, Style, Table, Width,
+};
 
 /// Which package forms the LaTeX takes where a construct has a plain form
 /// and a package form.
@@ -63,6 +65,7 @@ impl Writer<'_> {
             (self.needs_graphicx(), "graphicx"),
             (self.needs_amsmath(), "amsmath"),
             (self.needs_url(), "url"),
+            (needs_booktabs(&self.document.blocks), "booktabs"),
         ] {
             let covered = packages.iter().any(|p| p == name)
                 || (name == "url" && packages.iter().any(|p| p == "hyperref"));
@@ -199,6 +202,38 @@ impl Writer<'_> {
                 labels_on_lines(labels, out);
                 out.push_str("\\end{figure}\n");
             }
+            Block::Table {
+                labels,
+                table,
+                caption,
+                caption_above,
+                centered,
+                ..
+            } => {
+                out.push_str("\\begin{table}[t]\n");
+                if *centered {
+                    out.push_str("  \\centering\n");
+                }
+                let write_caption = |out: &mut String| {
+                    if let Some(caption) = caption {
+                        out.push_str("  \\caption{");
+                        self.inlines(caption, out);
+                        out.push_str("}\n");
+                    }
+                };
+                if *caption_above {
+                    write_caption(out);
+                }
+                self.tabular(table, "  ", out);
+                if !*caption_above {
+                    write_caption(out);
+                }
+                for key in labels {
+                    out.push_str(&format!("  \\label{{{key}}}\n"));
+                }
+                out.push_str("\\end{table}\n");
+            }
+            Block::Tabular(table) => self.tabular(table, "", out),
             Block::List { ordered, items } => {
                 let name = if *ordered { "enumerate" } else { "itemize" };
                 out.push_str(&format!("\\begin{{{name}}}\n"));
@@ -209,6 +244,46 @@ impl Writer<'_> {
             }
             Block::PageBreak => out.push_str("\\newpage\n"),
         }
+    }
+
+    fn tabular(&self, table: &Table, indent: &str, out: &mut String) {
+        out.push_str(&format!(
+            "{indent}\\begin{{tabular}}{{{}}}\n",
+            spec_text(&table.spec)
+        ));
+        for row in &table.rows {
+            out.push_str(indent);
+            out.push_str("  ");
+            match row {
+                Row::Rule(rule, _) => out.push_str(&rule_text(rule)),
+                Row::Cells(cells) => {
+                    for (i, cell) in cells.iter().enumerate() {
+                        let mut text = String::new();
+                        self.inlines(&cell.inlines, &mut text);
+                        if let Some(own) = &cell.spec {
+                            text = format!(
+                                "\\multicolumn{{{}}}{{{}}}{{{text}}}",
+                                cell.columns,
+                                spec_text(own)
+                            );
+                        }
+                        if i == 0 {
+                            // a `[` or `*` first in a row would be read as
+                            // the argument of the `\\` before it
+                            if text.starts_with(['[', '*']) {
+                                out.push_str("{}");
+                            }
+                        } else {
+                            out.push_str(" & ");
+                        }
+                        out.push_str(&text);
+                    }
+                    out.push_str(" \\\\");
+                }
+            }
+            out.push('\n');
+        }
+        out.push_str(&format!("{indent}\\end{{tabular}}\n"));
     }
 
     fn environment(&self, name: &str, inner: &[Block], out: &mut String) {
@@ -340,6 +415,10 @@ fn any_inline(blocks: &[Block], test: &dyn Fn(&Inline) -> bool) -> bool {
             caption: Some(caption),
             ..
         } => caption.iter().any(test),
+        Block::Table { table, caption, .. } => {
+            caption.iter().flatten().any(test) || cell_inlines(table).any(test)
+        }
+        Block::Tabular(table) => cell_inlines(table).any(test),
         Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
             any_inline(inner, test)
         }
@@ -348,6 +427,79 @@ fn any_inline(blocks: &[Block], test: &dyn Fn(&Inline) -> bool) -> bool {
             .any(|item| item.label.iter().flatten().any(test) || any_inline(&item.blocks, test)),
         _ => false,
     })
+}
+
+fn cell_inlines(table: &Table) -> impl Iterator<Item = &Inline> {
+    table
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Cells(cells) => Some(cells),
+            Row::Rule(..) => None,
+        })
+        .flatten()
+        .flat_map(|cell| cell.inlines.iter())
+}
+
+/// Whether any table has a booktabs rule.
+fn needs_booktabs(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Table { table, .. } | Block::Tabular(table) => table
+            .rows
+            .iter()
+            .any(|row| matches!(row, Row::Rule(rule, _) if *rule != Rule::Hline)),
+        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+            needs_booktabs(inner)
+        }
+        Block::List { items, .. } => items.iter().any(|item| needs_booktabs(&item.blocks)),
+        _ => false,
+    })
+}
+
+/// A column specification as `\begin{tabular}` and `\multicolumn` take it.
+fn spec_text(spec: &Spec) -> String {
+    let mut text = String::new();
+    for (i, gap) in spec.gaps.iter().enumerate() {
+        if !gap.padded {
+            text.push_str("@{}");
+        }
+        text.extend(std::iter::repeat_n('|', gap.rules as usize));
+        let Some(column) = spec.columns.get(i) else {
+            continue;
+        };
+        match (column.width, column.align) {
+            (Some(Width::Points(points)), _) => text.push_str(&format!("p{{{points}bp}}")),
+            (Some(Width::Line(fraction)), _) => {
+                text.push_str(&format!("p{{{fraction}\\linewidth}}"));
+            }
+            (None, CellAlign::Left) => text.push('l'),
+            (None, CellAlign::Center) => text.push('c'),
+            (None, CellAlign::Right) => text.push('r'),
+        }
+    }
+    text
+}
+
+fn rule_text(rule: &Rule) -> String {
+    match rule {
+        Rule::Hline => "\\hline".into(),
+        Rule::Top => "\\toprule".into(),
+        Rule::Mid => "\\midrule".into(),
+        Rule::Bottom => "\\bottomrule".into(),
+        Rule::Cmid { columns, trim } => {
+            let option = match (trim.left, trim.right) {
+                (false, false) => "",
+                (true, false) => "(l)",
+                (false, true) => "(r)",
+                (true, true) => "(lr)",
+            };
+            format!(
+                "\\cmidrule{option}{{{}-{}}}",
+                columns.start + 1,
+                columns.end
+            )
+        }
+    }
 }
 
 /// Wrap what `inner` writes in the commands for the style.
@@ -492,6 +644,13 @@ mod tests {
                         clean_inlines(caption);
                     }
                 }
+                Block::Table { table, caption, .. } => {
+                    clean_table(table);
+                    if let Some(caption) = caption {
+                        clean_inlines(caption);
+                    }
+                }
+                Block::Tabular(table) => clean_table(table),
                 Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
                     clean_blocks(inner)
                 }
@@ -504,6 +663,34 @@ mod tests {
                     }
                 }
                 Block::PageBreak => {}
+            }
+        }
+    }
+
+    fn clean_table(table: &mut Table) {
+        table.span = 0..0;
+        let round = |spec: &mut Spec| {
+            for column in &mut spec.columns {
+                if let Some(Width::Points(w)) = &mut column.width {
+                    *w = (*w * 1000.0).round() / 1000.0;
+                }
+            }
+        };
+        round(&mut table.spec);
+        for row in &mut table.rows {
+            let cells = match row {
+                Row::Cells(cells) => cells,
+                Row::Rule(_, span) => {
+                    *span = 0..0;
+                    continue;
+                }
+            };
+            for cell in cells {
+                cell.span = 0..0;
+                if let Some(own) = &mut cell.spec {
+                    round(own);
+                }
+                clean_inlines(&mut cell.inlines);
             }
         }
     }
@@ -707,6 +894,44 @@ mod tests {
         assert!(tex.contains("\\includegraphics{c.png}"));
         assert!(tex.contains("\\usepackage{graphicx}"));
         assert!(tex.contains("  \\label{fig:a}\n\\end{figure}"));
+    }
+
+    #[test]
+    fn tables_round_trip() {
+        let body = "\\begin{table}[t]\\centering\\caption{Above \\textbf{it}.}\\label{t:a}\n\
+            \\begin{tabular}{@{}l|cp{3cm}r@{}}\\toprule\n\
+            & \\multicolumn{2}{|c|}{Group \\& $x$} & \\multicolumn{1}{r}{y} \\\\\n\
+            \\cmidrule(lr){2-3}\\cmidrule(l){4-4}\\cmidrule(r){1-1}\\cmidrule{2-2}\n\
+            [one] & 1 & Some text that wraps & \\textbf{2} \\\\ \\midrule\n\
+            two & & \\\\ \\\\ \\bottomrule\\end{tabular}\\end{table}\n\
+            \\begin{table}\\begin{tabular}{|l|}\\hline a \\\\ \\hline\\end{tabular}\n\
+            \\caption{Below.}\\end{table}\n\
+            \\begin{center}\\begin{tabular}{p{0.5\\linewidth}||l}x & y\\end{tabular}\\end{center}\n\
+            \\begin{tabular}{l}z\\end{tabular}\n\
+            Table~\\ref{t:a}.";
+        let source = format!(
+            "\\documentclass{{article}}\n\\usepackage{{booktabs}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+        );
+        let tex = round_trip(&build(&source), Profile::packages());
+        assert!(tex.contains("\\begin{tabular}{@{}l|cp{"));
+        assert!(tex.contains("\\multicolumn{2}{|c|}{Group \\& $x$}"));
+        assert!(tex.contains("\\cmidrule(lr){2-3}"));
+        assert!(tex.contains("{}[one]"));
+        assert!(tex.contains("  \\label{t:a}\n\\end{table}"));
+    }
+
+    #[test]
+    fn booktabs_is_loaded_for_its_rules_only() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\
+                      \\begin{tabular}{l}\\hline a\\end{tabular}\n\\end{document}\n";
+        let tex = write(&build(source), Profile::packages());
+        assert!(!tex.contains("booktabs"));
+    }
+
+    #[test]
+    fn the_tables_example_round_trips() {
+        let example = include_str!("../../../examples/tables.falx");
+        round_trip(&build(example), Profile::packages());
     }
 
     #[test]

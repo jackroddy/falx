@@ -2,6 +2,7 @@
 //! sections, equations and figures numbered and references resolved.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::lang::{self, Arg, Body, Command, Environment, Error, Math, Node, Span};
 
@@ -41,6 +42,8 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Heading { .. }
             | Block::Paragraph { .. }
             | Block::Equation { .. }
+            | Block::Tabular(_)
+            | Block::Table { .. }
             | Block::PageBreak => {}
         }
     }
@@ -95,6 +98,20 @@ pub enum Block {
         /// The `\label` keys that name this figure, in source order.
         labels: Vec<String>,
     },
+    /// A `table` float: a `tabular` with a caption above or below it.
+    Table {
+        number: String,
+        /// The keys of the `\label`s in the table.
+        labels: Vec<String>,
+        table: Table,
+        caption: Option<Vec<Inline>>,
+        /// True when the source writes `\caption` before the `tabular`.
+        caption_above: bool,
+        /// True when the source has `\centering`.
+        centered: bool,
+    },
+    /// A `tabular` that is not in a float.
+    Tabular(Table),
     List {
         ordered: bool,
         items: Vec<Item>,
@@ -102,6 +119,99 @@ pub enum Block {
     Quote(Vec<Block>),
     Center(Vec<Block>),
     PageBreak,
+}
+
+/// A `tabular`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Table {
+    pub spec: Spec,
+    /// The cell rows and the horizontal rules between them, top to
+    /// bottom. A row of cells covers at most as many columns as the
+    /// spec has.
+    pub rows: Vec<Row>,
+    /// The source range of the whole environment.
+    pub span: Span,
+}
+
+/// A column specification such as `@{}l|cp{3cm}@{}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    pub columns: Vec<Column>,
+    /// What lies before the first column, between each two columns and
+    /// after the last: `columns.len() + 1` gaps.
+    pub gaps: Vec<Gap>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Column {
+    pub align: CellAlign,
+    /// The width of a `p{...}` column, whose cells are justified
+    /// paragraphs; `None` for `l`, `c` and `r`.
+    pub width: Option<Width>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// The space between two columns, or at an edge of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gap {
+    /// How many `|` the gap holds.
+    pub rules: u8,
+    /// False when the gap has `@{}`, which drops the `\tabcolsep` on
+    /// each side of it; true otherwise.
+    pub padded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Cells(Vec<Cell>),
+    /// A rule and the source range of its command.
+    Rule(Rule, Span),
+}
+
+/// A horizontal rule between rows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rule {
+    Hline,
+    /// booktabs `\toprule`.
+    Top,
+    /// booktabs `\midrule`.
+    Mid,
+    /// booktabs `\bottomrule`.
+    Bottom,
+    /// booktabs `\cmidrule`.
+    Cmid {
+        /// The columns it runs under, counted from 0: `2-3` is `1..3`.
+        columns: Range<usize>,
+        trim: Trim,
+    },
+}
+
+/// The ends of a `\cmidrule` that its `(l)`, `(r)` or `(lr)` option
+/// shortens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trim {
+    pub left: bool,
+    pub right: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub inlines: Vec<Inline>,
+    /// The number of columns the cell covers: 1, or `n` from
+    /// `\multicolumn{n}{...}{...}`.
+    pub columns: usize,
+    /// The one-column spec a `\multicolumn` gives the cell in place of
+    /// the columns it covers.
+    pub spec: Option<Spec>,
+    /// The source range of the cell's text, or of the whole
+    /// `\multicolumn`.
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -178,7 +288,9 @@ pub struct Style {
 }
 
 /// The packages falx implements. A document may load only these.
-const PACKAGES: &[&str] = &["amsmath", "amssymb", "graphicx", "url", "hyperref"];
+const PACKAGES: &[&str] = &[
+    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs",
+];
 
 /// Build the document from its source. `today` is the text `\today`
 /// and a missing `\date` print.
@@ -251,6 +363,7 @@ struct Builder {
     sections: [u32; 3],
     equations: u32,
     figures: u32,
+    tables: u32,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
@@ -269,6 +382,7 @@ enum Kind {
     Section,
     Equation,
     Figure,
+    Table,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -535,6 +649,8 @@ impl Builder {
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
             "figure" => self.figure(nodes),
+            "table" => self.table(nodes),
+            "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
                 format!("`\\begin{{{name}}}` belongs only at the top of the file"),
                 e.span.clone(),
@@ -631,6 +747,194 @@ impl Builder {
             images,
             caption,
             labels: Vec::new(),
+        })
+    }
+
+    fn table(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+        self.tables += 1;
+        let number = self.tables.to_string();
+        self.current = number.clone();
+        self.current_kind = Some(Kind::Table);
+        let mut table = None;
+        let mut caption = None;
+        let mut caption_above = false;
+        let mut centered = false;
+        for node in nodes {
+            match node {
+                Node::Space(_) | Node::Par(_) => {}
+                Node::Command(c) if c.name == "centering" => centered = true,
+                Node::Environment(e) if e.name == "tabular" && table.is_none() => {
+                    table = Some(self.tabular(e)?);
+                }
+                Node::Command(c) if c.name == "caption" => {
+                    let Some(Arg::Nodes(text, _)) = &c.args[1] else {
+                        unreachable!("caption takes text")
+                    };
+                    caption_above = table.is_none();
+                    caption = Some(self.inlines(text, Style::default())?);
+                }
+                Node::Command(c) if c.name == "label" => {
+                    self.add_label(required(c, 0).raw());
+                }
+                node => {
+                    return Err(Error::new(
+                        "a table holds `\\centering`, one `tabular`, `\\caption` and `\\label`",
+                        node.span(),
+                    ));
+                }
+            }
+        }
+        let Some(table) = table else {
+            return Err(Error::new(
+                "a table needs a `tabular`",
+                nodes.first().map_or(0..0, Node::span),
+            ));
+        };
+        Ok(Block::Table {
+            number,
+            labels: Vec::new(),
+            table,
+            caption,
+            caption_above,
+            centered,
+        })
+    }
+
+    fn tabular(&mut self, e: &Environment<'_>) -> Result<Table, Error> {
+        let Body::Nodes(nodes) = &e.body else {
+            unreachable!("tabular is a text environment")
+        };
+        if let Some(position) = &e.args[0] {
+            return Err(Error::new(
+                "falx sets a `tabular` on its centre line; leave out `[...]`",
+                position.span(),
+            ));
+        }
+        let spec_arg = e.args[1]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let spec = spec(spec_arg.raw(), &spec_arg.span())?;
+        let mut rows = Vec::new();
+        let mut cells: Vec<Cell> = Vec::new();
+        // the nodes of the cell being read start at `from`; `multi` is
+        // a `\multicolumn` that fills the cell
+        let mut from = 0;
+        let mut multi: Option<&Command<'_>> = None;
+        let mut separator = e.span.start;
+        for (i, node) in nodes.iter().enumerate() {
+            let in_cell = multi.is_some() || !blank(&nodes[from..i]);
+            match node {
+                Node::Amp(span) => {
+                    let cell = self.cell(&nodes[from..i], separator, multi.take())?;
+                    cells.push(cell);
+                    from = i + 1;
+                    separator = span.end;
+                }
+                Node::Command(c) if c.name == "\\" => {
+                    if let Some(skip) = &c.args[0] {
+                        return Err(Error::new(
+                            "falx does not read an extra row space after `\\\\`",
+                            skip.span(),
+                        ));
+                    }
+                    let cell = self.cell(&nodes[from..i], separator, multi.take())?;
+                    cells.push(cell);
+                    from = i + 1;
+                    separator = c.span.end;
+                    let row = std::mem::take(&mut cells);
+                    check_row(&row, spec.columns.len())?;
+                    rows.push(Row::Cells(row));
+                }
+                Node::Command(c) if c.name == "multicolumn" => {
+                    if in_cell {
+                        return Err(Error::new(
+                            "a `\\multicolumn` fills a whole cell",
+                            c.span.clone(),
+                        ));
+                    }
+                    multi = Some(c);
+                }
+                Node::Command(c) if is_rule(c.name) => {
+                    let package = lang::command(c.name).and_then(|s| s.package);
+                    self.needs(package, &format!("\\{}", c.name), &c.span)?;
+                    if in_cell || !cells.is_empty() {
+                        return Err(Error::new(
+                            format!("`\\{}` goes at the start of a row", c.name),
+                            c.span.clone(),
+                        ));
+                    }
+                    rows.push(Row::Rule(rule(c, spec.columns.len())?, c.span.clone()));
+                    from = i + 1;
+                }
+                _ if multi.is_some() && !matches!(node, Node::Space(_) | Node::Par(_)) => {
+                    return Err(Error::new(
+                        "a `\\multicolumn` fills a whole cell",
+                        node.span(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if !cells.is_empty() || multi.is_some() || !blank(&nodes[from..]) {
+            let cell = self.cell(&nodes[from..], separator, multi.take())?;
+            cells.push(cell);
+            check_row(&cells, spec.columns.len())?;
+            rows.push(Row::Cells(cells));
+        }
+        if !rows.iter().any(|r| matches!(r, Row::Cells(_))) {
+            return Err(Error::new("this table has no rows", e.span.clone()));
+        }
+        Ok(Table {
+            spec,
+            rows,
+            span: e.span.clone(),
+        })
+    }
+
+    // the cell made of `nodes`, or of the `\multicolumn` in their place;
+    // `at` is where an empty cell sits in the source
+    fn cell(
+        &mut self,
+        nodes: &[Node<'_>],
+        at: usize,
+        multi: Option<&Command<'_>>,
+    ) -> Result<Cell, Error> {
+        let Some(c) = multi else {
+            let span = match (nodes.first(), nodes.last()) {
+                (Some(first), Some(last)) => first.span().start..last.span().end,
+                _ => at..at,
+            };
+            return Ok(Cell {
+                inlines: self.inlines(nodes, Style::default())?,
+                columns: 1,
+                spec: None,
+                span,
+            });
+        };
+        let count = required(c, 0);
+        let columns = count.raw().trim().parse::<usize>().ok().filter(|&n| n > 0);
+        let Some(columns) = columns else {
+            return Err(Error::new(
+                "`\\multicolumn` takes the number of columns first",
+                count.span(),
+            ));
+        };
+        let spec_arg = required(c, 1);
+        let spec = spec(spec_arg.raw(), &spec_arg.span())?;
+        if spec.columns.len() != 1 {
+            return Err(Error::new(
+                "a `\\multicolumn` takes a spec of one column",
+                spec_arg.span(),
+            ));
+        }
+        let Some(Arg::Nodes(content, _)) = &c.args[2] else {
+            unreachable!("multicolumn takes text")
+        };
+        Ok(Cell {
+            inlines: self.inlines(content, Style::default())?,
+            columns,
+            spec: Some(spec),
+            span: c.span.clone(),
         })
     }
 
@@ -831,6 +1135,20 @@ impl Builder {
                         self.resolve_inlines(caption)?;
                     }
                 }
+                Block::Table {
+                    number,
+                    table,
+                    caption,
+                    labels,
+                    ..
+                } => {
+                    self.take_keys(Kind::Table, Some(number), labels);
+                    if let Some(caption) = caption {
+                        self.resolve_inlines(caption)?;
+                    }
+                    self.resolve_table(table)?;
+                }
+                Block::Tabular(table) => self.resolve_table(table)?,
                 Block::Abstract(blocks) | Block::Quote(blocks) | Block::Center(blocks) => {
                     self.resolve(blocks)?;
                 }
@@ -856,6 +1174,17 @@ impl Builder {
         }
     }
 
+    fn resolve_table(&self, table: &mut Table) -> Result<(), Error> {
+        for row in &mut table.rows {
+            if let Row::Cells(cells) = row {
+                for cell in cells {
+                    self.resolve_inlines(&mut cell.inlines)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     fn resolve_inlines(&self, inlines: &mut [Inline]) -> Result<(), Error> {
         for inline in inlines {
             let Inline::Ref(r) = inline else {
@@ -877,6 +1206,151 @@ fn required<'n, 'a>(c: &'n Command<'a>, index: usize) -> &'n Arg<'a> {
     c.args[index]
         .as_ref()
         .expect("the parser reads every required argument")
+}
+
+fn blank(nodes: &[Node<'_>]) -> bool {
+    nodes
+        .iter()
+        .all(|n| matches!(n, Node::Space(_) | Node::Par(_)))
+}
+
+fn is_rule(name: &str) -> bool {
+    matches!(
+        name,
+        "hline" | "toprule" | "midrule" | "bottomrule" | "cmidrule"
+    )
+}
+
+fn check_row(cells: &[Cell], columns: usize) -> Result<(), Error> {
+    let mut used = 0;
+    for cell in cells {
+        used += cell.columns;
+        if used > columns {
+            return Err(Error::new(
+                format!("this row has more cells than the table's {columns} columns"),
+                cell.span.clone(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn rule(c: &Command<'_>, columns: usize) -> Result<Rule, Error> {
+    Ok(match c.name {
+        "hline" => Rule::Hline,
+        "toprule" => Rule::Top,
+        "midrule" => Rule::Mid,
+        "bottomrule" => Rule::Bottom,
+        _ => {
+            let range = required(c, 1);
+            let bad = || {
+                Error::new(
+                    "`\\cmidrule` takes a column range such as `{2-3}`",
+                    range.span(),
+                )
+            };
+            let (first, last) = range.raw().split_once('-').ok_or_else(bad)?;
+            let first: usize = first.trim().parse().map_err(|_| bad())?;
+            let last: usize = last.trim().parse().map_err(|_| bad())?;
+            if first == 0 || last < first || last > columns {
+                return Err(bad());
+            }
+            let trim = match &c.args[0] {
+                None => Trim::default(),
+                Some(option) => match option.raw().trim() {
+                    "l" => Trim {
+                        left: true,
+                        right: false,
+                    },
+                    "r" => Trim {
+                        left: false,
+                        right: true,
+                    },
+                    "lr" | "rl" => Trim {
+                        left: true,
+                        right: true,
+                    },
+                    _ => {
+                        return Err(Error::new(
+                            "falx reads `(l)`, `(r)` and `(lr)` as a `\\cmidrule` trim",
+                            option.span(),
+                        ));
+                    }
+                },
+            };
+            Rule::Cmid {
+                columns: first - 1..last,
+                trim,
+            }
+        }
+    })
+}
+
+/// Read a column specification: `l`, `c`, `r`, `p{width}`, `|` and `@{}`.
+fn spec(raw: &str, span: &Span) -> Result<Spec, Error> {
+    let fail = |message: String| Err(Error::new(message, span.clone()));
+    let open = Gap {
+        rules: 0,
+        padded: true,
+    };
+    let mut columns = Vec::new();
+    let mut gaps = Vec::new();
+    let mut gap = open;
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let column = match c {
+            c if c.is_whitespace() => continue,
+            '|' => {
+                gap.rules += 1;
+                continue;
+            }
+            '@' => {
+                let Some(after) = rest.strip_prefix("{}") else {
+                    return fail("falx reads only `@{}` here, with nothing in the braces".into());
+                };
+                rest = after;
+                gap.padded = false;
+                continue;
+            }
+            'l' | 'c' | 'r' => Column {
+                align: match c {
+                    'l' => CellAlign::Left,
+                    'c' => CellAlign::Center,
+                    _ => CellAlign::Right,
+                },
+                width: None,
+            },
+            'p' => {
+                let Some(body) = rest.strip_prefix('{') else {
+                    return fail("`p` takes a width in `{...}`".into());
+                };
+                let Some(end) = body.find('}') else {
+                    return fail("this `p{` is never closed".into());
+                };
+                let Some(width) = parse_width(body[..end].trim()) else {
+                    return fail(format!("falx cannot read the width `{}`", &body[..end]));
+                };
+                rest = &body[end + 1..];
+                Column {
+                    align: CellAlign::Left,
+                    width: Some(width),
+                }
+            }
+            other => {
+                return fail(format!(
+                    "falx reads the column types `l`, `c`, `r`, `p{{...}}`, `|` and `@{{}}`, not `{other}`"
+                ));
+            }
+        };
+        columns.push(column);
+        gaps.push(std::mem::replace(&mut gap, open));
+    }
+    gaps.push(gap);
+    if columns.is_empty() {
+        return fail("a table needs at least one column".into());
+    }
+    Ok(Spec { columns, gaps })
 }
 
 fn image(c: &Command<'_>) -> Result<Image, Error> {
@@ -1187,6 +1661,211 @@ mod tests {
         };
         assert_eq!(authors.len(), 2);
         assert_eq!(text(date), "today");
+    }
+
+    fn table_doc(body: &str) -> Document {
+        let source = format!(
+            "\\documentclass{{article}}\\usepackage{{booktabs}}\n\\begin{{document}}{body}\\end{{document}}"
+        );
+        build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)))
+    }
+
+    fn table_error(body: &str) -> String {
+        let source = format!(
+            "\\documentclass{{article}}\\usepackage{{booktabs}}\n\\begin{{document}}{body}\\end{{document}}"
+        );
+        error(&source)
+    }
+
+    fn cell_text(row: &Row) -> Vec<String> {
+        let Row::Cells(cells) = row else { panic!() };
+        cells.iter().map(|c| text(&c.inlines)).collect()
+    }
+
+    #[test]
+    fn a_tabular_reads_columns_rows_and_rules() {
+        let d = table_doc(
+            "\\begin{tabular}{@{}l|cp{3cm}r@{}}\\toprule a & $x$ & \\textbf{b} & c \\\\ \\midrule d & e \\\\ \\bottomrule\\end{tabular}",
+        );
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let aligns: Vec<_> = table.spec.columns.iter().map(|c| c.align).collect();
+        assert_eq!(
+            aligns,
+            [
+                CellAlign::Left,
+                CellAlign::Center,
+                CellAlign::Left,
+                CellAlign::Right
+            ]
+        );
+        assert!(table.spec.columns[2].width.is_some());
+        let gaps: Vec<_> = table
+            .spec
+            .gaps
+            .iter()
+            .map(|g| (g.rules, g.padded))
+            .collect();
+        assert_eq!(
+            gaps,
+            [(0, false), (1, true), (0, true), (0, true), (0, false)]
+        );
+        assert_eq!(table.rows.len(), 5);
+        assert!(matches!(table.rows[0], Row::Rule(Rule::Top, _)));
+        assert_eq!(cell_text(&table.rows[1]), ["a", "$x$", "b", "c"]);
+        assert!(matches!(table.rows[2], Row::Rule(Rule::Mid, _)));
+        assert_eq!(cell_text(&table.rows[3]), ["d", "e"]);
+        assert!(matches!(table.rows[4], Row::Rule(Rule::Bottom, _)));
+    }
+
+    #[test]
+    fn cells_keep_their_source_spans() {
+        let body = "\\begin{tabular}{ll}alpha & \\textbf{beta} \\\\ & x\\end{tabular}";
+        let source =
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}");
+        let d = build(&source, "today").unwrap();
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let Row::Cells(first) = &table.rows[0] else {
+            panic!()
+        };
+        assert_eq!(&source[first[0].span.clone()], "alpha ");
+        assert_eq!(&source[first[1].span.clone()], " \\textbf{beta} ");
+        let Row::Cells(second) = &table.rows[1] else {
+            panic!()
+        };
+        assert!(second[0].inlines.is_empty());
+        assert!(source[table.span.clone()].starts_with("\\begin{tabular}"));
+    }
+
+    #[test]
+    fn multicolumn_and_cmidrule() {
+        let d = table_doc(
+            "\\begin{tabular}{lccc}& \\multicolumn{2}{|c|}{Group} & x \\\\ \\cmidrule(lr){2-3}\\cmidrule{4-4} a & b & c & d\\end{tabular}",
+        );
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let Row::Cells(cells) = &table.rows[0] else {
+            panic!()
+        };
+        assert_eq!(cells[1].columns, 2);
+        assert_eq!(text(&cells[1].inlines), "Group");
+        let own = cells[1].spec.as_ref().unwrap();
+        assert_eq!(own.columns[0].align, CellAlign::Center);
+        assert_eq!((own.gaps[0].rules, own.gaps[1].rules), (1, 1));
+        let Row::Rule(first, span) = &table.rows[1] else {
+            panic!()
+        };
+        let both = Trim {
+            left: true,
+            right: true,
+        };
+        assert_eq!(
+            *first,
+            Rule::Cmid {
+                columns: 1..3,
+                trim: both
+            }
+        );
+        assert!(!span.is_empty());
+        let Row::Rule(second, _) = &table.rows[2] else {
+            panic!()
+        };
+        assert_eq!(
+            *second,
+            Rule::Cmid {
+                columns: 3..4,
+                trim: Trim::default()
+            }
+        );
+    }
+
+    #[test]
+    fn tables_number_apart_from_figures_and_remember_the_caption_side() {
+        let d = table_doc(
+            "\\begin{figure}\\caption{F}\\end{figure}\n\\begin{table}[t]\\centering\\caption{First.}\\label{t:a}\\begin{tabular}{l}a\\end{tabular}\\end{table}\n\\begin{table}\\begin{tabular}{l}b\\end{tabular}\\caption{Second.}\\end{table}\nTable~\\ref{t:a}.",
+        );
+        let Block::Table {
+            number,
+            caption,
+            caption_above,
+            centered,
+            ..
+        } = &d.blocks[1]
+        else {
+            panic!()
+        };
+        assert_eq!(number, "1");
+        assert_eq!(text(caption.as_ref().unwrap()), "First.");
+        assert!(*caption_above && *centered);
+        let Block::Table {
+            number,
+            caption_above,
+            centered,
+            ..
+        } = &d.blocks[2]
+        else {
+            panic!()
+        };
+        assert_eq!(number, "2");
+        assert!(!*caption_above && !*centered);
+        let Block::Paragraph { inlines, .. } = &d.blocks[3] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "Table~1.");
+    }
+
+    #[test]
+    fn table_errors() {
+        assert_eq!(
+            table_error("\\begin{tabular}{ll}a & b & c\\end{tabular}"),
+            "2:43: this row has more cells than the table's 2 columns"
+        );
+        assert_eq!(
+            table_error("a & b"),
+            "2:19: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}a \\hline\\end{tabular}"),
+            "2:37: `\\hline` goes at the start of a row"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}a & b \\\\ \\hline\\end{tabular}"),
+            "2:38: this row has more cells than the table's 1 columns"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{lx}a\\end{tabular}"),
+            "2:32: falx reads the column types `l`, `c`, `r`, `p{...}`, `|` and `@{}`, not `x`"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}\\cmidrule{1-2} a\\end{tabular}"),
+            "2:44: `\\cmidrule` takes a column range such as `{2-3}`"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{ll}a \\multicolumn{2}{c}{b}\\end{tabular}"),
+            "2:38: a `\\multicolumn` fills a whole cell"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}\\end{tabular}"),
+            "2:17: this table has no rows"
+        );
+        assert_eq!(
+            table_error("\\begin{table}\\caption{x}\\end{table}"),
+            "2:30: a table needs a `tabular`"
+        );
+        assert_eq!(
+            error(
+                "\\documentclass{article}\\begin{document}\\begin{tabular}{l}\\toprule a\\end{tabular}\\end{document}"
+            ),
+            "1:58: `\\toprule` needs `\\usepackage{booktabs}`"
+        );
+        assert_eq!(
+            table_error("\\hline"),
+            "2:17: `\\hline` does not belong inside a line of text"
+        );
     }
 
     #[test]

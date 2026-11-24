@@ -1,0 +1,28 @@
+{
+  "id": "falx-882db2",
+  "title": "References resolve through NUL placeholders in text",
+  "body": "`doc::Builder` resolves `\\ref` and `\\eqref` after the whole body is built, so a reference can come before its label. Each reference is written into the text as a NUL character followed by an index into `Builder::refs`. `Builder::resolve_inlines` later finds these and replaces them with the number. A source file that holds a NUL byte would be misread.\n\n## Proposal\n\n`Inline` gets a variant for an unresolved reference, which `resolve` replaces, and `doc::build` never returns. `build` could also check after `resolve` that none is left.",
+  "type": "chore",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-24T21:17:43.754457342Z",
+  "updated_at": "2026-11-24T21:17:43.754457342Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "6b32781",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

@@ -10,3 +10,6 @@ license.workspace = true
 
 [dependencies]
 falx = { path = "../falx", version = "0.1.0" }
+clap = { version = "4", features = ["derive"] }
+eframe = "0.37"
+rfd = "0.18"

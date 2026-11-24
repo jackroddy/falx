@@ -57,6 +57,13 @@ The library has no GUI dependencies.
 `falx` or `falx-gui`, it runs the release build. Linked as `falx-dev` or
 `falx-gui-dev`, it runs the debug build.
 
+`editors/nvim/` is the neovim plugin. `:FalxView` runs `falx-gui --stdio`,
+which typesets the text neovim sends as JSON lines on stdin. It answers on
+stdout with `ok`, `error` or `goto`. A click on a page moves the cursor to
+the source of the text. The cursor shows on the page as a rectangle. The
+plugin finds `falx-gui` on the path. `tests/link.lua` runs headless. The
+tests in `editors/nvim/README.md` list the commands.
+
 ## Branches
 
 All working changes go on `dev`. Do not open a feature branch unless Jack asks

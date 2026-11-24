@@ -1,0 +1,28 @@
+{
+  "id": "falx-a2a793",
+  "title": "falx transpiles to LaTeX instead of being a subset of it",
+  "body": "falx began as a strict subset of LaTeX. `CLAUDE.md` says every file falx accepts also compiles with pdflatex. Converting a real paper (the nail paper, in `tmp-claude/2026-11-24-nail-paper/`) showed that a subset is not enough. That paper uses 111 of its own macros 757 times, plus citations, tables, colour, upgreek letters and custom figures, and falx reads none of them.\n\nJack decided on 2026-11-24 that falx becomes its own source language that transpiles to LaTeX. A falx document can then go to Overleaf or into a journal class for collaboration.\n\n## Decided\n\n- Transpiling is one-way, falx to LaTeX. Edits made in Overleaf do not flow back. A simple LaTeX-to-falx importer may come later, at low priority.\n- `doc::Document` is the intermediate form every front end builds. Today's LaTeX-subset parser (`lang` with `doc::build`) is one front end. It may grow into a broad LaTeX reader that imports existing papers.\n- Each construct has a plain-LaTeX form, and an optional package form such as `booktabs`, `natbib`, `xcolor` or `subcaption`. A profile chooses between them.\n- The paper's macros become falx features. Text replacements become named constants. Reused formatting becomes definitions with named parameters, which transpile to `\\newcommand`.\n- Citations, Greek letters, text colour, tables and custom figures are all in scope.\n\n## Open\n\n- The new syntax. Jack is reading Typst's syntax and may take many of its ideas. Math stays in LaTeX's syntax either way.\n- How the core rule in `CLAUDE.md` is reworded. A likely form is \"every falx document transpiles to LaTeX that compiles\".\n- Where LaTeX output gets compiled for testing. Jack does not want TeX Live installed on his system. A sandboxed Tectonic binary in `tmp-claude/` was blocked by a permission check, and until that is settled the LaTeX back end is tested by parsing its output back into falx.",
+  "type": "milestone",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-24T23:42:46.876241099Z",
+  "updated_at": "2026-11-24T23:42:46.876241099Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "b8757c7",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

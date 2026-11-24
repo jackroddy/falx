@@ -9,7 +9,7 @@ mod source;
 
 use std::collections::HashMap;
 
-use crate::doc::{Block, Document, Image as Figure, Inline, Item, Style, Width};
+use crate::doc::{Block, Document, Image as Figure, Inline, Item, Reference, Style, Width};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
 use crate::lang::{Error, Span};
@@ -263,6 +263,7 @@ impl Setter<'_> {
                 level,
                 number,
                 title,
+                ..
             } => self.heading(*level, number.as_deref(), title, left, width)?,
             Block::Paragraph { indent, inlines } => {
                 let indent = if *indent && self.align == Align::Justify {
@@ -272,7 +273,9 @@ impl Setter<'_> {
                 };
                 self.set(inlines, size, left, width, indent, self.align)?;
             }
-            Block::Equation { number, formula } => {
+            Block::Equation {
+                number, formula, ..
+            } => {
                 let set = math::layout(self.fonts, &formula.source, true, size).map_err(|e| {
                     Error::new(
                         e.message,
@@ -314,6 +317,7 @@ impl Setter<'_> {
                 number,
                 images,
                 caption,
+                ..
             } => {
                 let float = self.figure(number, images, caption.as_deref(), width, size)?;
                 self.entries.push(Entry::Float(float));
@@ -396,6 +400,13 @@ impl Setter<'_> {
                     },
                     source.clone(),
                 ),
+                Inline::Ref(r) => Inline::Ref(Reference {
+                    style: Style {
+                        bold: true,
+                        ..r.style
+                    },
+                    ..r.clone()
+                }),
                 other => other.clone(),
             })
             .collect();

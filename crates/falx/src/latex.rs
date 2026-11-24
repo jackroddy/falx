@@ -1,6 +1,6 @@
 //! Writes a `Document` as a LaTeX source file.
 
-use crate::doc::{Block, Document, Formula, Image, Inline, Item, Label, Style, Target, Width};
+use crate::doc::{Block, Document, Formula, Image, Inline, Item, Style, Width};
 
 /// Which package forms the LaTeX takes where a construct has a plain form
 /// and a package form.
@@ -111,13 +111,7 @@ impl Writer<'_> {
     }
 
     fn is_eqref(&self, inline: &Inline) -> bool {
-        match inline {
-            Inline::Text(_, style, _) => style
-                .reference
-                .is_some_and(|i| self.document.references[i].paren),
-            Inline::Ref(r) => r.paren,
-            _ => false,
-        }
+        matches!(inline, Inline::Ref(r) if r.paren)
     }
 
     /// The address of a monospace text that `\url` can hold.
@@ -126,7 +120,7 @@ impl Writer<'_> {
             return None;
         };
         let address = text.starts_with("http://") || text.starts_with("https://");
-        let plain = style.mono && !style.bold && !style.italic && style.reference.is_none();
+        let plain = style.mono && !style.bold && !style.italic;
         let holds = !text.contains(['{', '}', '\\', ' ']);
         (self.profile.url && address && plain && holds).then_some(text.as_str())
     }
@@ -159,6 +153,7 @@ impl Writer<'_> {
                 level,
                 number,
                 title,
+                labels,
             } => {
                 let name = match level {
                     1 => "section",
@@ -169,8 +164,8 @@ impl Writer<'_> {
                 out.push_str(&format!("\\{name}{star}{{"));
                 self.inlines(title, out);
                 out.push('}');
-                if let Some(number) = number {
-                    self.labels(Target::Section, number, "", out);
+                for key in labels {
+                    out.push_str(&format!("\\label{{{key}}}"));
                 }
                 out.push('\n');
             }
@@ -181,11 +176,16 @@ impl Writer<'_> {
                 self.inlines(inlines, out);
                 out.push('\n');
             }
-            Block::Equation { number, formula } => self.equation(number.as_deref(), formula, out),
-            Block::Figure {
+            Block::Equation {
                 number,
+                formula,
+                labels,
+            } => self.equation(number.is_some(), formula, labels, out),
+            Block::Figure {
                 images,
                 caption,
+                labels,
+                ..
             } => {
                 out.push_str("\\begin{figure}[t]\n  \\centering\n");
                 for image in images {
@@ -196,7 +196,7 @@ impl Writer<'_> {
                     self.inlines(caption, out);
                     out.push_str("}\n");
                 }
-                self.labels(Target::Figure, number, "  ", out);
+                labels_on_lines(labels, out);
                 out.push_str("\\end{figure}\n");
             }
             Block::List { ordered, items } => {
@@ -217,15 +217,14 @@ impl Writer<'_> {
         out.push_str(&format!("\\end{{{name}}}\n"));
     }
 
-    fn equation(&self, number: Option<&str>, formula: &Formula, out: &mut String) {
+    fn equation(&self, numbered: bool, formula: &Formula, labels: &[String], out: &mut String) {
         let source = formula.source.trim();
-        match number {
-            Some(number) => {
-                out.push_str(&format!("\\begin{{equation}}\n  {source}\n"));
-                self.labels(Target::Equation, number, "  ", out);
-                out.push_str("\\end{equation}\n");
-            }
-            None => out.push_str(&format!("\\[\n  {source}\n\\]\n")),
+        if numbered {
+            out.push_str(&format!("\\begin{{equation}}\n  {source}\n"));
+            labels_on_lines(labels, out);
+            out.push_str("\\end{equation}\n");
+        } else {
+            out.push_str(&format!("\\[\n  {source}\n\\]\n"));
         }
     }
 
@@ -259,37 +258,12 @@ impl Writer<'_> {
         }
     }
 
-    /// Write a `\label` for each label of the numbered block.
-    fn labels(&self, target: Target, number: &str, indent: &str, out: &mut String) {
-        let labels = &self.document.labels;
-        let named = labels
-            .iter()
-            .filter(|l: &&Label| l.target == target && l.number == number);
-        for label in named {
-            if target == Target::Section {
-                out.push_str(&format!("\\label{{{}}}", label.key));
-            } else {
-                out.push_str(&format!("{indent}\\label{{{}}}\n", label.key));
-            }
-        }
-    }
-
     fn inlines(&self, inlines: &[Inline], out: &mut String) {
         for inline in inlines {
             match inline {
-                Inline::Text(text, style, _) => match style.reference {
-                    Some(i) => {
-                        let r = &self.document.references[i];
-                        let plain = Style {
-                            reference: None,
-                            ..*style
-                        };
-                        self.reference(&r.key, r.paren, plain, out);
-                    }
-                    None => match self.url(inline) {
-                        Some(address) => out.push_str(&format!("\\url{{{address}}}")),
-                        None => styled(*style, out, |out| escape(text, out)),
-                    },
+                Inline::Text(text, style, _) => match self.url(inline) {
+                    Some(address) => out.push_str(&format!("\\url{{{address}}}")),
+                    None => styled(*style, out, |out| escape(text, out)),
                 },
                 Inline::Space => {
                     let line_start = out.rfind('\n').map_or(0, |i| i + 1);
@@ -314,6 +288,13 @@ impl Writer<'_> {
             (true, false) => out.push_str(&format!("(\\ref{{{key}}})")),
             (false, _) => out.push_str(&format!("\\ref{{{key}}}")),
         });
+    }
+}
+
+/// Write a `\label` on its own line for each key.
+fn labels_on_lines(labels: &[String], out: &mut String) {
+    for key in labels {
+        out.push_str(&format!("  \\label{{{key}}}\n"));
     }
 }
 
@@ -471,9 +452,6 @@ mod tests {
     /// whitespace around a formula, and the last bits of a width.
     fn clean(document: &mut Document) {
         clean_blocks(&mut document.blocks);
-        for r in &mut document.references {
-            r.span = 0..0;
-        }
     }
 
     fn clean_blocks(blocks: &mut [Block]) {
@@ -604,6 +582,20 @@ mod tests {
         assert!(tex.contains("\\subsection{B}\\label{b}\n"));
         assert!(tex.contains("\\section*{Plain}"));
         assert!(tex.contains("\\textbf{\\ref{c}}"));
+    }
+
+    #[test]
+    fn a_block_keeps_every_label_that_names_it() {
+        let tex = check(
+            "\\section{A}\\label{a}\\label{b}\nText \\label{mid} more, \\ref{mid}.\n\
+             \\begin{equation}x\\label{e1}\\label{e2}\\end{equation}\n\
+             \\begin{figure}\\caption{C}\\label{f1}\\label{f2}\\end{figure}\n\
+             \\ref{b} \\eqref{e2} \\ref{f1}",
+        );
+        // a label inside a paragraph moves to the end of its block
+        assert!(tex.contains("\\section{A}\\label{a}\\label{b}\\label{mid}\n"));
+        assert!(tex.contains("  x\n  \\label{e1}\n  \\label{e2}\n\\end{equation}"));
+        assert!(tex.contains("  \\label{f1}\n  \\label{f2}\n\\end{figure}"));
     }
 
     #[test]
@@ -757,6 +749,7 @@ mod tests {
                     paren: true,
                     style: Style::default(),
                     span: 0..0,
+                    number: "1".into(),
                 }),
             ],
         });

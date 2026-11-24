@@ -14,29 +14,6 @@ pub struct Document {
     /// The packages the source loads, in order.
     pub packages: Vec<String>,
     pub blocks: Vec<Block>,
-    /// Every `\label`, in source order.
-    pub labels: Vec<Label>,
-    /// Every `\ref` and `\eqref`, in source order. The text of each one
-    /// in `blocks` carries its index in `Style::reference`.
-    pub references: Vec<Reference>,
-}
-
-/// A `\label` and the numbered block it names.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Label {
-    pub key: String,
-    pub target: Target,
-    /// The number of the block, such as `2.1` for a subsection. A target
-    /// and a number name one block.
-    pub number: String,
-}
-
-/// The kind of block a `\label` names, which numbers its own sequence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Target {
-    Section,
-    Equation,
-    Figure,
 }
 
 impl Document {
@@ -98,6 +75,8 @@ pub enum Block {
         level: u8,
         number: Option<String>,
         title: Vec<Inline>,
+        /// The `\label` keys that name this section, in source order.
+        labels: Vec<String>,
     },
     Paragraph {
         indent: bool,
@@ -106,11 +85,15 @@ pub enum Block {
     Equation {
         number: Option<String>,
         formula: Formula,
+        /// The `\label` keys that name this equation, in source order.
+        labels: Vec<String>,
     },
     Figure {
         number: String,
         images: Vec<Image>,
         caption: Option<Vec<Inline>>,
+        /// The `\label` keys that name this figure, in source order.
+        labels: Vec<String>,
     },
     List {
         ordered: bool,
@@ -171,8 +154,7 @@ pub enum Inline {
     /// Fixed space that does not break, in ems.
     Kern(f32),
     Math(Formula),
-    /// A `\ref` or `\eqref`, which `build` replaces with the number it
-    /// names before it returns.
+    /// A `\ref` or `\eqref`.
     Ref(Reference),
 }
 
@@ -184,6 +166,8 @@ pub struct Reference {
     /// The style of the text around it, which the number takes.
     pub style: Style,
     pub span: Span,
+    /// The number the key names, such as `2.1`, without parentheses.
+    pub number: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -191,9 +175,6 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
-    /// The index in `Document::references` of the reference this text
-    /// is the resolved number of.
-    pub reference: Option<usize>,
 }
 
 /// The packages falx implements. A document may load only these.
@@ -212,8 +193,6 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
         size: 10.0,
         packages: Vec::new(),
         blocks: Vec::new(),
-        labels: Vec::new(),
-        references: Vec::new(),
     };
     let mut body = None;
     let mut class = false;
@@ -259,8 +238,6 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
     document.packages = builder.packages;
-    document.labels = builder.label_list;
-    document.references = builder.references;
     Ok(document)
 }
 
@@ -278,10 +255,20 @@ struct Builder {
     /// last numbered.
     current: String,
     /// The kind of block `current` numbers, or `None` before the first.
-    current_target: Option<Target>,
-    labels: HashMap<String, String>,
-    label_list: Vec<Label>,
-    references: Vec<Reference>,
+    current_kind: Option<Kind>,
+    /// The number each `\label` key names.
+    numbers: HashMap<String, String>,
+    /// The keys that name each numbered block, in source order.
+    keys: HashMap<(Kind, String), Vec<String>>,
+}
+
+/// The kind of block a `\label` names. Each kind numbers its own
+/// sequence, so a kind and a number name one block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Section,
+    Equation,
+    Figure,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -369,13 +356,12 @@ impl Builder {
     }
 
     fn add_label(&mut self, key: &str) {
-        self.labels.insert(key.to_string(), self.current.clone());
-        if let Some(target) = self.current_target {
-            self.label_list.push(Label {
-                key: key.to_string(),
-                target,
-                number: self.current.clone(),
-            });
+        self.numbers.insert(key.to_string(), self.current.clone());
+        if let Some(kind) = self.current_kind {
+            self.keys
+                .entry((kind, self.current.clone()))
+                .or_default()
+                .push(key.to_string());
         }
     }
 
@@ -492,13 +478,14 @@ impl Builder {
             let parts: Vec<String> = self.sections[..=depth].iter().map(u32::to_string).collect();
             let number = parts.join(".");
             self.current = number.clone();
-            self.current_target = Some(Target::Section);
+            self.current_kind = Some(Kind::Section);
             Some(number)
         };
         Ok(Some(Block::Heading {
             level,
             number,
             title,
+            labels: Vec::new(),
         }))
     }
 
@@ -506,7 +493,7 @@ impl Builder {
         let number = numbered.then(|| {
             self.equations += 1;
             self.current = self.equations.to_string();
-            self.current_target = Some(Target::Equation);
+            self.current_kind = Some(Kind::Equation);
             self.current.clone()
         });
         for label in &m.labels {
@@ -518,6 +505,7 @@ impl Builder {
                 source: m.formula.clone(),
                 start: m.formula_start,
             },
+            labels: Vec::new(),
         }
     }
 
@@ -610,7 +598,7 @@ impl Builder {
         self.figures += 1;
         let number = self.figures.to_string();
         self.current = number.clone();
-        self.current_target = Some(Target::Figure);
+        self.current_kind = Some(Kind::Figure);
         let mut images = Vec::new();
         let mut caption = None;
         for node in nodes {
@@ -642,6 +630,7 @@ impl Builder {
             number,
             images,
             caption,
+            labels: Vec::new(),
         })
     }
 
@@ -787,6 +776,7 @@ impl Builder {
                     paren: c.name == "eqref",
                     style,
                     span: c.span.clone(),
+                    number: String::new(),
                 }));
                 return Ok(());
             }
@@ -801,6 +791,8 @@ impl Builder {
         Ok(())
     }
 
+    /// Give each numbered block the keys that name it and each
+    /// reference its number.
     fn resolve(&mut self, blocks: &mut [Block]) -> Result<(), Error> {
         for block in blocks {
             match block {
@@ -815,13 +807,30 @@ impl Builder {
                     }
                     self.resolve_inlines(date)?;
                 }
-                Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
-                    self.resolve_inlines(inlines)?;
+                Block::Heading {
+                    number,
+                    title,
+                    labels,
+                    ..
+                } => {
+                    self.take_keys(Kind::Section, number.as_deref(), labels);
+                    self.resolve_inlines(title)?;
+                }
+                Block::Paragraph { inlines, .. } => self.resolve_inlines(inlines)?,
+                Block::Equation { number, labels, .. } => {
+                    self.take_keys(Kind::Equation, number.as_deref(), labels);
                 }
                 Block::Figure {
-                    caption: Some(caption),
+                    number,
+                    caption,
+                    labels,
                     ..
-                } => self.resolve_inlines(caption)?,
+                } => {
+                    self.take_keys(Kind::Figure, Some(number), labels);
+                    if let Some(caption) = caption {
+                        self.resolve_inlines(caption)?;
+                    }
+                }
                 Block::Abstract(blocks) | Block::Quote(blocks) | Block::Center(blocks) => {
                     self.resolve(blocks)?;
                 }
@@ -833,38 +842,33 @@ impl Builder {
                         self.resolve(&mut item.blocks)?;
                     }
                 }
-                _ => {}
+                Block::PageBreak => {}
             }
         }
         Ok(())
     }
 
-    fn resolve_inlines(&mut self, inlines: &mut Vec<Inline>) -> Result<(), Error> {
-        let mut resolved = Vec::with_capacity(inlines.len());
-        for inline in inlines.drain(..) {
+    fn take_keys(&mut self, kind: Kind, number: Option<&str>, labels: &mut Vec<String>) {
+        if let Some(number) = number
+            && let Some(keys) = self.keys.remove(&(kind, number.to_string()))
+        {
+            *labels = keys;
+        }
+    }
+
+    fn resolve_inlines(&self, inlines: &mut [Inline]) -> Result<(), Error> {
+        for inline in inlines {
             let Inline::Ref(r) = inline else {
-                resolved.push(inline);
                 continue;
             };
-            let Some(number) = self.labels.get(&r.key) else {
+            let Some(number) = self.numbers.get(&r.key) else {
                 return Err(Error::new(
                     format!("no `\\label{{{}}}` matches this", r.key),
-                    r.span,
+                    r.span.clone(),
                 ));
             };
-            let number = if r.paren {
-                format!("({number})")
-            } else {
-                number.clone()
-            };
-            let style = Style {
-                reference: Some(self.references.len()),
-                ..r.style
-            };
-            push_text(&mut resolved, &number, style, &r.span);
-            self.references.push(r);
+            r.number = number.clone();
         }
-        *inlines = resolved;
         Ok(())
     }
 }
@@ -1005,7 +1009,8 @@ mod tests {
                 Inline::Tie => "~".into(),
                 Inline::LineBreak => "\n".into(),
                 Inline::Kern(_) => "_".into(),
-                Inline::Ref(_) => "?".into(),
+                Inline::Ref(r) if r.paren => format!("({})", r.number),
+                Inline::Ref(r) => r.number.clone(),
                 Inline::Math(f) => format!("${}$", f.source),
             })
             .collect()
@@ -1092,11 +1097,13 @@ mod tests {
             number,
             images,
             caption,
+            labels,
         } = &d.blocks[0]
         else {
             panic!()
         };
         assert_eq!(number, "1");
+        assert_eq!(*labels, ["fig:a"]);
         assert_eq!(images[0].path, "a.png");
         assert_eq!(images[0].width, Some(Width::Line(0.5)));
         assert_eq!(text(caption.as_ref().unwrap()), "A plot.");
@@ -1129,35 +1136,29 @@ mod tests {
     }
 
     #[test]
-    fn labels_and_references_are_kept() {
+    fn labels_belong_to_the_block_they_name() {
         let d = doc(
-            "\\section{A}\\label{s}\n\\begin{equation}x\\label{e}\\end{equation}\n\\ref{s} \\eqref{e}",
+            "\\section{A}\\label{s}\\label{t}\n\\begin{equation}x\\label{e}\\end{equation}\n\\ref{s} \\eqref{e}",
         );
-        let label = |key: &str, target, number: &str| Label {
-            key: key.into(),
-            target,
-            number: number.into(),
+        let Block::Heading { labels, .. } = &d.blocks[0] else {
+            panic!()
         };
-        assert_eq!(
-            d.labels,
-            [
-                label("s", Target::Section, "1"),
-                label("e", Target::Equation, "1")
-            ]
-        );
-        let keys: Vec<_> = d.references.iter().map(|r| (&*r.key, r.paren)).collect();
-        assert_eq!(keys, [("s", false), ("e", true)]);
+        assert_eq!(*labels, ["s", "t"]);
+        let Block::Equation { labels, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*labels, ["e"]);
         let Some(Block::Paragraph { inlines, .. }) = d.blocks.last() else {
             panic!("a paragraph ends the document")
         };
-        let marked: Vec<_> = inlines
+        let refs: Vec<_> = inlines
             .iter()
             .filter_map(|i| match i {
-                Inline::Text(t, style, _) => style.reference.map(|r| (t.as_str(), r)),
+                Inline::Ref(r) => Some((&*r.key, r.paren, &*r.number)),
                 _ => None,
             })
             .collect();
-        assert_eq!(marked, [("1", 0), ("(1)", 1)]);
+        assert_eq!(refs, [("s", false, "1"), ("e", true, "1")]);
     }
 
     #[test]
@@ -1168,10 +1169,11 @@ mod tests {
         };
         let bold = Style {
             bold: true,
-            reference: Some(0),
             ..Style::default()
         };
-        assert!(matches!(inlines.last(), Some(Inline::Text(t, s, _)) if t == "1" && *s == bold));
+        assert!(
+            matches!(inlines.last(), Some(Inline::Ref(r)) if r.number == "1" && r.style == bold)
+        );
     }
 
     #[test]

@@ -19,9 +19,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `latex::Profile` chooses the package form of the constructs that have
   one: `\eqref` with amsmath, and `\url` with url. Building the written
   file gives back the same document.
-- `Document` keeps the packages the source loads, each `\label` with the
-  block it names, and each `\ref` and `\eqref`. `Style::reference` marks
-  the text a reference resolved to.
+- `Document` keeps the packages the source loads. Each numbered
+  `Block::Heading`, `Block::Equation` and `Block::Figure` has `labels`,
+  the `\label` keys that name it. A `\ref` or `\eqref` stays an
+  `Inline::Ref` that carries the number it resolved to.
 - `\textasciitilde`, `\textasciicircum`, `\textless`, `\textgreater` and
   `\textbar` set the characters that have no plain form in text.
 

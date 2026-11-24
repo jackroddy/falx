@@ -71,27 +71,20 @@ pub fn set(
     for inline in inlines {
         match inline {
             Inline::Text(t, style, source) => {
-                let shaped = text::shape(fonts, face(*style), size, t);
-                let piece = Piece {
-                    marks: vec![Mark {
-                        x: 0.0,
-                        y: 0.0,
-                        source: source.clone(),
-                        kind: Kind::Glyphs {
-                            glyphs: shaped.glyphs,
-                            text: shaped.text,
-                        },
-                    }],
-                    height: size * STRUT_HEIGHT,
-                    depth: size * STRUT_DEPTH,
-                };
-                push(
-                    Item::Box {
-                        width: shaped.width,
-                    },
-                    Some(piece),
-                );
+                let (item, piece) = text_box(fonts, size, t, *style, source);
+                push(item, Some(piece));
                 last_text = Some((t, *style));
+            }
+            Inline::Ref(r) => {
+                let number = if r.paren {
+                    format!("({})", r.number)
+                } else {
+                    r.number.clone()
+                };
+                let (item, piece) = text_box(fonts, size, &number, r.style, &r.span);
+                push(item, Some(piece));
+                // a number does not end a sentence
+                last_text = Some(("", r.style));
             }
             Inline::Space | Inline::Tie => {
                 if matches!(inline, Inline::Tie) {
@@ -101,7 +94,6 @@ pub fn set(
                 push(glue(w, y, z), None);
             }
             Inline::Kern(ems) => push(Item::Box { width: ems * size }, None),
-            Inline::Ref(_) => unreachable!("doc::build resolves every reference"),
             Inline::LineBreak => {
                 push(penalty(FORBIDDEN), None);
                 push(fil, None);
@@ -233,6 +225,29 @@ pub fn face(style: Style) -> Face {
 // and shrinking by a third of it, as in CM's fontdimens 2 to 4. after
 // a sentence, TeX's space factor of 3000 adds CM's extra space
 // (fontdimen 7, a ninth of an em) and triples the stretch
+fn text_box(fonts: &Fonts, size: f32, text: &str, style: Style, source: &Span) -> (Item, Piece) {
+    let shaped = text::shape(fonts, face(style), size, text);
+    let piece = Piece {
+        marks: vec![Mark {
+            x: 0.0,
+            y: 0.0,
+            source: source.clone(),
+            kind: Kind::Glyphs {
+                glyphs: shaped.glyphs,
+                text: shaped.text,
+            },
+        }],
+        height: size * STRUT_HEIGHT,
+        depth: size * STRUT_DEPTH,
+    };
+    (
+        Item::Box {
+            width: shaped.width,
+        },
+        piece,
+    )
+}
+
 fn space(fonts: &Fonts, size: f32, before: Option<(&str, Style)>) -> (f32, f32, f32) {
     let style = before.map_or(Style::default(), |(_, s)| s);
     let width = text::shape(fonts, face(style), size, " ").width;

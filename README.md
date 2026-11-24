@@ -17,6 +17,7 @@ figures.
 ```sh
 falx check paper.falx
 falx render paper.falx
+falx-gui paper.falx
 ```
 
 `render` writes `paper.pdf` next to the source unless `--out` names another

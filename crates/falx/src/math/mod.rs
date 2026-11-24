@@ -1,0 +1,44 @@
+//! Math written in the LaTeX and amsmath subset falx reads, typeset after
+//! the rules of *The TeXbook*, appendix G, with the constants and glyph
+//! variants of an OpenType MATH table.
+//!
+//! [`layout`] parses a formula into a list of atoms and sets the list into
+//! a [`MathBox`] of glyphs and rules.
+
+use std::ops::Range;
+
+mod font;
+mod layout;
+mod parse;
+
+pub use font::MathFont;
+pub use layout::{MathBox, Rule, layout};
+
+/// Why a formula is not valid, and where.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Error {
+    pub message: String,
+    /// The bytes of the formula the message is about.
+    pub span: Range<usize>,
+}
+
+impl Error {
+    fn new(message: impl Into<String>, span: Range<usize>) -> Error {
+        Error {
+            message: message.into(),
+            span,
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} (bytes {}..{})",
+            self.message, self.span.start, self.span.end
+        )
+    }
+}
+
+impl std::error::Error for Error {}

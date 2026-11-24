@@ -1,15 +1,18 @@
-//! The window: a column of pages that follows the file on disk.
+//! The window: a column of pages that follows the file on disk, or the
+//! source an editor sends.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Color32, ColorImage, Key, Modifiers, TextureHandle, TextureOptions, ViewportCommand, vec2,
+    self, Color32, ColorImage, Key, Modifiers, Pos2, Sense, TextureHandle, TextureOptions,
+    ViewportCommand, vec2,
 };
-use falx::render;
+use falx::{layout, render};
 
-use crate::load::{Loaded, load};
+use crate::link::{Incoming, Link, Outgoing};
+use crate::load::{Failure, Loaded, load, read};
 
 const DISK_CHECK: Duration = Duration::from_millis(500);
 
@@ -28,8 +31,28 @@ const GAP: f32 = 12.0;
 const GREY: Color32 = Color32::from_gray(0x60);
 const RED: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
+/// The rectangle over the source under the editor's cursor.
+const CURSOR: Color32 = Color32::from_rgba_premultiplied(0x60, 0x48, 0x00, 0x60);
+
 pub struct App {
+    /// The file the source belongs to. Images are read from its folder.
     file: Option<PathBuf>,
+
+    /// The editor that sends the source, when falx-gui runs with
+    /// `--stdio`. falx-gui then watches no file.
+    link: Option<Link>,
+
+    /// The text of the last load, good or not.
+    source: String,
+
+    /// The editor's cursor, as a byte offset into `source`.
+    cursor: Option<usize>,
+
+    /// The page and the bounds of what the cursor is in.
+    highlight: Option<(usize, layout::Rect)>,
+
+    /// The line a click on the render found, when there is no editor.
+    notice: Option<String>,
 
     /// The modification time of `file` when it was last read.
     seen: Option<SystemTime>,
@@ -42,8 +65,8 @@ pub struct App {
     /// Pixels to each page point of the textures.
     drawn_scale: f32,
 
-    /// The message of the last failed load, cleared by a good one.
-    error: Option<String>,
+    /// The last failed load, cleared by a good one.
+    error: Option<Failure>,
 
     /// Points on screen to each page point, or `None` to fit the width.
     zoom: Option<f32>,
@@ -56,9 +79,14 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(file: Option<PathBuf>) -> App {
+    pub fn new(file: Option<PathBuf>, link: Option<Link>) -> App {
         let mut app = App {
             file: None,
+            link,
+            source: String::new(),
+            cursor: None,
+            highlight: None,
+            notice: None,
             seen: None,
             last_check: Instant::now(),
             loaded: None,
@@ -71,6 +99,7 @@ impl App {
             title: String::new(),
         };
         match file {
+            _ if app.link.is_some() => {}
             Some(file) => app.open(file),
             None => app.choose(),
         }
@@ -94,14 +123,83 @@ impl App {
     fn reload(&mut self) {
         let Some(file) = &self.file else { return };
         self.seen = modified(file);
-        match load(file) {
+        match read(file) {
+            Ok(source) => self.show(source),
+            Err(failure) => self.error = Some(failure),
+        }
+    }
+
+    /// Lay out `source` and show it, or keep the last pages and note
+    /// the error.
+    fn show(&mut self, source: String) {
+        let dir = self.file.as_deref().and_then(Path::parent);
+        match load(&source, dir.unwrap_or(Path::new(""))) {
             Ok(loaded) => {
                 self.loaded = Some(loaded);
                 self.error = None;
+                self.notice = None;
                 // stale until the next frame draws it
                 self.drawn_scale = 0.0;
             }
-            Err(message) => self.error = Some(message),
+            Err(failure) => self.error = Some(failure),
+        }
+        self.source = source;
+        self.locate_cursor();
+    }
+
+    fn locate_cursor(&mut self) {
+        self.highlight = match (&self.loaded, self.cursor) {
+            (Some(loaded), Some(cursor)) => layout::place_of(&loaded.pages, cursor),
+            _ => None,
+        };
+    }
+
+    /// Take what the editor sent, and tell it whether the source has an
+    /// error. False once the editor has gone.
+    fn talk(&mut self) -> bool {
+        let Some(link) = &self.link else { return true };
+        let mut newest = None;
+        let mut open = true;
+        for message in link.received() {
+            match message {
+                Some(Incoming::Text { text, path }) => newest = Some((text, path)),
+                Some(Incoming::Cursor { offset }) => self.cursor = Some(offset),
+                None => open = false,
+            }
+        }
+        // only the newest text matters when several came at once
+        if let Some((text, path)) = newest {
+            self.file = path.filter(|p| !p.is_empty()).map(PathBuf::from);
+            self.show(text);
+            let reply = match &self.error {
+                Some(e) => Outgoing::Error {
+                    offset: e.offset,
+                    message: e.message.clone(),
+                },
+                None => Outgoing::Ok,
+            };
+            if let Some(link) = &self.link {
+                link.send(&reply);
+            }
+        } else {
+            self.locate_cursor();
+        }
+        open
+    }
+
+    /// Point the editor at the source of the click, or name its line when
+    /// there is no editor.
+    fn go_to(&mut self, offset: usize) {
+        match &self.link {
+            Some(link) => {
+                link.send(&Outgoing::Goto { offset });
+                self.cursor = Some(offset);
+                self.locate_cursor();
+            }
+            None => {
+                let (line, _) = falx::lang::line_column(&self.source, offset);
+                self.notice = Some(format!("drawn by line {line}"));
+            }
         }
     }
 
@@ -180,12 +278,16 @@ impl App {
         if let Some(error) = &self.error {
             let frame = egui::Frame::new().fill(RED).inner_margin(6.0);
             egui::Panel::top("error").frame(frame).show(ui, |ui| {
-                ui.label(egui::RichText::new(error).color(Color32::WHITE).monospace());
+                ui.label(
+                    egui::RichText::new(&error.shown)
+                        .color(Color32::WHITE)
+                        .monospace(),
+                );
             });
         }
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                if ui.button("Open…").clicked() {
+                if self.link.is_none() && ui.button("Open…").clicked() {
                     self.choose();
                 }
                 ui.label(self.name());
@@ -194,6 +296,9 @@ impl App {
                 } else {
                     ui.label("fit width");
                 }
+                if let Some(notice) = &self.notice {
+                    ui.label(notice);
+                }
             });
         });
     }
@@ -201,7 +306,10 @@ impl App {
 
 impl eframe::App for App {
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        if self.last_check.elapsed() >= DISK_CHECK {
+        if !self.talk() {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if self.link.is_none() && self.last_check.elapsed() >= DISK_CHECK {
             self.last_check = Instant::now();
             if let Some(file) = &self.file
                 && changed(self.seen, modified(file))
@@ -231,6 +339,8 @@ impl eframe::App for App {
         let zoom = self.zoom.unwrap_or(fit);
         self.keep_pages_sharp(&ctx, zoom * ctx.pixels_per_point());
 
+        let highlight = self.highlight;
+        let mut clicked = None;
         let frame = egui::Frame::new().fill(GREY);
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let Some(loaded) = &self.loaded else { return };
@@ -238,14 +348,32 @@ impl eframe::App for App {
                 ui.spacing_mut().item_spacing.y = GAP;
                 ui.add_space(GAP);
                 ui.vertical_centered(|ui| {
-                    for (page, texture) in loaded.pages.iter().zip(&self.textures) {
+                    let pages = loaded.pages.iter().zip(&self.textures);
+                    for (k, (page, texture)) in pages.enumerate() {
                         let size = vec2(page.width, page.height) * zoom;
-                        ui.add(egui::Image::new((texture.id(), size)));
+                        let image = egui::Image::new((texture.id(), size)).sense(Sense::click());
+                        let response = ui.add(image);
+                        let origin = response.rect.min;
+                        if let Some((index, rect)) = highlight
+                            && index == k
+                        {
+                            let rect = screen_rect(rect, origin, zoom);
+                            ui.painter().rect_filled(rect, 0.0, CURSOR);
+                        }
+                        if response.clicked()
+                            && let Some(pos) = response.interact_pointer_pos()
+                        {
+                            let (x, y) = page_point(pos, origin, zoom);
+                            clicked = layout::source_at(page, x, y).map(|span| span.start);
+                        }
                     }
                 });
                 ui.add_space(GAP);
             });
         });
+        if let Some(offset) = clicked {
+            self.go_to(offset);
+        }
     }
 }
 
@@ -257,6 +385,20 @@ fn modified(file: &Path) -> Option<SystemTime> {
 /// now that it has `now`. A file that appears or vanishes has changed.
 fn changed(seen: Option<SystemTime>, now: Option<SystemTime>) -> bool {
     seen != now
+}
+
+/// The page point under the screen point `pos`, for a page whose top
+/// left corner is at `origin` and that is drawn at `zoom` screen points
+/// to each page point.
+fn page_point(pos: Pos2, origin: Pos2, zoom: f32) -> (f32, f32) {
+    ((pos.x - origin.x) / zoom, (pos.y - origin.y) / zoom)
+}
+
+/// The screen rectangle that shows `rect`, given in page points, on a
+/// page drawn as in `page_point`.
+fn screen_rect(rect: layout::Rect, origin: Pos2, zoom: f32) -> egui::Rect {
+    let min = origin + vec2(rect.x, rect.y) * zoom;
+    egui::Rect::from_min_size(min, vec2(rect.width, rect.height) * zoom)
 }
 
 /// The zoom at which the widest page, with a gap on each side, fills `width`.
@@ -281,6 +423,33 @@ mod tests {
     fn fit_leaves_a_gap_on_each_side() {
         assert_eq!(fit_zoom(612.0 + 2.0 * GAP, 612.0), 1.0);
         assert_eq!(fit_zoom(1224.0 + 2.0 * GAP, 612.0), 2.0);
+    }
+
+    #[test]
+    fn screen_positions_become_page_points() {
+        let origin = Pos2::new(100.0, 50.0);
+        assert_eq!(page_point(origin, origin, 2.0), (0.0, 0.0));
+        assert_eq!(
+            page_point(Pos2::new(140.0, 90.0), origin, 2.0),
+            (20.0, 20.0)
+        );
+        assert_eq!(page_point(Pos2::new(90.0, 50.0), origin, 0.5), (-20.0, 0.0));
+    }
+
+    #[test]
+    fn page_rectangles_scale_onto_the_screen() {
+        let origin = Pos2::new(100.0, 50.0);
+        let rect = layout::Rect {
+            x: 10.0,
+            y: 20.0,
+            width: 30.0,
+            height: 8.0,
+        };
+        let shown = screen_rect(rect, origin, 1.5);
+        assert_eq!(shown.min, Pos2::new(115.0, 80.0));
+        assert_eq!(shown.size(), vec2(45.0, 12.0));
+        let centre = page_point(shown.center(), origin, 1.5);
+        assert_eq!(centre, (25.0, 24.0));
     }
 
     #[test]

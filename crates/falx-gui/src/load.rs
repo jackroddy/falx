@@ -1,4 +1,4 @@
-//! Reading a document from disk and laying it out.
+//! Laying out a document's source, and reading a file's text.
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,14 +18,42 @@ pub struct Loaded {
     pub images: HashMap<String, Image>,
 }
 
-/// Read, build and lay out the file. An error is a message ready to show,
-/// `line:column: message` when it belongs to a place in the source.
-pub fn load(file: &Path) -> Result<Loaded, String> {
-    let source =
-        fs::read_to_string(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
-    let at = |e: Error| e.display(&source);
-    let document = doc::build(&source, &today()).map_err(at)?;
-    let dir = file.parent().unwrap_or(Path::new(""));
+/// Why a document did not load.
+pub struct Failure {
+    /// The message ready to show, `line:column: message` when it belongs
+    /// to a place in the source.
+    pub shown: String,
+    pub message: String,
+    /// The byte offset of the problem in the source.
+    pub offset: usize,
+}
+
+impl Failure {
+    fn at(error: Error, source: &str) -> Failure {
+        Failure {
+            shown: error.display(source),
+            offset: error.span.start,
+            message: error.message,
+        }
+    }
+}
+
+/// Read the file's text.
+pub fn read(file: &Path) -> Result<String, Failure> {
+    fs::read_to_string(file).map_err(|e| {
+        let message = format!("reading {}: {e}", file.display());
+        Failure {
+            shown: message.clone(),
+            message,
+            offset: 0,
+        }
+    })
+}
+
+/// Build and lay out `source`, reading the images it names from `dir`.
+pub fn load(source: &str, dir: &Path) -> Result<Loaded, Failure> {
+    let at = |e: Error| Failure::at(e, source);
+    let document = doc::build(source, &today()).map_err(at)?;
     let mut images = HashMap::new();
     for image in document.images() {
         if images.contains_key(&image.path) {
@@ -109,13 +137,24 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_an_error_message() {
-        let error = load(Path::new("no/such/file.falx")).err().unwrap();
-        assert!(error.starts_with("reading no/such/file.falx"));
+        let error = read(Path::new("no/such/file.falx")).err().unwrap();
+        assert!(error.shown.starts_with("reading no/such/file.falx"));
+    }
+
+    #[test]
+    fn an_error_names_its_offset_and_place() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\nope\n\\end{document}\n";
+        let error = load(source, Path::new("")).err().unwrap();
+        assert_eq!(error.offset, source.find("\\nope").unwrap());
+        assert!(error.shown.starts_with("3:1: "));
+        assert!(!error.message.starts_with("3:1"));
     }
 
     #[test]
     fn the_example_paper_loads() {
         let paper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/paper.falx");
-        assert!(!load(&paper).unwrap().pages.is_empty());
+        let source = read(&paper).ok().unwrap();
+        let loaded = load(&source, paper.parent().unwrap()).ok().unwrap();
+        assert!(!loaded.pages.is_empty());
     }
 }

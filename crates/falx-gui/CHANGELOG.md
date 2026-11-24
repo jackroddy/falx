@@ -20,3 +20,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   window width, which is the default. Pages are drawn again at the new zoom
   so text stays sharp.
 - Without a file, or with the Open button, a dialog picks the file.
+- `falx-gui --stdio` typesets the source an editor sends as JSON lines on
+  stdin, and answers `ok`, `error` with an offset, or `goto` on stdout. It
+  closes when stdin closes. The neovim plugin in `editors/nvim/` drives it.
+- A click on a page sends the byte offset of the text clicked as `goto`. In
+  a window opened on a file, the bar names the line instead.
+- The place of the editor's cursor shows on the page as a translucent
+  rectangle.

@@ -1,0 +1,28 @@
+{
+  "id": "falx-8d2fb7",
+  "title": "Figures embed PDF files",
+  "body": "`image::Image::new` reads PNG and JPEG files. It finds their size and refuses any other format. `\\includegraphics{plot.pdf}` therefore fails, although pdflatex with graphicx embeds the first page of a PDF.\n\n## Proposal\n\n`image::Format` gains `Pdf`. `Image::new` takes a PDF's size from its first page's MediaBox. `render::pdf` embeds the page as a form XObject through krilla's `pdf` feature, which uses `hayro-write`. The raster renderer for the viewer draws a grey placeholder box until something can rasterise PDF pages.\n\n## Out of scope\n\nSVG figures. pdflatex cannot include SVG without the `svg` package and Inkscape, so they wait on a decision about that tension with the LaTeX rule.",
+  "type": "feature",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-24T21:17:43.711003669Z",
+  "updated_at": "2026-11-24T21:17:43.711003669Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "6b32781",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

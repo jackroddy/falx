@@ -116,6 +116,28 @@ check("the second buffer has them", hooks(second) > 0, tostring(hooks(second)))
 falx.toggle()
 check("toggle in the shown buffer closes the viewer", hooks(second) == 0)
 
+-- a viewer that fails: it reads one line, writes a panic to stderr and
+-- exits with status 101, as a Rust panic does
+falx.setup({ cmd = { "sh", "-c", "read line; echo 'thread main panicked' >&2; exit 101" } })
+local notices = {}
+local notify = vim.notify
+vim.notify = function(message, level)
+  table.insert(notices, { message = message, level = level })
+end
+vim.api.nvim_set_current_buf(buf)
+falx.start()
+vim.wait(2000, function()
+  return #notices > 0
+end, 10)
+local notice = notices[1] and notices[1].message or ""
+check("a failed exit is reported with its status", notice:find("status 101", 1, true) ~= nil, notice)
+check("the report carries the viewer's stderr", notice:find("panicked", 1, true) ~= nil, notice)
+check("the view closes", hooks(buf) == 0, tostring(hooks(buf)))
+local moved = pcall(vim.api.nvim_win_set_cursor, 0, { 2, 0 })
+vim.api.nvim_exec_autocmds("CursorMoved", { buffer = buf })
+check("a cursor move after the exit raises nothing", moved)
+vim.notify = notify
+
 falx.stop()
 vim.fn.delete(sent_file)
 print(failures == 0 and "all passed" or (failures .. " failed"))

@@ -9,6 +9,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Fixed
 
+- The neovim plugin closes its view when the viewer exits, and reports
+  a failed exit with its status and the last lines the viewer wrote to
+  stderr. It used to miss the exit, and every cursor move then raised an
+  error from the closed channel.
 - The viewer draws only the pages in or near the view, and caps each
   page at the largest texture the GPU takes. It used to draw every page
   at the current zoom, which ran out of memory or past the texture limit

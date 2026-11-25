@@ -24,9 +24,13 @@ function M.setup(opts)
 end
 
 local function send(message)
-  if view then
-    vim.fn.chansend(view.job, vim.json.encode(message) .. "\n")
+  if not view then
+    return
   end
+  -- the viewer can exit before on_exit has closed the view, and
+  -- chansend then fails on the closed channel; on_exit still closes the
+  -- view and reports the exit
+  pcall(vim.fn.chansend, view.job, vim.json.encode(message) .. "\n")
 end
 
 local function send_text()
@@ -134,7 +138,10 @@ function M.start()
   M.stop()
   local buf = vim.api.nvim_get_current_buf()
   local pending = ""
-  local job = vim.fn.jobstart(M.config.cmd, {
+  -- the viewer's last lines of stderr, shown if it exits with a failure
+  local errors = {}
+  local job
+  job = vim.fn.jobstart(M.config.cmd, {
     on_stdout = function(_, data)
       -- data holds pieces split at newlines, the last one unfinished
       pending = pending .. data[1]
@@ -148,9 +155,28 @@ function M.start()
         pending = data[i]
       end
     end,
-    on_exit = function()
-      if view and view.job == job then
+    on_stderr = function(_, data)
+      for _, line in ipairs(data) do
+        if line ~= "" then
+          table.insert(errors, line)
+          if #errors > 20 then
+            table.remove(errors, 1)
+          end
+        end
+      end
+    end,
+    on_exit = function(_, status)
+      -- a job that M.stop already stopped is no longer the open view
+      local open = view and view.job == job
+      if open then
         M.stop()
+      end
+      if open and status ~= 0 then
+        local message = "falx: the viewer exited with status " .. status
+        if #errors > 0 then
+          message = message .. "\n" .. table.concat(errors, "\n")
+        end
+        vim.notify(message, vim.log.levels.ERROR)
       end
     end,
   })

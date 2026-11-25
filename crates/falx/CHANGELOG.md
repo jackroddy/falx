@@ -9,6 +9,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Fixed
 
+- Text after floats that fill the top of a page goes to the next page.
+  It used to be set below the text block, over the page number.
 - A blank line between a heading and its first paragraph no longer
   indents that paragraph. LaTeX leaves it unindented either way.
 

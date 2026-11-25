@@ -99,7 +99,9 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
                         allowed = Some((j, page.marks.len(), pending.len()));
                     }
                     keep = false;
-                    if last.is_some() && baseline > frame.text_height {
+                    // floats at the top of the page count as content, so
+                    // a page they fill sends the line on to the next one
+                    if (last.is_some() || top > 0.0) && baseline > frame.text_height {
                         let (at, marks, floats) =
                             allowed.unwrap_or((j, page.marks.len(), pending.len()));
                         page.marks.truncate(marks);
@@ -130,4 +132,62 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
         pages.push(page);
     }
     pages
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::layout::{Kind, Line};
+
+    fn rule() -> Mark {
+        Mark {
+            x: 0.0,
+            y: 0.0,
+            source: 0..0,
+            colour: Default::default(),
+            kind: Kind::Rule {
+                width: 1.0,
+                height: 1.0,
+            },
+        }
+    }
+
+    #[test]
+    fn a_page_full_of_floats_sends_text_to_the_next_page() {
+        let frame = Frame {
+            width: 612.0,
+            height: 792.0,
+            left: 0.0,
+            top: 0.0,
+            text_height: 550.0,
+            top_skip: 10.0,
+        };
+        let line = || {
+            Entry::Line(
+                Line {
+                    height: 7.0,
+                    depth: 3.0,
+                    marks: vec![rule()],
+                },
+                12.0,
+            )
+        };
+        // one line, then a float too tall to follow it, then enough
+        // lines to fill the first page and spill onto the next, where
+        // the float waits at the top and fills that page
+        let mut entries = vec![line()];
+        entries.push(Entry::Float(Float {
+            height: 540.0,
+            marks: vec![rule()],
+        }));
+        entries.extend((0..60).map(|_| line()));
+        let text_height = frame.text_height;
+        let pages = cut(entries, frame);
+        for page in &pages {
+            for mark in &page.marks {
+                assert!(mark.y <= text_height, "a mark at {} overflows", mark.y);
+            }
+        }
+        assert!(pages.len() >= 3);
+    }
 }

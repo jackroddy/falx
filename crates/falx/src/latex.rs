@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use crate::colour::Colour;
 use crate::doc::{
-    Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline, Item, Panel, PanelKind,
-    Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
+    AlignKind, AlignRow, Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline,
+    Item, Panel, PanelKind, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
 };
 use crate::math;
 
@@ -139,7 +139,10 @@ impl Writer<'_> {
     }
 
     fn needs_amsmath(&self) -> bool {
-        self.profile.amsmath && any_inline(&self.document.blocks, &|i| self.is_eqref(i))
+        let blocks = &self.document.blocks;
+        (self.profile.amsmath && any_inline(blocks, &|i| self.is_eqref(i)))
+            || any_formula(blocks, &|f| math::needs_amsmath(&f.source))
+            || has_align(blocks)
     }
 
     fn needs_url(&self) -> bool {
@@ -225,6 +228,7 @@ impl Writer<'_> {
                 formula,
                 labels,
             } => self.equation(number.is_some(), formula, labels, out),
+            Block::Align { kind, rows } => self.align(*kind, rows, out),
             Block::Figure {
                 rows,
                 caption,
@@ -356,6 +360,33 @@ impl Writer<'_> {
         } else {
             out.push_str(&format!("\\[\n  {source}\n\\]\n"));
         }
+    }
+
+    /// An `align` or `gather`, starred when no row is numbered, and
+    /// otherwise with `\nonumber` on each row that has no number.
+    fn align(&self, kind: AlignKind, rows: &[AlignRow], out: &mut String) {
+        let name = match kind {
+            AlignKind::Align => "align",
+            AlignKind::Gather => "gather",
+        };
+        let starred = rows.iter().all(|row| row.number.is_none());
+        let star = if starred { "*" } else { "" };
+        out.push_str(&format!("\\begin{{{name}{star}}}\n"));
+        for (i, row) in rows.iter().enumerate() {
+            out.push_str("  ");
+            out.push_str(&math::ascii_form(row.formula.source.trim()));
+            if !starred && row.number.is_none() {
+                out.push_str(" \\nonumber");
+            }
+            for key in &row.labels {
+                out.push_str(&format!(" \\label{{{key}}}"));
+            }
+            if i + 1 < rows.len() {
+                out.push_str(" \\\\");
+            }
+            out.push('\n');
+        }
+        out.push_str(&format!("\\end{{{name}{star}}}\n"));
     }
 
     fn image(&self, image: &Image, indent: &str, out: &mut String) {
@@ -683,6 +714,30 @@ fn needs_subcaption(blocks: &[Block]) -> bool {
 }
 
 /// Whether any table has a booktabs rule.
+/// Whether any display is an `align` or a `gather`.
+fn has_align(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Align { .. } => true,
+        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => has_align(inner),
+        Block::List { items, .. } => items.iter().any(|item| has_align(&item.blocks)),
+        _ => false,
+    })
+}
+
+/// Whether any formula, displayed or in a line of text, passes `test`.
+fn any_formula(blocks: &[Block], test: &dyn Fn(&Formula) -> bool) -> bool {
+    let inline = |i: &Inline| matches!(i, Inline::Math(f, _) if test(f));
+    any_inline(blocks, &inline)
+        || blocks.iter().any(|block| match block {
+            Block::Equation { formula, .. } => test(formula),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                any_formula(inner, test)
+            }
+            Block::List { items, .. } => items.iter().any(|item| any_formula(&item.blocks, test)),
+            _ => false,
+        })
+}
+
 fn needs_booktabs(blocks: &[Block]) -> bool {
     blocks.iter().any(|block| match block {
         Block::Figure { rows, .. } => rows
@@ -905,6 +960,11 @@ mod tests {
                     clean_inlines(inlines)
                 }
                 Block::Equation { formula, .. } => clean_formula(formula),
+                Block::Align { rows, .. } => {
+                    for row in rows {
+                        clean_formula(&mut row.formula);
+                    }
+                }
                 Block::Figure { rows, caption, .. } => {
                     for panel in rows.iter_mut().flatten() {
                         round_gap(&mut panel.gap);
@@ -1039,6 +1099,14 @@ mod tests {
     }
 
     #[test]
+    fn the_math_example_round_trips() {
+        let document = build(include_str!("../../../examples/math.falx"));
+        let tex = round_trip(&document, Profile::packages());
+        assert!(tex.contains("\\begin{align}\n  f(x) &= (x + 1)^2 \\label{eq:f} \\\\"));
+        assert!(tex.contains("\\begin{cases}"));
+    }
+
+    #[test]
     fn class_options_and_title_block() {
         let source = "\\documentclass[12pt,a4paper]{article}\n\\title{A \\emph{T}}\n\
                       \\author{One \\and Two}\n\\begin{document}\n\\maketitle\nText.\n\
@@ -1094,6 +1162,38 @@ mod tests {
         assert!(tex.contains("\\begin{equation}\n  x^2\n  \\label{sq}\n\\end{equation}"));
         assert!(tex.contains("\\[\n  a + b\n\\]"));
         assert!(tex.contains("\\usepackage{amsmath}"));
+    }
+
+    #[test]
+    fn align_and_gather_round_trip_with_their_numbers_and_labels() {
+        let tex = check(
+            "\\begin{align}\n  a &= b \\label{r1} \\\\\n  c &= d \\nonumber \\\\\n  e &= f \\label{r3}\n\\end{align}\n\
+             \\begin{align*}\n  g &= h \\\\\n  i &= j\n\\end{align*}\n\
+             \\begin{gather}\n  k = l \\\\\n  m = n \\nonumber\n\\end{gather}\n\
+             \\begin{gather*}\n  o = p\n\\end{gather*}\n\
+             See \\eqref{r3}.",
+        );
+        assert!(tex.contains(
+            "\\begin{align}\n  a &= b \\label{r1} \\\\\n  c &= d \\nonumber \\\\\n  e &= f \\label{r3}\n\\end{align}"
+        ));
+        assert!(tex.contains("\\begin{align*}\n  g &= h \\\\\n  i &= j\n\\end{align*}"));
+        assert!(tex.contains("\\begin{gather}\n  k = l \\\\\n  m = n \\nonumber\n\\end{gather}"));
+        assert!(tex.contains("\\begin{gather*}\n  o = p\n\\end{gather*}"));
+        assert!(tex.contains("\\usepackage{amsmath}"));
+    }
+
+    #[test]
+    fn math_environments_inside_a_formula_round_trip() {
+        let tex = check(
+            "\\[ \\begin{cases} x & y \\\\ z & w \\end{cases} \
+             \\begin{array}{l|cr} a & b & c \\end{array} \
+             \\begin{pmatrix} 1 & 2 \\end{pmatrix} \\begin{split} a &= b \\end{split} \
+             \\operatorname*{argmax}_x \\mathop{ab}\\limits \\mkern 3mu \\begingroup x \\endgroup \\]\n\
+             Then \\ensuremath{x^2}.",
+        );
+        assert!(tex.contains("\\begin{cases}"));
+        assert!(tex.contains("\\begin{array}{l|cr}"));
+        assert!(tex.contains("\\ensuremath") || tex.contains("$x^2$"));
     }
 
     #[test]

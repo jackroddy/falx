@@ -231,6 +231,7 @@ pub const COMMANDS: &[Signature] = &[
     sig("bibliography", &[RequiredRaw], false, None),
     sig("ref", &[RequiredRaw], false, None),
     sig("eqref", &[RequiredRaw], false, Some("amsmath")),
+    sig("ensuremath", &[RequiredRaw], false, None),
     sig("emph", &[Required], false, None),
     sig("textbf", &[Required], false, None),
     sig("textit", &[Required], false, None),
@@ -356,6 +357,10 @@ pub const ENVIRONMENTS: &[EnvironmentSignature] = &[
     env("equation", &[], Content::Math, None),
     env("equation*", &[], Content::Math, Some("amsmath")),
     env("displaymath", &[], Content::Math, None),
+    env("align", &[], Content::Math, Some("amsmath")),
+    env("align*", &[], Content::Math, Some("amsmath")),
+    env("gather", &[], Content::Math, Some("amsmath")),
+    env("gather*", &[], Content::Math, Some("amsmath")),
 ];
 
 pub fn command(name: &str) -> Option<&'static Signature> {
@@ -937,6 +942,26 @@ mod tests {
             &source[m.formula_start + m.formula.find('=').unwrap()..][..1],
             "="
         );
+    }
+
+    #[test]
+    fn align_keeps_its_rows_and_blanks_its_labels() {
+        let source =
+            "\\begin{align*}a &= b \\label{x} \\\\ c \\begin{cases}d\\end{cases}\\end{align*}";
+        let nodes = parse_ok(source);
+        let Node::Environment(Environment {
+            name,
+            body: Body::Math(m),
+            ..
+        }) = &nodes[0]
+        else {
+            panic!()
+        };
+        assert_eq!(*name, "align*");
+        assert!(m.display);
+        assert_eq!(m.labels[0].name, "x");
+        assert_eq!(m.formula.matches("\\\\").count(), 1);
+        assert!(m.formula.contains("\\begin{cases}d\\end{cases}"));
     }
 
     #[test]

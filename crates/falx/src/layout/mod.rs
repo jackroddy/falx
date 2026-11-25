@@ -12,11 +12,13 @@ mod table;
 use std::collections::HashMap;
 
 use crate::colour::Colour;
-use crate::doc::{Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table};
+use crate::doc::{
+    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table,
+};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
 use crate::lang::{Error, Span};
-use crate::math;
+use crate::math::{self, baseline_skip};
 use crate::text::{self, Glyph};
 use paragraph::Align;
 pub use source::{Rect, place_of, source_at};
@@ -141,16 +143,6 @@ impl Sizes {
             text_height,
             par_indent,
         }
-    }
-}
-
-// the baselineskip LaTeX pairs with each type size
-fn baseline_skip(size: f32) -> f32 {
-    match size {
-        10.0 => 12.0,
-        11.0 => 13.6,
-        12.0 => 14.5,
-        _ => size * 1.2,
     }
 }
 
@@ -315,29 +307,31 @@ impl Setter<'_> {
                         .map(|m| m.shifted(x, 0.0))
                         .collect();
                 if let Some(number) = number {
-                    let shaped =
-                        text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
-                    marks.push(Mark::glyphs(
-                        left + width - shaped.width,
-                        0.0,
-                        shaped.glyphs,
-                        shaped.text,
-                        0..0,
-                    ));
+                    marks.push(self.equation_number(number, left + width, 0.0, size));
                 }
-                // LaTeX's \predisplaypenalty forbids a page break just
-                // before a display
-                self.entries.push(Entry::Keep);
-                self.entries.push(Entry::Skip(size));
-                self.entries.push(Entry::Line(
-                    Line {
-                        height: height.max(0.7 * size),
-                        depth: depth.max(0.3 * size),
-                        marks,
+                self.display(height, depth, marks, size);
+            }
+            Block::Align { kind, rows } => {
+                let sources: Vec<&str> = rows.iter().map(|r| r.formula.source.as_str()).collect();
+                let gather = *kind == AlignKind::Gather;
+                let set = math::layout_rows(self.fonts, &sources, gather, width, size).map_err(
+                    |(i, e)| {
+                        let start = rows[i].formula.start;
+                        Error::new(e.message, start + e.span.start..start + e.span.end)
                     },
-                    baseline_skip(size),
-                ));
-                self.entries.push(Entry::Skip(size));
+                )?;
+                let (height, depth) = (set.math.height, set.math.depth);
+                let source = rows[0].formula.start..rows[rows.len() - 1].formula.span().end;
+                let mut marks: Vec<Mark> = paragraph::math_marks(set.math, source, Colour::BLACK)
+                    .into_iter()
+                    .map(|m| m.shifted(left, 0.0))
+                    .collect();
+                for (row, &y) in rows.iter().zip(&set.baselines) {
+                    if let Some(number) = &row.number {
+                        marks.push(self.equation_number(number, left + width, y, size));
+                    }
+                }
+                self.display(height, depth, marks, size);
             }
             Block::Figure {
                 number,
@@ -390,6 +384,31 @@ impl Setter<'_> {
             Block::PageBreak => self.entries.push(Entry::NewPage),
         }
         Ok(())
+    }
+
+    /// The `(number)` of an equation, its right end at `right` and its
+    /// baseline `y` below the line's.
+    fn equation_number(&self, number: &str, right: f32, y: f32, size: f32) -> Mark {
+        let shaped = text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
+        Mark::glyphs(right - shaped.width, y, shaped.glyphs, shaped.text, 0..0)
+    }
+
+    /// A displayed formula's `marks` as a line of its own, with a skip
+    /// above and below.
+    fn display(&mut self, height: f32, depth: f32, marks: Vec<Mark>, size: f32) {
+        // LaTeX's \predisplaypenalty forbids a page break just before a
+        // display
+        self.entries.push(Entry::Keep);
+        self.entries.push(Entry::Skip(size));
+        self.entries.push(Entry::Line(
+            Line {
+                height: height.max(0.7 * size),
+                depth: depth.max(0.3 * size),
+                marks,
+            },
+            baseline_skip(size),
+        ));
+        self.entries.push(Entry::Skip(size));
     }
 
     fn set(

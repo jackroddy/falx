@@ -3,7 +3,7 @@ use ttf_parser::math::MathValue;
 
 use super::Error;
 use super::font::{MathFont, Variant};
-use super::parse::{self, Atom, Class, Noad, Nucleus, Style};
+use super::parse::{self, Align, Array, Atom, Class, Kind, Limits, Noad, Nucleus, Style};
 use crate::fonts::{Face, Fonts};
 use crate::text::{self, Glyph};
 
@@ -92,6 +92,54 @@ pub fn layout(fonts: &Fonts, formula: &str, display: bool, size: f32) -> Result<
     .list(&list, mode))
 }
 
+/// A display of `rows`, each a line of LaTeX math with its cells split by
+/// `&`, set to fill `width` points with the columns aligned as amsmath's
+/// `align` does, or each row centered when `gather`. The rows are not
+/// numbered here.
+pub fn layout_rows(
+    fonts: &Fonts,
+    rows: &[&str],
+    gather: bool,
+    width: f32,
+    size: f32,
+) -> Result<Aligned, (usize, Error)> {
+    let mut cells = Vec::with_capacity(rows.len());
+    for (i, row) in rows.iter().enumerate() {
+        let parsed = parse::cells(row, !gather).map_err(|e| (i, e))?;
+        if gather && parsed.len() > 1 {
+            let message = "`gather` has one column; use `align` for cells split by `&`";
+            return Err((i, Error::new(message, 0..row.len())));
+        }
+        cells.push(parsed);
+    }
+    let setter = Setter {
+        fonts,
+        font: fonts.math(),
+        size,
+    };
+    Ok(setter.display_rows(&cells, gather, width))
+}
+
+/// The rows of a display set into one box, from the baseline of the
+/// first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Aligned {
+    pub math: MathBox,
+    /// How far each row's baseline is below the first's.
+    pub baselines: Vec<f32>,
+}
+
+/// TeX's `\baselineskip` for a `size` point font, as LaTeX's size
+/// commands set it.
+pub fn baseline_skip(size: f32) -> f32 {
+    match size {
+        10.0 => 12.0,
+        11.0 => 13.6,
+        12.0 => 14.5,
+        _ => size * 1.2,
+    }
+}
+
 /// The top and bottom of the ink of glyph `id` in font units, up positive.
 fn ink(face: &rustybuzz::Face, id: GlyphId) -> (f32, f32) {
     face.glyph_bounding_box(id)
@@ -160,6 +208,37 @@ struct Setter<'f> {
 /// TeX's `\nulldelimiterspace`, 1.2pt at 10pt, in ems of text style: the
 /// space either side of a fraction, and the width of a `.` delimiter.
 const NULL_DELIMITER: f32 = 0.12;
+
+/// LaTeX's \arraycolsep, \arrayrulewidth, \jot and the 1pt \lineskip, in
+/// points at any size.
+const ARRAY_COL_SEP: f32 = 5.0;
+const ARRAY_RULE: f32 = 0.4;
+const JOT: f32 = 3.0;
+const LINESKIP: f32 = 1.0;
+
+/// How the cells of an array or an alignment are set in rows and columns.
+struct Grid<'a> {
+    columns: &'a [Align],
+    /// Whether a rule goes before each column, and after the last.
+    rules: &'a [bool],
+    /// The space before each column, and after the last.
+    gaps: Vec<f32>,
+    /// LaTeX's \arraystretch.
+    stretch: f32,
+    /// The \jot the rows are opened up by, or `None` for rows that touch.
+    jot: Option<f32>,
+}
+
+/// The width of each of `n` columns of `rows`.
+fn column_widths(rows: &[Vec<MathBox>], n: usize) -> Vec<f32> {
+    let mut widths = vec![0.0f32; n];
+    for row in rows {
+        for (width, cell) in widths.iter_mut().zip(row) {
+            *width = width.max(cell.width);
+        }
+    }
+    widths
+}
 
 /// The space between atoms of each pair of classes, by the class on the
 /// left and then the class on the right, from *The TeXbook*, chapter 18,
@@ -287,7 +366,12 @@ impl Setter<'_> {
         }
         let sup = atom.sup.as_ref().map(|l| self.list(l, mode.sup()));
         let sub = atom.sub.as_ref().map(|l| self.list(l, mode.sub()));
-        if atom.class == Class::Op && atom.limits && mode.display() {
+        let stacked = match atom.limits {
+            Limits::Never => false,
+            Limits::Display => mode.display(),
+            Limits::Always => true,
+        };
+        if atom.class == Class::Op && stacked {
             return self.limits(base, sup, sub, mode);
         }
         let large = matches!(atom.nucleus, Nucleus::LargeOp(_));
@@ -305,6 +389,7 @@ impl Setter<'_> {
             Nucleus::Sqrt { index, radicand } => self.radical(index.as_deref(), radicand, mode),
             Nucleus::Fenced { left, body, right } => self.fenced(*left, body, *right, mode),
             Nucleus::Accent { accent, base } => self.accent(*accent, base, mode),
+            Nucleus::Array(array) => self.array(array, mode),
         }
     }
 
@@ -669,6 +754,176 @@ impl Setter<'_> {
         out
     }
 
+    /// An array centered on the math axis, as LaTeX's `\vcenter` sets
+    /// it.
+    fn array(&self, a: &Array, mode: Mode) -> MathBox {
+        let display = matches!(a.kind, Kind::Aligned | Kind::Gathered);
+        let cell_mode = if display {
+            Mode {
+                style: Style::Display,
+                cramped: false,
+            }
+        } else if mode.display() {
+            Mode {
+                style: Style::Text,
+                ..mode
+            }
+        } else {
+            mode
+        };
+        let cells = a
+            .rows
+            .iter()
+            .map(|row| row.iter().map(|c| self.list(c, cell_mode)).collect())
+            .collect();
+
+        // \arraycolsep is 5pt, and the cells of `cases` are a quad apart
+        let (edge, between) = match a.kind {
+            Kind::Array => (ARRAY_COL_SEP, 2.0 * ARRAY_COL_SEP),
+            Kind::Matrix => (0.0, 2.0 * ARRAY_COL_SEP),
+            Kind::Cases => (0.0, self.size),
+            Kind::Aligned | Kind::Gathered => (0.0, 0.0),
+        };
+        let n = a.columns.len();
+        let grid = Grid {
+            columns: &a.columns,
+            rules: &a.rules,
+            gaps: (0..=n)
+                .map(|i| if i == 0 || i == n { edge } else { between })
+                .collect(),
+            // amsmath's `cases` sets \arraystretch to 1.2
+            stretch: if a.kind == Kind::Cases { 1.2 } else { 1.0 },
+            jot: display.then_some(JOT),
+        };
+        self.on_axis(self.grid(cells, &grid).math, mode)
+    }
+
+    /// An alignment of `rows`, as amsmath's `align` sets it, or its
+    /// `gather` when `gather`: the columns in pairs of right and left,
+    /// the free space shared between the ends and the pairs.
+    fn display_rows(&self, rows: &[Vec<Vec<Noad>>], gather: bool, width: f32) -> Aligned {
+        let mode = Mode {
+            style: Style::Display,
+            cramped: false,
+        };
+        let cells: Vec<Vec<MathBox>> = rows
+            .iter()
+            .map(|row| row.iter().map(|c| self.list(c, mode)).collect())
+            .collect();
+        let n = if gather {
+            1
+        } else {
+            cells.iter().map(Vec::len).max().unwrap_or(1)
+        };
+        let columns: Vec<Align> = (0..n)
+            .map(|i| match (gather, i % 2) {
+                (true, _) => Align::Center,
+                (false, 0) => Align::Right,
+                (false, _) => Align::Left,
+            })
+            .collect();
+        let natural: f32 = column_widths(&cells, n).iter().sum();
+        let space = ((width - natural) / (n.div_ceil(2) + 1) as f32).max(0.0);
+        let mut gaps = vec![0.0; n + 1];
+        for i in (0..=n).step_by(2) {
+            gaps[i] = space;
+        }
+        gaps[n] = space;
+        let grid = Grid {
+            columns: &columns,
+            rules: &vec![false; n + 1],
+            gaps,
+            stretch: 1.0,
+            jot: Some(JOT),
+        };
+        self.grid(cells, &grid)
+    }
+
+    /// `cells` in rows and columns, with the baseline of the first row at
+    /// the origin.
+    fn grid(&self, cells: Vec<Vec<MathBox>>, grid: &Grid) -> Aligned {
+        let skip = baseline_skip(self.size);
+        let n = grid.columns.len();
+        let widths = column_widths(&cells, n);
+
+        // every row is as tall as a strut of LaTeX's \arraystretch
+        let extents: Vec<(f32, f32)> = cells
+            .iter()
+            .map(|row| {
+                let height = row.iter().map(|c| c.height);
+                let depth = row.iter().map(|c| c.depth);
+                (
+                    height.fold(0.7 * skip * grid.stretch, f32::max),
+                    depth.fold(0.3 * skip * grid.stretch, f32::max),
+                )
+            })
+            .collect();
+        let mut baselines = vec![0.0];
+        for pair in extents.windows(2) {
+            let (above, below) = (pair[0].1, pair[1].0);
+            // the rows of an array touch. Rows opened up by \jot are a
+            // \baselineskip + \jot apart, or a \lineskip + \jot of 1pt
+            // + \jot apart when that would crowd them
+            let glue = match grid.jot {
+                None => 0.0,
+                Some(jot) => {
+                    let ideal = skip + jot - above - below;
+                    if ideal < jot { LINESKIP + jot } else { ideal }
+                }
+            };
+            baselines.push(baselines[baselines.len() - 1] + above + glue + below);
+        }
+        let height = extents[0].0;
+        let depth = baselines[baselines.len() - 1] + extents[extents.len() - 1].1;
+
+        let mut math = MathBox {
+            height,
+            depth,
+            ..MathBox::default()
+        };
+        let mut starts = Vec::with_capacity(n);
+        let mut x = 0.0;
+        for (i, &gap) in grid.gaps.iter().enumerate() {
+            if grid.rules[i] {
+                // a rule is in the middle of the space between two
+                // columns and outside the space at either end
+                let before = if i == 0 {
+                    0.0
+                } else if i == n {
+                    gap
+                } else {
+                    gap / 2.0
+                };
+                math.rules.push(Rule {
+                    x: x + before,
+                    y: -height,
+                    width: ARRAY_RULE,
+                    height: height + depth,
+                });
+                x += ARRAY_RULE;
+            }
+            x += gap;
+            if let Some(width) = widths.get(i) {
+                starts.push(x);
+                x += width;
+            }
+        }
+        math.width = x;
+
+        for (row, &y) in cells.into_iter().zip(&baselines) {
+            for (i, cell) in row.into_iter().enumerate() {
+                let slack = widths[i] - cell.width;
+                let dx = match grid.columns[i] {
+                    Align::Left => 0.0,
+                    Align::Center => slack / 2.0,
+                    Align::Right => slack,
+                };
+                math.put(cell, starts[i] + dx, y);
+            }
+        }
+        Aligned { math, baselines }
+    }
+
     /// `body` between delimiters grown to its height about the math
     /// axis, as TeX's rule 19 sets `\left` and `\right`.
     fn fenced(
@@ -931,6 +1186,133 @@ mod tests {
                 assert!(b.glyphs.iter().all(|g| g.id != 0), "{src:?} uses .notdef");
             }
         }
+    }
+
+    #[test]
+    fn array_columns_are_padded_and_matrix_columns_are_not() {
+        let w = |s| set(s).width;
+        let (a, b) = (w("a"), w("b"));
+        assert!(close(
+            w(r"\begin{array}{cc} a & b \end{array}"),
+            a + b + 4.0 * 5.0
+        ));
+        assert!(close(
+            w(r"\begin{matrix} a & b \end{matrix}"),
+            a + b + 2.0 * 5.0
+        ));
+        assert!(close(
+            w(r"\begin{array}{c|c} a & b \end{array}"),
+            a + b + 4.0 * 5.0 + 0.4
+        ));
+    }
+
+    #[test]
+    fn the_cells_of_a_column_sit_by_its_alignment() {
+        let b = set(r"\begin{matrix} a & b \\ ccc & d \end{matrix}");
+        let x_of = |text: &str| {
+            let g = b.glyphs.iter().find(|g| &b.text[g.text.clone()] == text);
+            g.unwrap().x
+        };
+        let wide = set("c").width * 3.0;
+        // `a` is centered over `ccc`
+        assert!(close(x_of("𝑎"), (wide - set("a").width) / 2.0));
+        assert!(close(
+            x_of("𝑏") - x_of("𝑑"),
+            (set("d").width - set("b").width) / 2.0
+        ));
+    }
+
+    #[test]
+    fn an_array_is_centered_on_the_axis_and_its_rows_are_a_strut_apart() {
+        let b = set(r"\begin{matrix} a \\ b \\ c \end{matrix}");
+        assert!(close(b.height - b.depth, 2.0 * axis()));
+        // three rows of \baselineskip at 20pt, which is 24pt
+        assert!(close(b.height + b.depth, 3.0 * 24.0));
+        let rows: Vec<f32> = b.glyphs.iter().map(|g| g.y).collect();
+        assert!(close(rows[1] - rows[0], 24.0) && close(rows[2] - rows[1], 24.0));
+    }
+
+    #[test]
+    fn cases_get_a_brace_that_covers_them_and_grow_by_a_fifth() {
+        let one = set(r"\begin{cases} a \end{cases}");
+        let two = set(r"\begin{cases} a \\ b \\ c \end{cases}");
+        assert!(two.height + two.depth >= 3.0 * 1.2 * 24.0 - 1e-3);
+        assert!(two.height + two.depth > one.height + one.depth);
+        // the brace is a glyph, or parts of one, left of the cells
+        assert!(two.glyphs.len() > 3);
+        assert!(two.glyphs[0].x < two.glyphs.last().unwrap().x);
+    }
+
+    #[test]
+    fn a_rule_in_an_array_spans_its_height() {
+        let b = set(r"\begin{array}{c|c} a & b \end{array}");
+        let [rule] = &b.rules[..] else {
+            panic!("expected one rule, got {:?}", b.rules);
+        };
+        assert!(close(rule.height, 24.0));
+        assert!(close(rule.y, -b.height));
+    }
+
+    fn rows(src: &[&str], gather: bool) -> Aligned {
+        layout_rows(&Fonts::embedded(), src, gather, 400.0, SIZE).unwrap()
+    }
+
+    #[test]
+    fn the_rows_of_an_alignment_are_a_baselineskip_and_a_jot_apart() {
+        let a = rows(&["a &= b", "c &= d"], false);
+        assert!(close(a.baselines[0], 0.0));
+        assert!(close(a.baselines[1], 24.0 + 3.0));
+        assert!(close(a.math.height, 0.7 * 24.0));
+        assert!(close(a.math.depth, 27.0 + 0.3 * 24.0));
+        assert!(close(a.math.width, 400.0));
+    }
+
+    #[test]
+    fn tall_rows_are_a_lineskip_and_a_jot_apart() {
+        let a = rows(&[r"\frac{a}{b} &= 1", r"\frac{c}{d} &= 2"], false);
+        // a fraction is taller than a strut, so the rows are a 4pt
+        // lineskip apart and not a baselineskip
+        assert!(a.baselines[1] > 27.0);
+    }
+
+    #[test]
+    fn equal_signs_line_up_and_the_block_is_centered() {
+        let a = rows(&["a &= b", "ccc &= d"], false);
+        let b = &a.math;
+        let equals: Vec<f32> = b
+            .glyphs
+            .iter()
+            .filter(|g| &b.text[g.text.clone()] == "=")
+            .map(|g| g.x)
+            .collect();
+        assert_eq!(equals.len(), 2);
+        assert!(close(equals[0], equals[1]));
+        let left = b.glyphs.iter().map(|g| g.x).fold(f32::MAX, f32::min);
+        let right = b.glyphs.iter().map(|g| g.x + g.advance).fold(0.0, f32::max);
+        assert!(close(left, 400.0 - right));
+    }
+
+    #[test]
+    fn a_second_pair_of_columns_is_spread_across_the_line() {
+        let one = rows(&["a &= b"], false);
+        let two = rows(&["a &= b & c &= d"], false);
+        let right = |a: &Aligned| a.math.glyphs.iter().map(|g| g.x).fold(0.0, f32::max);
+        assert!(right(&two) > right(&one));
+    }
+
+    #[test]
+    fn each_row_of_a_gather_is_centered() {
+        let a = rows(&["a", "bbbbb = c"], true);
+        let b = &a.math;
+        let first = b.glyphs.iter().find(|g| g.y == 0.0).unwrap();
+        let mid = first.x + first.advance / 2.0;
+        assert!(close(mid, 200.0));
+    }
+
+    #[test]
+    fn a_cell_that_gather_does_not_have_is_an_error_at_its_row() {
+        let e = layout_rows(&Fonts::embedded(), &["a", "b & c"], true, 400.0, SIZE).unwrap_err();
+        assert_eq!(e.0, 1);
     }
 
     #[test]

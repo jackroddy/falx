@@ -51,8 +51,19 @@ pub struct Atom {
     pub nucleus: Nucleus,
     pub sup: Option<Vec<Noad>>,
     pub sub: Option<Vec<Noad>>,
-    /// Whether, in display style, the scripts go above and below.
-    pub limits: bool,
+    pub limits: Limits,
+}
+
+/// Where the scripts of an operator go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Limits {
+    /// After it, as `\nolimits` says.
+    Never,
+    /// Above and below in display style and after it otherwise, which is
+    /// what TeX does with an operator that says nothing.
+    Display,
+    /// Above and below in every style, as `\limits` says.
+    Always,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -84,6 +95,41 @@ pub enum Nucleus {
         accent: char,
         base: Vec<Noad>,
     },
+    Array(Array),
+}
+
+/// Rows of cells in columns, from `array` or one of the environments
+/// built on it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Array {
+    pub kind: Kind,
+    /// How the cells of each column sit in it.
+    pub columns: Vec<Align>,
+    /// Whether a vertical rule goes before each column, and after the
+    /// last: one more than `columns`.
+    pub rules: Vec<bool>,
+    pub rows: Vec<Vec<Vec<Noad>>>,
+}
+
+/// The environment an [`Array`] is, which sets the space and the style of
+/// its cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Array,
+    /// `matrix` and its kin, which have no space outside the columns.
+    Matrix,
+    Cases,
+    /// `aligned` and `split`: pairs of right and left columns in display
+    /// style.
+    Aligned,
+    Gathered,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
 }
 
 impl Atom {
@@ -93,7 +139,7 @@ impl Atom {
             nucleus,
             sup: None,
             sub: None,
-            limits: false,
+            limits: Limits::Never,
         }
     }
 }
@@ -114,12 +160,86 @@ enum Alphabet {
 
 /// `src`, LaTeX math, as a list of noads.
 pub fn parse(src: &str) -> Result<Vec<Noad>, Error> {
-    let mut parser = Parser {
-        src,
-        at: 0,
-        alphabet: Alphabet::Default,
-    };
-    parser.list(End::Eof, 0..0)
+    Parser::new(src).list(End::Eof, 0..0)
+}
+
+/// `src`, one row of an alignment, as its cells. Each cell after the
+/// first, third and so on starts with an empty atom when `pairs`, as
+/// amsmath's right and left columns do, so that a `=` there is spaced as a
+/// relation after an atom.
+pub fn cells(src: &str, pairs: bool) -> Result<Vec<Vec<Noad>>, Error> {
+    let mut parser = Parser::new(src);
+    let mut cells = Vec::new();
+    loop {
+        let mut cell = parser.list(End::Row, 0..0)?;
+        if pairs && cells.len() % 2 == 1 {
+            cell.insert(0, empty());
+        }
+        cells.push(cell);
+        if parser.ended != Ended::Cell {
+            return Ok(cells);
+        }
+    }
+}
+
+/// The byte ranges of the rows of `src`, which `\\` outside any group or
+/// environment ends. A last row with nothing in it is dropped.
+pub fn split_rows(src: &str) -> Result<Vec<Range<usize>>, Error> {
+    let mut rows = Vec::new();
+    let (mut from, mut depth) = (0, 0i32);
+    let mut chars = src.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth -= 1,
+            '\\' => {
+                let name_start = at + 1;
+                let mut end = name_start;
+                while let Some(&(i, n)) = chars.peek()
+                    && n.is_ascii_alphabetic()
+                {
+                    end = i + 1;
+                    chars.next();
+                }
+                match &src[name_start..end] {
+                    "begin" => depth += 1,
+                    "end" => depth -= 1,
+                    "" if src[name_start..].starts_with('\\') && depth == 0 => {
+                        chars.next();
+                        if src[at + 2..].trim_start().starts_with('[') {
+                            return Err(Error::new(
+                                "a `[` after `\\\\` is read as a length; falx does not read one",
+                                at..at + 2,
+                            ));
+                        }
+                        rows.push(from..at);
+                        from = at + 2;
+                    }
+                    "" => {
+                        chars.next();
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+    if rows.is_empty() || !src[from..].trim().is_empty() {
+        rows.push(from..src.len());
+    }
+    Ok(rows)
+}
+
+/// Whether `src` has a math environment that LaTeX reads only with amsmath.
+pub fn needs_amsmath(src: &str) -> bool {
+    ENVIRONMENTS.iter().any(|e| {
+        environment_package(e.name).is_some() && src.contains(&format!("\\begin{{{}}}", e.name))
+    })
+}
+
+/// The package a LaTeX document must load for the math environment `name`.
+pub fn environment_package(name: &str) -> Option<&'static str> {
+    (name != "array" && environment(name).is_some()).then_some("amsmath")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +249,20 @@ enum End {
     /// The `]` closing the index of `\sqrt[n]`.
     Bracket,
     Right,
+    /// A cell of an environment, up to its `&`, its `\\` or its `\end`.
+    Cell,
+    /// A row of an alignment, up to its `&` or the end of the text.
+    Row,
+    Group,
+}
+
+/// What stopped the list of a [`End::Cell`] or [`End::Row`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Ended {
+    Cell,
+    Row,
+    /// The `\end{name}`, and its bytes.
+    Environment(String, Range<usize>),
 }
 
 struct Parser<'a> {
@@ -136,6 +270,11 @@ struct Parser<'a> {
     /// A byte offset into `src`, always on a character boundary.
     at: usize,
     alphabet: Alphabet,
+    ended: Ended,
+}
+
+fn empty() -> Noad {
+    Noad::Atom(Atom::new(Class::Ord, Nucleus::Empty))
 }
 
 fn prime() -> Noad {
@@ -143,6 +282,15 @@ fn prime() -> Noad {
 }
 
 impl Parser<'_> {
+    fn new(src: &str) -> Parser<'_> {
+        Parser {
+            src,
+            at: 0,
+            alphabet: Alphabet::Default,
+            ended: Ended::Row,
+        }
+    }
+
     fn peek(&self) -> Option<char> {
         self.src[self.at..].chars().next()
     }
@@ -186,9 +334,15 @@ impl Parser<'_> {
             let Some(c) = self.next() else {
                 let message = match end {
                     End::Eof => return Ok(out),
+                    End::Row => {
+                        self.ended = Ended::Row;
+                        return Ok(out);
+                    }
                     End::Brace => "a `{` is never closed",
                     End::Bracket => "the `[` of a `\\sqrt` is never closed",
                     End::Right => "a `\\left` has no `\\right`",
+                    End::Cell => "a `\\begin` has no `\\end`",
+                    End::Group => "a `\\begingroup` has no `\\endgroup`",
                 };
                 return Err(Error::new(message, open));
             };
@@ -200,6 +354,10 @@ impl Parser<'_> {
                 '}' if end == End::Brace => return Ok(out),
                 '}' => return Err(Error::new("a `}` closes no `{`", at..at + 1)),
                 ']' if end == End::Bracket => return Ok(out),
+                '&' if matches!(end, End::Cell | End::Row) => {
+                    self.ended = Ended::Cell;
+                    return Ok(out);
+                }
                 '^' | '_' => {
                     let script = self.argument()?;
                     attach(&mut out, c == '^', script, at..at + 1)?;
@@ -221,9 +379,34 @@ impl Parser<'_> {
                             return Err(Error::new("a `\\right` has no `\\left`", span));
                         }
                         "left" => out.push(self.fenced(span)?),
+                        "begin" => out.push(self.environment(span)?),
+                        "begingroup" => {
+                            let group = self.list(End::Group, span)?;
+                            out.extend(group);
+                        }
+                        "endgroup" if end == End::Group => return Ok(out),
+                        "endgroup" => {
+                            return Err(Error::new("an `\\endgroup` has no `\\begingroup`", span));
+                        }
+                        "end" if end == End::Cell => {
+                            let environment = self.braced_name("end", span.end)?;
+                            self.ended = Ended::Environment(environment, at..self.at);
+                            return Ok(out);
+                        }
+                        "end" => {
+                            return Err(Error::new("an `\\end` has no `\\begin`", span));
+                        }
+                        "\\" if end == End::Cell => {
+                            self.ended = Ended::Row;
+                            return Ok(out);
+                        }
                         "limits" | "nolimits" => match out.last_mut() {
                             Some(Noad::Atom(a)) if a.class == Class::Op => {
-                                a.limits = name == "limits";
+                                a.limits = if name == "limits" {
+                                    Limits::Always
+                                } else {
+                                    Limits::Never
+                                };
                             }
                             _ => {
                                 return Err(Error::new(
@@ -363,6 +546,186 @@ impl Parser<'_> {
                 right: close,
             },
         )))
+    }
+
+    /// The name in the `{...}` after `\begin` or `\end`.
+    fn braced_name(&mut self, command: &str, after: usize) -> Result<String, Error> {
+        self.skip_spaces();
+        let at = self.at;
+        if self.next() != Some('{') {
+            let message = format!("`\\{command}` takes an environment name in braces");
+            return Err(Error::new(message, after..after.max(at + 1)));
+        }
+        let Some(len) = self.src[self.at..].find('}') else {
+            return Err(Error::new("a `{` is never closed", at..at + 1));
+        };
+        let name = self.src[self.at..self.at + len].trim().to_string();
+        self.at += len + 1;
+        Ok(name)
+    }
+
+    /// The environment whose `\begin` is `begin`, with the delimiters
+    /// around it that its name gives.
+    fn environment(&mut self, begin: Range<usize>) -> Result<Noad, Error> {
+        let name = self.braced_name("begin", begin.end)?;
+        let whole = begin.start..self.at;
+        let Some(env) = environment(&name) else {
+            let message = format!("falx does not know the math environment `{name}`");
+            return Err(Error::new(message, whole));
+        };
+        let kind = env.kind;
+        let (mut columns, mut rules) = (Vec::new(), Vec::new());
+        if kind == Kind::Array {
+            (columns, rules) = self.column_spec()?;
+        }
+        let rows = self.rows(&name, begin, kind == Kind::Aligned)?;
+        let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
+        let limit = match kind {
+            Kind::Array => columns.len(),
+            _ => env.columns.unwrap_or(widest),
+        };
+        if widest > limit {
+            let message = format!(
+                "a row of `{name}` has {widest} cells, and the environment has {limit} columns"
+            );
+            return Err(Error::new(message, whole));
+        }
+        match kind {
+            Kind::Array => {}
+            Kind::Matrix => columns = vec![Align::Center; widest],
+            Kind::Cases => columns = vec![Align::Left; 2],
+            Kind::Gathered => columns = vec![Align::Center],
+            Kind::Aligned => {
+                columns = (0..widest)
+                    .map(|i| {
+                        if i % 2 == 0 {
+                            Align::Right
+                        } else {
+                            Align::Left
+                        }
+                    })
+                    .collect();
+            }
+        }
+        if rules.is_empty() {
+            rules = vec![false; columns.len() + 1];
+        }
+        let array = Atom::new(
+            Class::Ord,
+            Nucleus::Array(Array {
+                kind,
+                columns,
+                rules,
+                rows,
+            }),
+        );
+        if env.left.is_none() && env.right.is_none() && kind != Kind::Cases {
+            return Ok(Noad::Atom(array));
+        }
+        let fenced = Nucleus::Fenced {
+            left: env.left,
+            body: vec![Noad::Atom(array)],
+            right: env.right,
+        };
+        Ok(Noad::Atom(Atom::new(Class::Inner, fenced)))
+    }
+
+    /// The `{lcr|}` after `\begin{array}`: how each column aligns, and
+    /// where its rules are.
+    fn column_spec(&mut self) -> Result<(Vec<Align>, Vec<bool>), Error> {
+        self.skip_spaces();
+        let open = self.at;
+        if self.next() != Some('{') {
+            return Err(Error::new(
+                "`\\begin{array}` takes its columns in braces, as `{lcr}`",
+                open..open + 1,
+            ));
+        }
+        let (mut columns, mut rules) = (Vec::new(), vec![false]);
+        loop {
+            let at = self.at;
+            match self.next() {
+                Some('}') => break,
+                Some('l') => columns.push(Align::Left),
+                Some('c') => columns.push(Align::Center),
+                Some('r') => columns.push(Align::Right),
+                Some('|') => {
+                    let last = rules.len() - 1;
+                    rules[last] = true;
+                    continue;
+                }
+                Some(c) if c.is_whitespace() => continue,
+                Some(c) => {
+                    let message =
+                        format!("falx reads the column types `l`, `c`, `r` and `|`, not `{c}`");
+                    return Err(Error::new(message, at..at + c.len_utf8()));
+                }
+                None => return Err(Error::new("a `{` is never closed", open..open + 1)),
+            }
+            rules.push(false);
+        }
+        if columns.is_empty() {
+            return Err(Error::new("this array has no columns", open..self.at));
+        }
+        Ok((columns, rules))
+    }
+
+    /// The rows of the environment `name`, up to its `\end`. `begin` is
+    /// where it started.
+    fn rows(
+        &mut self,
+        name: &str,
+        begin: Range<usize>,
+        pairs: bool,
+    ) -> Result<Vec<Vec<Vec<Noad>>>, Error> {
+        let (mut rows, mut row) = (Vec::new(), Vec::new());
+        loop {
+            let mut cell = self.list(End::Cell, begin.clone())?;
+            if pairs && row.len() % 2 == 1 {
+                cell.insert(0, empty());
+            }
+            match std::mem::replace(&mut self.ended, Ended::Row) {
+                Ended::Cell => row.push(cell),
+                Ended::Row => {
+                    row.push(cell);
+                    rows.push(std::mem::take(&mut row));
+                }
+                Ended::Environment(closed, span) => {
+                    if closed != name {
+                        let message = format!("`\\end{{{closed}}}` closes `\\begin{{{name}}}`");
+                        return Err(Error::new(message, span));
+                    }
+                    // a `\\` before the `\end` starts no row
+                    if !(row.is_empty() && cell.is_empty()) || rows.is_empty() {
+                        row.push(cell);
+                        rows.push(row);
+                    }
+                    return Ok(rows);
+                }
+            }
+        }
+    }
+
+    /// A number of mu, as in `\mkern-3mu`.
+    fn mu(&mut self, command: &str, span: Range<usize>) -> Result<f32, Error> {
+        self.skip_spaces();
+        let from = self.at;
+        while self
+            .peek()
+            .is_some_and(|c| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))
+        {
+            self.next();
+        }
+        let number = self.src[from..self.at].parse::<f32>().map_err(|_| {
+            let message = format!("`\\{command}` takes a number of mu, as `\\{command}3mu`");
+            Error::new(message, span.clone())
+        })?;
+        if !self.src[self.at..].starts_with("mu") {
+            let message = format!("falx reads `\\{command}` in `mu` only");
+            return Err(Error::new(message, span));
+        }
+        self.at += 2;
+        Ok(number)
     }
 
     /// `c` as it is typed, as an atom. `span` is where it was.
@@ -520,9 +883,25 @@ impl Parser<'_> {
                 atom(Class::Ord, Nucleus::Text(text, Face::Regular))
             }
             "operatorname" => {
+                let starred = self.peek() == Some('*');
+                if starred {
+                    self.next();
+                }
                 let text = self.raw_argument(name)?.replace(' ', "");
-                atom(Class::Op, Nucleus::Text(text, Face::Regular))
+                let mut op = Atom::new(Class::Op, Nucleus::Text(text, Face::Regular));
+                if starred {
+                    op.limits = Limits::Display;
+                }
+                Ok(Noad::Atom(op))
             }
+            "mathop" => {
+                let body = self.argument()?;
+                let mut op = Atom::new(Class::Op, Nucleus::Group(body));
+                op.limits = Limits::Display;
+                Ok(Noad::Atom(op))
+            }
+            "ensuremath" => atom(Class::Ord, Nucleus::Group(self.argument()?)),
+            "mkern" => Ok(Noad::Space(self.mu(name, span)?)),
             "bmod" => atom(Class::Bin, Nucleus::Text("mod".into(), Face::Regular)),
             "mod" | "pmod" => {
                 let modulus = self.argument()?;
@@ -575,12 +954,12 @@ impl Parser<'_> {
                 }
                 if let Some(&(_, c, limits)) = LARGE_OPS.iter().find(|op| op.0 == name) {
                     let mut op = Atom::new(Class::Op, Nucleus::LargeOp(c));
-                    op.limits = limits;
+                    op.limits = limits_of(limits);
                     return Ok(Noad::Atom(op));
                 }
                 if let Some(&(_, limits)) = OPERATOR_NAMES.iter().find(|op| op.0 == name) {
                     let mut op = Atom::new(Class::Op, Nucleus::Text(name.into(), Face::Regular));
-                    op.limits = limits;
+                    op.limits = limits_of(limits);
                     return Ok(Noad::Atom(op));
                 }
                 if let Some(&(_, c)) = GREEK.iter().find(|g| g.0 == name) {
@@ -714,6 +1093,65 @@ fn symbol(name: &str) -> Option<(char, Class)> {
         .iter()
         .find(|s| s.0 == name)
         .map(|&(_, c, class)| (c, class))
+}
+
+/// How a math environment is set.
+struct Environment {
+    name: &'static str,
+    kind: Kind,
+    /// The delimiters it is set between.
+    left: Option<char>,
+    right: Option<char>,
+    /// The most columns it has, when it has a fixed number.
+    columns: Option<usize>,
+}
+
+const fn env(
+    name: &'static str,
+    kind: Kind,
+    left: Option<char>,
+    right: Option<char>,
+    columns: Option<usize>,
+) -> Environment {
+    Environment {
+        name,
+        kind,
+        left,
+        right,
+        columns,
+    }
+}
+
+const ENVIRONMENTS: &[Environment] = &[
+    env("array", Kind::Array, None, None, None),
+    env("matrix", Kind::Matrix, None, None, None),
+    env("pmatrix", Kind::Matrix, Some('('), Some(')'), None),
+    env("bmatrix", Kind::Matrix, Some('['), Some(']'), None),
+    env("Bmatrix", Kind::Matrix, Some('{'), Some('}'), None),
+    env("vmatrix", Kind::Matrix, Some('|'), Some('|'), None),
+    env(
+        "Vmatrix",
+        Kind::Matrix,
+        Some('\u{2016}'),
+        Some('\u{2016}'),
+        None,
+    ),
+    env("cases", Kind::Cases, Some('{'), None, Some(2)),
+    env("aligned", Kind::Aligned, None, None, None),
+    env("split", Kind::Aligned, None, None, Some(2)),
+    env("gathered", Kind::Gathered, None, None, Some(1)),
+];
+
+fn environment(name: &str) -> Option<&'static Environment> {
+    ENVIRONMENTS.iter().find(|e| e.name == name)
+}
+
+fn limits_of(display: bool) -> Limits {
+    if display {
+        Limits::Display
+    } else {
+        Limits::Never
+    }
 }
 
 /// Accent commands and the combining character each sets.
@@ -1096,8 +1534,9 @@ mod tests {
     #[test]
     fn operators_know_whether_they_take_limits() {
         let ops = atoms(r"\sum \int \log \lim \int\limits \sum\nolimits");
-        let limits: Vec<bool> = ops.iter().map(|a| a.limits).collect();
-        assert_eq!(limits, [true, false, false, true, true, false]);
+        let limits: Vec<Limits> = ops.iter().map(|a| a.limits).collect();
+        use Limits::{Always, Display, Never};
+        assert_eq!(limits, [Display, Never, Never, Display, Always, Never]);
         assert!(ops.iter().all(|a| a.class == Class::Op));
         assert_eq!(ops[2].nucleus, Nucleus::Text("log".into(), Face::Regular));
     }
@@ -1329,6 +1768,191 @@ mod tests {
                 assert!(set.glyphs.iter().all(|g| g.id != 0), "{src} uses .notdef");
             }
         }
+    }
+
+    fn array(src: &str) -> Array {
+        let mut noads = parse(src).unwrap();
+        let Some(Noad::Atom(atom)) = noads.pop() else {
+            panic!("expected an atom in {src}");
+        };
+        match atom.nucleus {
+            Nucleus::Array(array) => array,
+            Nucleus::Fenced { mut body, .. } => match body.pop() {
+                Some(Noad::Atom(Atom {
+                    nucleus: Nucleus::Array(array),
+                    ..
+                })) => array,
+                other => panic!("expected an array, got {other:?}"),
+            },
+            other => panic!("expected an array, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_array_has_the_columns_and_rules_of_its_spec() {
+        let a = array(r"\begin{array}{l|cr} a & b & c \\ d & e & f \end{array}");
+        assert_eq!(a.kind, Kind::Array);
+        assert_eq!(a.columns, [Align::Left, Align::Center, Align::Right]);
+        assert_eq!(a.rules, [false, true, false, false]);
+        assert_eq!(a.rows.len(), 2);
+        assert!(a.rows.iter().all(|row| row.len() == 3));
+    }
+
+    #[test]
+    fn a_row_break_before_the_end_starts_no_row() {
+        let a = array(r"\begin{matrix} a & b \\ c & d \\ \end{matrix}");
+        assert_eq!(a.rows.len(), 2);
+        assert_eq!(a.columns.len(), 2);
+    }
+
+    #[test]
+    fn matrices_and_cases_are_fenced_by_their_names() {
+        let fenced = |src| match &parse(src).unwrap()[..] {
+            [
+                Noad::Atom(Atom {
+                    nucleus: Nucleus::Fenced { left, right, .. },
+                    ..
+                }),
+            ] => (*left, *right),
+            other => panic!("expected one fenced atom, got {other:?}"),
+        };
+        let pmatrix = fenced(r"\begin{pmatrix} a \end{pmatrix}");
+        assert_eq!(pmatrix, (Some('('), Some(')')));
+        let bmatrix = fenced(r"\begin{bmatrix} a \end{bmatrix}");
+        assert_eq!(bmatrix, (Some('['), Some(']')));
+        let vmatrix = fenced(r"\begin{vmatrix} a \end{vmatrix}");
+        assert_eq!(vmatrix, (Some('|'), Some('|')));
+        let cases = fenced(r"\begin{cases} a & b \end{cases}");
+        assert_eq!(cases, (Some('{'), None));
+        let columns = array(r"\begin{cases} a \end{cases}").columns;
+        assert_eq!(columns, [Align::Left; 2]);
+    }
+
+    #[test]
+    fn the_left_cells_of_an_alignment_start_with_an_empty_atom() {
+        let a = array(r"\begin{aligned} a &= b & c &= d \end{aligned}");
+        let aligns = [Align::Right, Align::Left, Align::Right, Align::Left];
+        assert_eq!(a.columns, aligns);
+        let row = &a.rows[0];
+        assert_ne!(row[0][0], empty());
+        assert_eq!(row[1][0], empty());
+        assert_eq!(row[3][0], empty());
+    }
+
+    #[test]
+    fn a_wrong_environment_or_row_is_an_error() {
+        let message = |src| err(src).message;
+        assert_eq!(
+            message(r"\begin{cases} a & b & c \end{cases}"),
+            "a row of `cases` has 3 cells, and the environment has 2 columns"
+        );
+        assert_eq!(
+            message(r"\begin{array}{cc} a & b & c \end{array}"),
+            "a row of `array` has 3 cells, and the environment has 2 columns"
+        );
+        assert_eq!(
+            message(r"\begin{matrix} a \end{cases}"),
+            "`\\end{cases}` closes `\\begin{matrix}`"
+        );
+        assert_eq!(
+            message(r"\begin{tabbing} a \end{tabbing}"),
+            "falx does not know the math environment `tabbing`"
+        );
+        assert_eq!(message(r"\begin{matrix} a"), "a `\\begin` has no `\\end`");
+        assert_eq!(
+            message(r"\begin{array}{p} a \end{array}"),
+            "falx reads the column types `l`, `c`, `r` and `|`, not `p`"
+        );
+        assert_eq!(message(r"a & b"), "`&` is not valid in math; write `\\&`");
+        assert_eq!(message(r"a \\ b"), "`\\\\` is not a command falx knows");
+        assert_eq!(message(r"a \end{x}"), "an `\\end` has no `\\begin`");
+        assert_eq!(
+            message(r"{ \begin{matrix} a & b \end{matrix} & c }"),
+            "`&` is not valid in math; write `\\&`"
+        );
+    }
+
+    #[test]
+    fn a_group_that_begins_is_spliced_into_the_list() {
+        let spliced = parse(r"a \begingroup b c \endgroup d").unwrap();
+        assert_eq!(spliced, parse("abcd").unwrap());
+        assert_eq!(
+            err(r"\begingroup a").message,
+            "a `\\begingroup` has no `\\endgroup`"
+        );
+        assert_eq!(
+            err(r"a \endgroup").message,
+            "an `\\endgroup` has no `\\begingroup`"
+        );
+    }
+
+    #[test]
+    fn mkern_is_a_space_in_mu() {
+        assert_eq!(parse(r"a\mkern18mu b").unwrap()[1], Noad::Space(18.0));
+        assert_eq!(parse(r"\mkern-3mu").unwrap(), [Noad::Space(-3.0)]);
+        assert_eq!(parse(r"\mkern -3.5mu").unwrap(), [Noad::Space(-3.5)]);
+        assert_eq!(
+            err(r"\mkern3pt").message,
+            "falx reads `\\mkern` in `mu` only"
+        );
+        assert_eq!(
+            err(r"\mkern mu").message,
+            "`\\mkern` takes a number of mu, as `\\mkern3mu`"
+        );
+    }
+
+    #[test]
+    fn mathop_and_operatorname_star_take_display_limits() {
+        let ops =
+            atoms(r"\mathop{ab}\limits \mathop{c}\nolimits \operatorname*{d} \operatorname{e}");
+        let limits: Vec<Limits> = ops.iter().map(|a| a.limits).collect();
+        let expected = [
+            Limits::Always,
+            Limits::Never,
+            Limits::Display,
+            Limits::Never,
+        ];
+        assert_eq!(limits, expected);
+        assert!(ops.iter().all(|a| a.class == Class::Op));
+        assert_eq!(parse(r"\ensuremath{x}").unwrap(), parse("{x}").unwrap());
+    }
+
+    #[test]
+    fn rows_split_at_a_row_break_outside_groups_and_environments() {
+        let rows = |src: &str| {
+            split_rows(src)
+                .unwrap()
+                .into_iter()
+                .map(|r| src[r].trim().to_string())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rows(r"a &= b \\ c &= d \\"), ["a &= b", "c &= d"]);
+        assert_eq!(rows("a"), ["a"]);
+        assert_eq!(
+            rows(r"\begin{cases} x \\ y \end{cases} \\ {a \\ b} \\ z"),
+            [r"\begin{cases} x \\ y \end{cases}", r"{a \\ b}", "z"]
+        );
+        assert_eq!(rows(r"a \{ \\ b"), [r"a \{", "b"]);
+        assert_eq!(
+            split_rows(r"a \\[2pt] b").unwrap_err().message,
+            "a `[` after `\\\\` is read as a length; falx does not read one"
+        );
+    }
+
+    #[test]
+    fn the_cells_of_a_row_split_at_ampersands() {
+        let cells = cells(r"a &= b & c", true).unwrap();
+        assert_eq!(cells.len(), 3);
+        assert_eq!(cells[1][0], empty());
+        assert_eq!(cells[2].len(), 1);
+    }
+
+    #[test]
+    fn amsmath_is_needed_for_its_environments() {
+        assert!(needs_amsmath(r"\begin{cases} a \end{cases}"));
+        assert!(!needs_amsmath(r"\begin{array}{c} a \end{array}"));
+        assert_eq!(environment_package("pmatrix"), Some("amsmath"));
+        assert_eq!(environment_package("array"), None);
     }
 
     #[test]

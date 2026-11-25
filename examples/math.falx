@@ -1,0 +1,163 @@
+\documentclass[11pt]{article}
+\usepackage{amsmath}
+
+\title{Arrays and alignments}
+\author{A. Author}
+\date{24 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Arrays and matrices}
+An \texttt{array} takes \texttt{l}, \texttt{c} and \texttt{r} columns and
+rules between them. Set in a line, as $\begin{array}{cc} a & b \\ c & d
+\end{array}$, it is centered on the math axis.
+\[
+  \begin{array}{l|cr}
+    x & 1 & 10 \\
+    \sin x & 0.5 & -100
+  \end{array}
+  \qquad
+  A = \begin{pmatrix} a_{11} & a_{12} \\ a_{21} & a_{22} \end{pmatrix}
+  \qquad
+  \begin{vmatrix} \alpha & \beta \\ \gamma & \delta \end{vmatrix}
+  \qquad
+  \begin{bmatrix} 1 \\ 2 \end{bmatrix}
+\]
+
+\section{Cases}
+The brace grows to the cases, whose cells are in text style.
+\begin{equation}
+  |x| = \begin{cases}
+    x, & \text{if } x \ge 0, \\
+    -x, & \text{if } x < 0.
+  \end{cases}
+  \label{eq:abs}
+\end{equation}
+Equation~\eqref{eq:abs} is the absolute value.
+
+\section{Alignments}
+Inside a formula, \texttt{aligned} and \texttt{gathered} lay out rows, and
+\texttt{split} breaks one long equation.
+\begin{equation}
+  \begin{split}
+    (a + b)^2 &= a^2 + 2ab + b^2 \\
+              &\ge 4ab - (a - b)^2
+  \end{split}
+  \label{eq:split}
+\end{equation}
+\[
+  \left. \begin{aligned}
+    x &= \cos t \\
+    y &= \sin t
+  \end{aligned} \right\} \Rightarrow x^2 + y^2 = 1
+  \qquad
+  \begin{gathered}
+    a = 1 \\
+    bcd = 2
+  \end{gathered}
+\]
+
+The \texttt{align} display numbers each row, unless it says
+\texttt{\textbackslash{}nonumber}. Each row has its own label.
+\begin{align}
+  f(x) &= (x + 1)^2 \label{eq:f} \\
+       &= x^2 + 2x + 1 \nonumber \\
+  g(x) &= \int_0^x f(t)\, dt \label{eq:g} \\
+  h(x) &= \sum_{k=0}^{n} \frac{x^k}{k!} & u &= v
+  \label{eq:h}
+\end{align}
+By \eqref{eq:f} and \eqref{eq:g} the area is $g(1)$, and \eqref{eq:h} is
+the series.
+\begin{align*}
+  a &= b + c & d &= e \\
+  &= f
+\end{align*}
+\begin{gather}
+  e^{i\pi} + 1 = 0 \\
+  \sum_{i=1}^{n} i = \frac{n(n+1)}{2} \nonumber
+\end{gather}
+\begin{gather*}
+  a^2 + b^2 = c^2 \\
+  \int_{-\infty}^{\infty} e^{-x^2}\, dx = \sqrt{\pi}
+\end{gather*}
+
+\section{Operators, spacing and groups}
+In display style, \texttt{\textbackslash{}operatorname*} and \texttt{\textbackslash{}mathop} with
+\texttt{\textbackslash{}limits} put their limits below.
+\[
+  \hat{x} = \operatorname*{argmax}_{x \in X} f(x)
+  \qquad
+  \mathop{\mathrm{arg}\,\mathrm{min}}\limits_{y} g(y)
+  \qquad
+  \operatorname{tr} A
+  \qquad
+  \mathop{\mathrm{sum}}\nolimits_{i} a_i
+\]
+Spaces in mu: $a\mkern18mu b$ and $a\mkern-3mu b$ and \ensuremath{x^2} set in
+text. A group is $\begingroup \alpha + \beta \endgroup$ with its own
+spacing.
+
+\section{The Forward recurrence}
+Each cell of the dynamic programming matrix sums over the ways to arrive
+at it.
+\[
+  \begin{array}{llllll}
+    & F^{\mathtt{M}}_{\mathtt{i,j}}
+    & =
+    & P(T_{\mathtt{i}} | M_{\mathtt{j}})
+    & \cdot
+    & \text{sum}
+    \begin{cases}
+      \begin{array}{lll}
+        F^{\mathtt{M}}_{\mathtt{i-1,j-1}} & \cdot & P(M_{\mathtt{j-1}} \to M_{\mathtt{j}}), \\
+        F^{\mathtt{I}}_{\mathtt{i-1,j-1}} & \cdot & P(I_{\mathtt{j-1}} \to M_{\mathtt{j}}), \\
+        F^{\mathtt{D}}_{\mathtt{i-1,j-1}} & \cdot & P(D_{\mathtt{j-1}} \to M_{\mathtt{j}}), \\
+        F^{\mathtt{N}}_{\mathtt{i-1}} & \cdot & P(N \to M_{\mathtt{j}})
+      \end{array}
+    \end{cases}
+    \\
+    & F^{\mathtt{I}}_{\mathtt{i,j}}
+    & =
+    & P(T_{\mathtt{i}} | \mathtt{bg})
+    & \cdot
+    & \text{sum}
+    \begin{cases}
+      \begin{array}{lll}
+        F^{\mathtt{M}}_{\mathtt{i-1,j}} & \cdot & P(M_{\mathtt{j}} \to I_{\mathtt{j}}), \\
+        F^{\mathtt{I}}_{\mathtt{i-1,j}} & \cdot & P(I_{\mathtt{j}} \to I_{\mathtt{j}})
+      \end{array}
+    \end{cases}
+    \\
+    & F^{\mathtt{D}}_{\mathtt{i,j}}
+    & =
+    &
+    &
+    & \text{sum}
+    \begin{cases}
+      \begin{array}{lll}
+        F^{\mathtt{M}}_{\mathtt{i,j-1}} & \cdot & P(M_{\mathtt{j-1}} \to D_{\mathtt{j}}), \\
+        F^{\mathtt{D}}_{\mathtt{i,j-1}} & \cdot & P(D_{\mathtt{j-1}} \to D_{\mathtt{j}})
+      \end{array}
+    \end{cases}
+    \\
+    & F_{\mathtt{i}}^{N}
+    & =
+    & P(T_{\mathtt{i}} | \mathtt{bg})
+    & \cdot
+    & F_{\mathtt{i-1}}^{N} \cdot P(N \to N)
+    \\
+    & F_{\mathtt{i}}^{C}
+    & =
+    & P(T_{\mathtt{i}} | \mathtt{bg})
+    & \cdot
+    & \text{sum}
+    \begin{cases}
+      \begin{array}{lr}
+        \sum_{\mathtt{k=1}}^{\mathtt{n}} ( F^{\mathtt{M}}_{\mathtt{i,k}} \cdot P(M_{\mathtt{k}} \to C) ) \\
+        F^{C}_{\mathtt{i-1}}
+      \end{array}
+    \end{cases}
+  \end{array}
+\]
+\end{document}

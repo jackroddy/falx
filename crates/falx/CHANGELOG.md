@@ -14,6 +14,31 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Math environments inside any formula: `array` with `l`, `c`, `r` and
+  `|` columns, `matrix`, `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix`,
+  `Vmatrix`, `cases`, `aligned`, `split` and `gathered`, with `&` between
+  cells and `\\` between rows. An array is centered on the math axis and
+  set with `\arraycolsep` of 5pt. The brace of `cases` and the
+  delimiters of the matrices grow to the content. Everything but `array`
+  needs `\usepackage{amsmath}`. `math::Nucleus::Array` holds one.
+- `align`, `align*`, `gather` and `gather*` displays. A row of an
+  `align` is pairs of right and left aligned columns, and the pairs
+  share the free space of the line as amsmath's do. Each row is numbered
+  unless it says `\nonumber` or `\notag`, and has its own `\label`. A
+  `gather` row is centered. The rows are one block that does not break
+  across pages. They are a `Block::Align` of `AlignRow` values, each with
+  its formula, its number and its labels. `\eqref` resolves to the row's
+  number, and `latex::write` writes the same environment back, starred
+  when no row is numbered.
+- `math::layout_rows` sets the rows of an `align` or `gather` and gives
+  the baseline of each, and `math::baseline_skip` is the `\baselineskip`
+  of a type size.
+- `\mathop{...}`, with `\limits` and `\nolimits`, `\operatorname*`,
+  which puts its limits below in display style, `\mkern` in `mu`,
+  `\ensuremath` in text and in math, and `\begingroup` with `\endgroup`
+  in math.
+- `\limits` now stacks the scripts of an operator in text style too, as
+  TeX does. `math::Limits` replaces the `limits` flag of an atom.
 - Citations. `\cite`, and with `\usepackage{natbib}` `\citep` and
   `\citet` with notes such as `\citep[see][p.~3]{key}`, are an
   `Inline::Cite`. `\bibliographystyle{plain|unsrt|plainnat|unsrtnat}`

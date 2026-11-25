@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::colour::Colour;
-use crate::lang::{self, Arg, Body, Command, Environment, Error, Math, Node, Span};
+use crate::lang::{self, Arg, Body, Command, Environment, Error, Label, Math, Node, Span};
 use crate::math;
 
 /// A typeset-ready document.
@@ -81,6 +81,7 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             }
             Block::Equation { .. }
             | Block::Image(_)
+            | Block::Align { .. }
             | Block::Bibliography { .. }
             | Block::PageBreak => {}
         }
@@ -126,6 +127,7 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Heading { .. }
             | Block::Paragraph { .. }
             | Block::Equation { .. }
+            | Block::Align { .. }
             | Block::Tabular(_)
             | Block::Table { .. }
             | Block::Bibliography { .. }
@@ -175,6 +177,13 @@ pub enum Block {
         formula: Formula,
         /// The `\label` keys that name this equation, in source order.
         labels: Vec<String>,
+    },
+    /// An `align` or `gather` display: one row to a line, and a number and
+    /// labels to a row. The rows set as one block that does not break
+    /// across pages.
+    Align {
+        kind: AlignKind,
+        rows: Vec<AlignRow>,
     },
     /// A `figure` float: rows of panels, then the caption.
     Figure {
@@ -410,6 +419,25 @@ pub enum Width {
     /// A fraction of the line width, from `0.5\linewidth` or
     /// `0.5\textwidth`.
     Line(f32),
+}
+
+/// Whether the cells of an [`Block::Align`] line up in columns, as in
+/// `align`, or each row is centered, as in `gather`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlignKind {
+    Align,
+    Gather,
+}
+
+/// A row of an [`Block::Align`]. The formula keeps its `&` between cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlignRow {
+    pub formula: Formula,
+    /// `None` for a row that `\nonumber` or `\notag` turns off, and for
+    /// every row of `align*`.
+    pub number: Option<String>,
+    /// The `\label` keys that name this row, in source order.
+    pub labels: Vec<String>,
 }
 
 /// A formula and where it starts in the source.
@@ -779,6 +807,14 @@ impl Builder {
             } else if let Some(package) = math::package(&name) {
                 let span = formula.start + at..formula.start + at + 1 + name.len();
                 self.needs(Some(package), &format!("\\{name}"), &span)?;
+            } else if name == "begin"
+                && let Some(rest) = source[at + 6..].trim_start().strip_prefix('{')
+                && let Some(environment) = rest.split('}').next()
+                && let Some(package) = math::environment_package(environment.trim())
+            {
+                let span = formula.start + at..formula.start + at + 6;
+                let what = format!("\\begin{{{}}}", environment.trim());
+                self.needs(Some(package), &what, &span)?;
             }
         }
         Ok(())
@@ -1016,6 +1052,59 @@ impl Builder {
         })
     }
 
+    /// The rows of an `align` or `gather`, numbered unless the environment
+    /// is starred or the row says `\nonumber` or `\notag`.
+    fn align(&mut self, m: &Math<'_>, name: &str) -> Result<Block, Error> {
+        let starred = name.ends_with('*');
+        let ranges = math::split_rows(&m.formula).map_err(|e| {
+            Error::new(
+                e.message,
+                m.formula_start + e.span.start..m.formula_start + e.span.end,
+            )
+        })?;
+        let mut rows = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            let mut source = m.formula[range.clone()].to_string();
+            let start = m.formula_start + range.start;
+            let off = blank_commands(&mut source, &["\\nonumber", "\\notag"]);
+            let formula = Formula { source, start };
+            self.check_math(&formula)?;
+            let labels: Vec<&Label<'_>> = m
+                .labels
+                .iter()
+                .filter(|l| formula.span().contains(&l.span.start))
+                .collect();
+            if let Some(label) = labels.first()
+                && (starred || off)
+            {
+                return Err(Error::new(
+                    "a `\\label` needs a numbered row",
+                    label.span.clone(),
+                ));
+            }
+            let number = (!starred && !off).then(|| {
+                self.equations += 1;
+                self.current = self.equations.to_string();
+                self.current_kind = Some(Kind::Equation);
+                self.current.clone()
+            });
+            for label in labels {
+                self.add_label(label.name);
+            }
+            rows.push(AlignRow {
+                formula,
+                number,
+                labels: Vec::new(),
+            });
+        }
+        let kind = if name.starts_with("gather") {
+            AlignKind::Gather
+        } else {
+            AlignKind::Align
+        };
+        Ok(Block::Align { kind, rows })
+    }
+
     fn environment(&mut self, e: &Environment<'_>, style: Style) -> Result<Block, Error> {
         let signature = lang::environment(e.name).expect("the parser checked the name");
         self.needs(
@@ -1024,6 +1113,9 @@ impl Builder {
             &e.span,
         )?;
         let nodes = match &e.body {
+            Body::Math(m) if matches!(e.name, "align" | "align*" | "gather" | "gather*") => {
+                return self.align(m, e.name);
+            }
             Body::Math(m) => {
                 let numbered = e.name == "equation";
                 if !numbered && let Some(label) = m.labels.first() {
@@ -1654,6 +1746,16 @@ impl Builder {
                 out.push(Inline::Cite(self.citation(c, style)?));
                 return Ok(());
             }
+            "ensuremath" => {
+                let arg = required(c, 0);
+                let formula = Formula {
+                    source: arg.raw().to_string(),
+                    start: arg.span().start + 1,
+                };
+                self.check_math(&formula)?;
+                out.push(Inline::Math(formula, style.colour));
+                return Ok(());
+            }
             "ref" | "eqref" => {
                 out.push(Inline::Ref(Reference {
                     key: required(c, 0).raw().to_string(),
@@ -1752,6 +1854,11 @@ impl Builder {
                 Block::Paragraph { inlines, .. } => self.resolve_inlines(inlines)?,
                 Block::Equation { number, labels, .. } => {
                     self.take_keys(Kind::Equation, number.as_deref(), labels);
+                }
+                Block::Align { rows, .. } => {
+                    for row in rows {
+                        self.take_keys(Kind::Equation, row.number.as_deref(), &mut row.labels);
+                    }
                 }
                 Block::Figure {
                     number,
@@ -2104,6 +2211,27 @@ fn close(open: &mut Open, blocks: &mut Vec<Block>) {
     }
 }
 
+/// Replace each of `commands` in `source` with spaces, so that every other
+/// byte stays where it was. A command that a letter follows is another
+/// command. Returns whether any was found.
+fn blank_commands(source: &mut String, commands: &[&str]) -> bool {
+    let mut found = false;
+    for command in commands {
+        let mut from = 0;
+        while let Some(i) = source[from..].find(command) {
+            let at = from + i;
+            let end = at + command.len();
+            from = end;
+            if source[end..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            source.replace_range(at..end, &" ".repeat(command.len()));
+            found = true;
+        }
+    }
+    found
+}
+
 fn trim(mut inlines: Vec<Inline>) -> Vec<Inline> {
     while matches!(inlines.last(), Some(Inline::Space)) {
         inlines.pop();
@@ -2427,6 +2555,121 @@ mod tests {
             })
             .collect();
         assert_eq!(refs, [("s", false, "1"), ("e", true, "1")]);
+    }
+
+    fn align_rows(d: &Document, at: usize) -> Vec<(String, Option<String>, Vec<String>)> {
+        let Block::Align { rows, .. } = &d.blocks[at] else {
+            panic!("expected an align, got {:?}", d.blocks[at]);
+        };
+        rows.iter()
+            .map(|r| {
+                (
+                    r.formula.source.trim().to_string(),
+                    r.number.clone(),
+                    r.labels.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_row_of_an_align_is_numbered_unless_it_says_not() {
+        let d = doc("\\begin{equation}a\\end{equation}\n\
+             \\begin{align}\n  x &= 1 \\label{one} \\\\\n  y &= 2 \\nonumber \\\\\n  z &= 3 \\notag \\\\\n  w &= 4 \\label{four} \\label{also}\n\\end{align}\n\
+             \\begin{equation}b\\end{equation}See \\eqref{four} and \\eqref{one}.");
+        let some = |n: &str| Some(n.to_string());
+        assert_eq!(
+            align_rows(&d, 1),
+            [
+                ("x &= 1".into(), some("2"), vec!["one".into()]),
+                ("y &= 2".into(), None, vec![]),
+                ("z &= 3".into(), None, vec![]),
+                (
+                    "w &= 4".into(),
+                    some("3"),
+                    vec!["four".into(), "also".into()]
+                ),
+            ]
+        );
+        let Block::Equation { number, .. } = &d.blocks[2] else {
+            panic!()
+        };
+        assert_eq!(number.as_deref(), Some("4"));
+        let Block::Paragraph { inlines, .. } = &d.blocks[2 + 1] else {
+            panic!("{:?}", d.blocks)
+        };
+        let numbers: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Ref(r) => Some(&*r.number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, ["3", "2"]);
+    }
+
+    #[test]
+    fn a_starred_align_and_gather_are_unnumbered_and_a_gather_row_may_be_numbered() {
+        let d = doc(
+            "\\begin{align*}a &= b \\\\ c &= d \\\\\\end{align*}\\begin{gather}e \\\\ f \\nonumber\\end{gather}",
+        );
+        assert_eq!(
+            align_rows(&d, 0),
+            [
+                ("a &= b".into(), None, vec![]),
+                ("c &= d".into(), None, vec![])
+            ]
+        );
+        let Block::Align { kind, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*kind, AlignKind::Gather);
+        let rows = align_rows(&d, 1);
+        assert_eq!(rows[0].1.as_deref(), Some("1"));
+        assert_eq!(rows[1].1, None);
+    }
+
+    #[test]
+    fn a_row_starts_where_its_source_does() {
+        let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\\begin{align}a \\\\ b\\end{align}\\end{document}\n";
+        let d = build(source, "today").unwrap();
+        let Block::Align { rows, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let starts: Vec<&str> = rows.iter().map(|r| &source[r.formula.span()]).collect();
+        assert_eq!(starts, ["a ", " b"]);
+    }
+
+    #[test]
+    fn labels_and_packages_of_alignments_are_checked() {
+        let body = |env: &str, row: &str| {
+            format!(
+                "\\documentclass{{article}}\n\\usepackage{{amsmath}}\n\\begin{{document}}\n\\begin{{{env}}}{row}\\end{{{env}}}\\end{{document}}"
+            )
+        };
+        assert!(
+            error(&body("align*", "a \\label{x}")).contains("a `\\label` needs a numbered row")
+        );
+        assert!(error(&body("align", "a \\nonumber \\label{x}")).contains("needs a numbered row"));
+        let plain = "\\documentclass{article}\n\\begin{document}\n\\begin{align}a\\end{align}\\end{document}";
+        assert!(error(plain).contains("`\\begin{align}` needs `\\usepackage{amsmath}`"));
+        let cases = "\\documentclass{article}\n\\begin{document}\n\\[\\begin{cases}a\\end{cases}\\]\\end{document}";
+        assert!(error(cases).contains("`\\begin{cases}` needs `\\usepackage{amsmath}`"));
+        let array = "\\documentclass{article}\n\\begin{document}\n\\[\\begin{array}{c}a\\end{array}\\]\\end{document}";
+        assert!(build(array, "today").is_ok());
+    }
+
+    #[test]
+    fn ensuremath_is_math_in_a_line_of_text() {
+        let d = doc("a \\ensuremath{x^2} b");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Some(Inline::Math(f, _)) = inlines.iter().find(|i| matches!(i, Inline::Math(..)))
+        else {
+            panic!("{inlines:?}")
+        };
+        assert_eq!(f.source, "x^2");
     }
 
     #[test]

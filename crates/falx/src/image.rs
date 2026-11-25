@@ -1,6 +1,9 @@
 //! Images a figure embeds: the file's bytes, its format, and its size.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
+
+use tiny_skia::Pixmap;
+use zune_jpeg::zune_core::bytestream::ZCursor;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -17,6 +20,12 @@ pub struct Image {
     pub width: f32,
     /// The height in points.
     pub height: f32,
+
+    /// The decoded pixels, filled on first use and shared by clones.
+    //
+    // decoding a large PNG takes tens of milliseconds, and a viewer draws
+    // the same figure again on every redraw; a PDF never needs the pixels
+    pixels: Arc<OnceLock<Option<Pixmap>>>,
 }
 
 impl Image {
@@ -36,7 +45,29 @@ impl Image {
             data,
             width,
             height,
+            pixels: Arc::default(),
         })
+    }
+
+    /// The decoded pixels, or `None` for data that does not decode.
+    pub(crate) fn pixels(&self) -> Option<&Pixmap> {
+        self.pixels.get_or_init(|| decode(self)).as_ref()
+    }
+}
+
+fn decode(image: &Image) -> Option<Pixmap> {
+    match image.format {
+        Format::Png => Pixmap::decode_png(&image.data).ok(),
+        Format::Jpeg => {
+            let options = zune_jpeg::zune_core::options::DecoderOptions::default()
+                .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA);
+            let mut decoder =
+                zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&image.data[..]), options);
+            let rgba = decoder.decode().ok()?;
+            let info = decoder.info()?;
+            let size = tiny_skia::IntSize::from_wh(info.width as u32, info.height as u32)?;
+            Pixmap::from_vec(rgba, size)
+        }
     }
 }
 

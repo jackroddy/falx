@@ -126,6 +126,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `render::raster` draws each glyph once per size, colour and quarter
+  pixel and copies it after, and an `image::Image` decodes its pixels on
+  first use and keeps them. A text page draws about twice as fast, and a
+  page with a figure up to five times as fast.
 - `layout::Mark` is a struct with `x`, `y`, `source` and a `kind`. The
   glyphs, rule or image it draws moved to `layout::Kind`.
 - `doc::Inline::Math` holds a formula and its colour, and `layout::Mark`

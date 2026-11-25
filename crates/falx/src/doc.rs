@@ -24,6 +24,74 @@ impl Document {
         collect_images(&self.blocks, &mut found);
         found
     }
+
+    /// The `.bib` files `\bibliography` names, without the extension.
+    pub fn bibliographies(&self) -> Vec<&BibFile> {
+        self.blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Bibliography { files, .. } => Some(files),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+}
+
+/// Call `f` on each citation in `blocks`, in document order.
+pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citation)) {
+    for block in blocks {
+        match block {
+            Block::Title {
+                title,
+                authors,
+                date,
+            } => {
+                cites(title, f);
+                for author in authors {
+                    cites(author, f);
+                }
+                cites(date, f);
+            }
+            Block::Heading { title: text, .. } | Block::Paragraph { inlines: text, .. } => {
+                cites(text, f)
+            }
+            Block::Figure { caption, .. } => cites(caption.as_deref_mut().unwrap_or_default(), f),
+            Block::Table { table, caption, .. } => {
+                cites(caption.as_deref_mut().unwrap_or_default(), f);
+                table_cites(table, f);
+            }
+            Block::Tabular(table) => table_cites(table, f),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                for_each_cite(inner, f)
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    cites(item.label.as_deref_mut().unwrap_or_default(), f);
+                    for_each_cite(&mut item.blocks, f);
+                }
+            }
+            Block::Equation { .. } | Block::Bibliography { .. } | Block::PageBreak => {}
+        }
+    }
+}
+
+fn cites(inlines: &mut [Inline], f: &mut dyn FnMut(&mut Citation)) {
+    for inline in inlines {
+        if let Inline::Cite(c) = inline {
+            f(c);
+        }
+    }
+}
+
+fn table_cites(table: &mut Table, f: &mut dyn FnMut(&mut Citation)) {
+    for row in &mut table.rows {
+        if let Row::Cells(cells) = row {
+            for cell in cells {
+                cites(&mut cell.inlines, f);
+            }
+        }
+    }
 }
 
 fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
@@ -44,6 +112,7 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Equation { .. }
             | Block::Tabular(_)
             | Block::Table { .. }
+            | Block::Bibliography { .. }
             | Block::PageBreak => {}
         }
     }
@@ -112,6 +181,14 @@ pub enum Block {
     },
     /// A `tabular` that is not in a float.
     Tabular(Table),
+    /// `\bibliography`. `items` is empty until [`cite::resolve`] runs.
+    ///
+    /// [`cite::resolve`]: crate::cite::resolve
+    Bibliography {
+        style: BibStyle,
+        files: Vec<BibFile>,
+        items: Vec<Bibitem>,
+    },
     List {
         ordered: bool,
         items: Vec<Item>,
@@ -252,6 +329,100 @@ impl Formula {
     }
 }
 
+/// A bibliography style from `\bibliographystyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BibStyle {
+    Plain,
+    Unsrt,
+    PlainNat,
+    UnsrtNat,
+}
+
+impl BibStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            BibStyle::Plain => "plain",
+            BibStyle::Unsrt => "unsrt",
+            BibStyle::PlainNat => "plainnat",
+            BibStyle::UnsrtNat => "unsrtnat",
+        }
+    }
+
+    /// Whether the entries are sorted by author, year and title, rather
+    /// than kept in the order of first citation.
+    pub fn sorted(self) -> bool {
+        matches!(self, BibStyle::Plain | BibStyle::PlainNat)
+    }
+}
+
+/// A `.bib` file that `\bibliography` names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BibFile {
+    /// The name as written, without `.bib`.
+    pub name: String,
+    /// The source range of the `\bibliography` command.
+    pub span: Span,
+}
+
+/// A cited entry in the bibliography, with the number citations give it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bibitem {
+    pub key: String,
+    pub number: usize,
+    pub inlines: Vec<Inline>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CiteKind {
+    /// `\cite`.
+    Cite,
+    /// natbib's `\citep`.
+    Citep,
+    /// natbib's `\citet`.
+    Citet,
+}
+
+/// A `\cite`, `\citep` or `\citet`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Citation {
+    pub keys: Vec<String>,
+    pub kind: CiteKind,
+    /// The note before the numbers, from `\citep[see][]{k}`.
+    pub before: Option<String>,
+    /// The note after the numbers, from `\citep[p.~3]{k}`.
+    pub after: Option<String>,
+    /// The style of the text around it, which the citation takes.
+    pub style: Style,
+    pub span: Span,
+    /// The text it sets, such as `[1, 3]`. Empty until resolved.
+    pub text: String,
+    /// For `\citet`, who wrote each key, such as `Smith et al.`.
+    pub authors: Vec<String>,
+}
+
+impl Citation {
+    /// The text as words and spaces in the citation's style, for layout.
+    pub fn inlines(&self) -> Vec<Inline> {
+        let mut out = Vec::new();
+        for (i, word) in self.text.split(' ').enumerate() {
+            if i > 0 {
+                out.push(Inline::Space);
+            }
+            out.push(Inline::Text(
+                word.to_string(),
+                self.style,
+                self.span.clone(),
+            ));
+        }
+        out
+    }
+
+    /// Whether LaTeX needs natbib to read the citation.
+    pub fn needs_natbib(&self) -> bool {
+        self.kind != CiteKind::Cite || self.before.is_some()
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Inline {
     /// Text, its style, and the source it came from. Text that falx
@@ -266,6 +437,8 @@ pub enum Inline {
     Math(Formula),
     /// A `\ref` or `\eqref`.
     Ref(Reference),
+    /// A `\cite`, `\citep` or `\citet`.
+    Cite(Citation),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -289,7 +462,7 @@ pub struct Style {
 
 /// The packages falx implements. A document may load only these.
 const PACKAGES: &[&str] = &[
-    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs",
+    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs", "natbib",
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -319,14 +492,15 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
                 return Err(Error::new("`\\documentclass` must come first", node.span()));
             }
             Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
+            Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
             Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
                 builder.meta(c)?;
             }
             Node::Environment(e) if e.name == "document" && body.is_none() => body = Some(e),
             node => {
                 return Err(Error::new(
-                    "only `\\documentclass`, `\\usepackage`, `\\title`, `\\author` and `\\date` \
-                     may come before `\\begin{document}`",
+                    "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\title`, \
+                     `\\author` and `\\date` may come before `\\begin{document}`",
                     node.span(),
                 ));
             }
@@ -364,6 +538,12 @@ struct Builder {
     equations: u32,
     figures: u32,
     tables: u32,
+    /// The style `\bibliographystyle` names.
+    bib_style: Option<BibStyle>,
+    /// Whether a `\bibliography` has been read.
+    bibliography: bool,
+    /// How deep the blocks being built are nested.
+    depth: u32,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
@@ -498,6 +678,7 @@ impl Builder {
     }
 
     fn blocks(&mut self, nodes: &[Node<'_>], style: Style) -> Result<Vec<Block>, Error> {
+        self.depth += 1;
         let mut blocks = Vec::new();
         let mut open = Open {
             indent: true,
@@ -514,6 +695,7 @@ impl Builder {
                     open.indent = true;
                 }
                 Node::Command(c) if c.name == "noindent" => open.indent = false,
+                Node::Command(c) if c.name == "bibliographystyle" => self.bib_style(c)?,
                 Node::Command(c) => match self.block_command(c)? {
                     Some(block) => {
                         close(&mut open, &mut blocks);
@@ -539,7 +721,63 @@ impl Builder {
             }
         }
         close(&mut open, &mut blocks);
+        self.depth -= 1;
         Ok(blocks)
+    }
+
+    fn bib_style(&mut self, c: &Command<'_>) -> Result<(), Error> {
+        let name = required(c, 0);
+        let style = match name.raw().trim() {
+            "plain" => BibStyle::Plain,
+            "unsrt" => BibStyle::Unsrt,
+            "plainnat" => BibStyle::PlainNat,
+            "unsrtnat" => BibStyle::UnsrtNat,
+            other => {
+                return Err(Error::new(
+                    format!(
+                        "falx knows the bibliography styles `plain`, `unsrt`, `plainnat` \
+                         and `unsrtnat`, not `{other}`"
+                    ),
+                    name.span(),
+                ));
+            }
+        };
+        if matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat) {
+            self.needs(Some("natbib"), style.name(), &c.span)?;
+        }
+        self.bib_style = Some(style);
+        Ok(())
+    }
+
+    fn bibliography(&mut self, c: &Command<'_>) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                "`\\bibliography` goes at the top level of the document",
+                c.span.clone(),
+            ));
+        }
+        if self.bibliography {
+            return Err(Error::new(
+                "a document has one `\\bibliography`",
+                c.span.clone(),
+            ));
+        }
+        self.bibliography = true;
+        let files = required(c, 0)
+            .raw()
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| BibFile {
+                name: name.to_string(),
+                span: c.span.clone(),
+            })
+            .collect();
+        Ok(Block::Bibliography {
+            style: BibStyle::Plain,
+            files,
+            items: Vec::new(),
+        })
     }
 
     fn block_command(&mut self, c: &Command<'_>) -> Result<Option<Block>, Error> {
@@ -569,6 +807,7 @@ impl Builder {
                 }));
             }
             "newpage" | "clearpage" => return Ok(Some(Block::PageBreak)),
+            "bibliography" => return self.bibliography(c).map(Some),
             "documentclass" | "usepackage" | "title" | "author" | "date" => {
                 return Err(Error::new(
                     format!("`\\{}` belongs before `\\begin{{document}}`", c.name),
@@ -1074,6 +1313,10 @@ impl Builder {
                 self.add_label(required(c, 0).raw());
                 return Ok(());
             }
+            "cite" | "citep" | "citet" => {
+                out.push(Inline::Cite(self.citation(c, style)?));
+                return Ok(());
+            }
             "ref" | "eqref" => {
                 out.push(Inline::Ref(Reference {
                     key: required(c, 0).raw().to_string(),
@@ -1093,6 +1336,55 @@ impl Builder {
         };
         push_text(out, text, style, &c.span);
         Ok(())
+    }
+
+    fn citation(&self, c: &Command<'_>, style: Style) -> Result<Citation, Error> {
+        let kind = match c.name {
+            "cite" => CiteKind::Cite,
+            "citep" => CiteKind::Citep,
+            _ => CiteKind::Citet,
+        };
+        let keys: Vec<String> = required(c, 2)
+            .raw()
+            .split(',')
+            .map(|key| key.trim().to_string())
+            .collect();
+        if keys.iter().any(String::is_empty) {
+            return Err(Error::new(
+                "a citation names a key between commas",
+                c.span.clone(),
+            ));
+        }
+        // one note goes after the numbers, two go before and after
+        let (before, after) = match (&c.args[0], &c.args[1]) {
+            (Some(note), None) => (None, Some(note)),
+            (before, after) => (before.as_ref(), after.as_ref()),
+        };
+        let note = |arg: Option<&Arg<'_>>| -> Result<Option<String>, Error> {
+            let Some(arg) = arg else { return Ok(None) };
+            let text = arg.raw().trim();
+            if text.contains(['\\', '{', '}', '$']) {
+                return Err(Error::new("a citation note is plain text", arg.span()));
+            }
+            Ok((!text.is_empty()).then(|| text.to_string()))
+        };
+        let (before, after) = (note(before)?, note(after)?);
+        if before.is_some() && !self.packages.iter().any(|p| p == "natbib") {
+            return Err(Error::new(
+                "a note before a citation needs `\\usepackage{natbib}`",
+                c.span.clone(),
+            ));
+        }
+        Ok(Citation {
+            keys,
+            kind,
+            before,
+            after,
+            style,
+            span: c.span.clone(),
+            text: String::new(),
+            authors: Vec::new(),
+        })
     }
 
     /// Give each numbered block the keys that name it and each
@@ -1149,6 +1441,11 @@ impl Builder {
                     self.resolve_table(table)?;
                 }
                 Block::Tabular(table) => self.resolve_table(table)?,
+                Block::Bibliography { style, .. } => {
+                    if let Some(named) = self.bib_style {
+                        *style = named;
+                    }
+                }
                 Block::Abstract(blocks) | Block::Quote(blocks) | Block::Center(blocks) => {
                     self.resolve(blocks)?;
                 }
@@ -1485,6 +1782,7 @@ mod tests {
                 Inline::Kern(_) => "_".into(),
                 Inline::Ref(r) if r.paren => format!("({})", r.number),
                 Inline::Ref(r) => r.number.clone(),
+                Inline::Cite(c) => format!("<{}>", c.keys.join(",")),
                 Inline::Math(f) => format!("${}$", f.source),
             })
             .collect()
@@ -1647,6 +1945,89 @@ mod tests {
         };
         assert!(
             matches!(inlines.last(), Some(Inline::Ref(r)) if r.number == "1" && r.style == bold)
+        );
+    }
+
+    #[test]
+    fn citations_keep_their_keys_notes_and_style() {
+        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
+            \\textbf{\\citep[see][p.~3]{a, b}} \\cite{c} \\citet[x]{d}\n\\end{document}\n";
+        let d = build(source, "today").unwrap();
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let cites: Vec<&Citation> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Cite(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cites[0].keys, ["a", "b"]);
+        assert_eq!(cites[0].kind, CiteKind::Citep);
+        assert_eq!(cites[0].before.as_deref(), Some("see"));
+        assert_eq!(cites[0].after.as_deref(), Some("p.~3"));
+        assert!(cites[0].style.bold);
+        assert_eq!(&source[cites[0].span.clone()], "\\citep[see][p.~3]{a, b}");
+        assert_eq!(cites[1].kind, CiteKind::Cite);
+        assert_eq!(
+            (cites[2].before.as_deref(), cites[2].after.as_deref()),
+            (None, Some("x"))
+        );
+    }
+
+    #[test]
+    fn bibliography_commands() {
+        let d = build(
+            "\\documentclass{article}\n\\usepackage{natbib}\\bibliographystyle{unsrtnat}\n\\begin{document}\\bibliography{a, b/c}\\end{document}",
+            "today",
+        )
+        .unwrap();
+        let names: Vec<_> = d.bibliographies().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a", "b/c"]);
+        let Block::Bibliography { style, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*style, BibStyle::UnsrtNat);
+        let plain = build(
+            "\\documentclass{article}\\begin{document}\\bibliography{a}\\end{document}",
+            "today",
+        )
+        .unwrap();
+        let Block::Bibliography { style, .. } = &plain.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*style, BibStyle::Plain);
+    }
+
+    #[test]
+    fn citation_errors() {
+        let body = |body: &str| {
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
+        };
+        assert_eq!(
+            error(&body("\\citep{a}")),
+            "1:40: `\\citep` needs `\\usepackage{natbib}`"
+        );
+        assert_eq!(
+            error(&body("\\cite{a,,b}")),
+            "1:40: a citation names a key between commas"
+        );
+        assert_eq!(
+            error(&body("\\bibliography{a}\\bibliography{b}")),
+            "1:56: a document has one `\\bibliography`"
+        );
+        assert_eq!(
+            error(&body("\\begin{center}\\bibliography{a}\\end{center}")),
+            "1:54: `\\bibliography` goes at the top level of the document"
+        );
+        assert_eq!(
+            error(&body("\\bibliographystyle{ieee}")),
+            "1:58: falx knows the bibliography styles `plain`, `unsrt`, `plainnat` and `unsrtnat`, not `ieee`"
+        );
+        assert_eq!(
+            error(&body("\\cite[see][p]{a}")),
+            "1:40: a note before a citation needs `\\usepackage{natbib}`"
         );
     }
 

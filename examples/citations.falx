@@ -1,0 +1,37 @@
+\documentclass[10pt]{article}
+\usepackage{natbib}
+\usepackage{url}
+\title{Citing Sequence Search}
+\author{A. Author}
+\date{November 2026}
+\begin{document}
+\maketitle
+
+\section{Background}
+Local alignment is a standard way to compare sequences~\citep{smith1981identification}.
+Fast heuristics build on it~\citep{altschul1990basic,olson2018ultra}, and
+\citet{krogh1994hidden} extend the idea with profile models.
+For a textbook treatment see \citep[chapter~4]{durbin1998biological}, or
+\citep[see also][pp.~12--14]{durbin1998biological}.
+
+\section{Threads}
+\citet{eddy2017hmmer3threads} describes how thread counts matter, and
+\citet{olson2018ultra,smith1981identification} show two other cases. A plain
+\cite{altschul1990basic} works as well.
+
+\begin{table}[t]
+\centering
+\caption{Methods and where they appear \citep{altschul1990basic}.}
+\begin{tabular}{ll}
+\hline
+Method & Source \\
+\hline
+Smith--Waterman & \cite{smith1981identification} \\
+BLAST & \cite{altschul1990basic} \\
+\hline
+\end{tabular}
+\end{table}
+
+\bibliographystyle{plain}
+\bibliography{citations}
+\end{document}

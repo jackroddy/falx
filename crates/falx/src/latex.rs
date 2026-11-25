@@ -1,7 +1,8 @@
 //! Writes a `Document` as a LaTeX source file.
 
 use crate::doc::{
-    Block, CellAlign, Document, Formula, Image, Inline, Item, Row, Rule, Spec, Style, Table, Width,
+    Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline, Item, Row, Rule, Spec,
+    Style, Table, Width,
 };
 
 /// Which package forms the LaTeX takes where a construct has a plain form
@@ -13,6 +14,9 @@ pub struct Profile {
     /// Write `\url{...}` for a monospace web address and load url,
     /// instead of `\texttt{...}`.
     pub url: bool,
+    /// Write `\citep` and `\citet` and load natbib. Plain LaTeX writes
+    /// `\cite`, and `Author et al.~\cite{key}` for `\citet`.
+    pub natbib: bool,
 }
 
 impl Profile {
@@ -26,6 +30,7 @@ impl Profile {
         Profile {
             amsmath: true,
             url: true,
+            natbib: true,
         }
     }
 }
@@ -66,6 +71,7 @@ impl Writer<'_> {
             (self.needs_amsmath(), "amsmath"),
             (self.needs_url(), "url"),
             (needs_booktabs(&self.document.blocks), "booktabs"),
+            (self.needs_natbib(), "natbib"),
         ] {
             let covered = packages.iter().any(|p| p == name)
                 || (name == "url" && packages.iter().any(|p| p == "hyperref"));
@@ -111,6 +117,14 @@ impl Writer<'_> {
 
     fn needs_url(&self) -> bool {
         any_inline(&self.document.blocks, &|i| self.url(i).is_some())
+    }
+
+    fn needs_natbib(&self) -> bool {
+        self.profile.natbib
+            && any_inline(
+                &self.document.blocks,
+                &|i| matches!(i, Inline::Cite(c) if c.needs_natbib()),
+            )
     }
 
     fn is_eqref(&self, inline: &Inline) -> bool {
@@ -242,6 +256,14 @@ impl Writer<'_> {
                 }
                 out.push_str(&format!("\\end{{{name}}}\n"));
             }
+            Block::Bibliography { style, files, .. } => {
+                let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
+                out.push_str(&format!(
+                    "\\bibliographystyle{{{}}}\n\\bibliography{{{}}}\n",
+                    style.name(),
+                    names.join(",")
+                ));
+            }
             Block::PageBreak => out.push_str("\\newpage\n"),
         }
     }
@@ -353,8 +375,62 @@ impl Writer<'_> {
                 Inline::Kern(ems) => kern(*ems, out),
                 Inline::Math(formula) => out.push_str(&format!("${}$", formula.source)),
                 Inline::Ref(r) => self.reference(&r.key, r.paren, r.style, out),
+                Inline::Cite(c) => self.citation(c, out),
             }
         }
+    }
+
+    fn citation(&self, c: &Citation, out: &mut String) {
+        let keys = c.keys.join(",");
+        styled(c.style, out, |out| {
+            let natbib = self.profile.natbib;
+            let command = match (c.kind, natbib) {
+                (CiteKind::Citep, true) => "citep",
+                (CiteKind::Citet, true) => "citet",
+                _ => "cite",
+            };
+            let notes = |out: &mut String, before: Option<&String>, after: Option<&String>| match (
+                before, after,
+            ) {
+                (None, None) => {}
+                (None, Some(after)) => out.push_str(&format!("[{after}]")),
+                (Some(before), after) => {
+                    out.push_str(&format!("[{before}][{}]", after.map_or("", |a| a)));
+                }
+            };
+            if natbib || c.kind == CiteKind::Cite && c.before.is_none() {
+                out.push('\\');
+                out.push_str(command);
+                notes(out, c.before.as_ref(), c.after.as_ref());
+                out.push_str(&format!("{{{keys}}}"));
+                return;
+            }
+            // plain LaTeX has one note, and `\citet` is the authors and
+            // the number: `\cite[after]{key}` after the text of `before`
+            if let Some(before) = &c.before {
+                out.push_str(&format!("{before} "));
+            }
+            if c.kind != CiteKind::Citet {
+                out.push_str("\\cite");
+                notes(out, None, c.after.as_ref());
+                out.push_str(&format!("{{{keys}}}"));
+                return;
+            }
+            for (i, key) in c.keys.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                if let Some(authors) = c.authors.get(i) {
+                    escape(authors, out);
+                    out.push('~');
+                }
+                out.push_str("\\cite");
+                if i + 1 == c.keys.len() {
+                    notes(out, None, c.after.as_ref());
+                }
+                out.push_str(&format!("{{{key}}}"));
+            }
+        });
     }
 
     fn reference(&self, key: &str, paren: bool, style: Style, out: &mut String) {
@@ -397,7 +473,10 @@ fn find_title(blocks: &[Block]) -> Option<&Block> {
 fn indents_after(block: &Block) -> bool {
     matches!(
         block,
-        Block::Abstract(_) | Block::Paragraph { .. } | Block::PageBreak
+        Block::Abstract(_)
+            | Block::Paragraph { .. }
+            | Block::Bibliography { .. }
+            | Block::PageBreak
     )
 }
 
@@ -585,7 +664,17 @@ fn join_apart(out: &mut String, next: char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::cite;
     use crate::doc::{self, Reference};
+    use std::collections::HashMap;
+
+    const BIB: &str = "@article{a, title={A}, author={Smith, Ann and Jones, Bo}, year={1999}}\n\
+                       @book{b, title={B}, author={Zed, Al and Lee, Di and Kim, Ed}, year={2001}}\n\
+                       @misc{c, title={C}, year={2002}}\n";
+
+    fn bibs() -> HashMap<String, String> {
+        HashMap::from([("one".to_string(), BIB.to_string())])
+    }
 
     const TODAY: &str = "1 January 2026";
 
@@ -662,6 +751,9 @@ mod tests {
                         clean_blocks(&mut item.blocks);
                     }
                 }
+                Block::Bibliography { files, .. } => {
+                    files.iter_mut().for_each(|file| file.span = 0..0)
+                }
                 Block::PageBreak => {}
             }
         }
@@ -700,6 +792,7 @@ mod tests {
             match inline {
                 Inline::Math(formula) => clean_formula(formula),
                 Inline::Ref(r) => r.span = 0..0,
+                Inline::Cite(c) => c.span = 0..0,
                 Inline::Text(_, _, span) => *span = 0..0,
                 _ => {}
             }
@@ -716,6 +809,9 @@ mod tests {
     fn round_trip(document: &Document, profile: Profile) -> String {
         let tex = write(document, profile);
         let mut again = build(&tex);
+        if !document.bibliographies().is_empty() {
+            cite::resolve(&mut again, &bibs()).unwrap();
+        }
         let mut original = document.clone();
         clean(&mut original);
         clean(&mut again);
@@ -932,6 +1028,78 @@ mod tests {
     fn the_tables_example_round_trips() {
         let example = include_str!("../../../examples/tables.falx");
         round_trip(&build(example), Profile::packages());
+    }
+
+    #[test]
+    fn the_citations_example_round_trips() {
+        let source = include_str!("../../../examples/citations.falx");
+        let mut document = build(source);
+        let bib = include_str!("../../../examples/citations.bib");
+        let files = HashMap::from([("citations".to_string(), bib.to_string())]);
+        cite::resolve(&mut document, &files).unwrap();
+        let tex = write(&document, Profile::packages());
+        let mut again = build(&tex);
+        cite::resolve(&mut again, &files).unwrap();
+        let mut original = document.clone();
+        clean(&mut original);
+        clean(&mut again);
+        assert_eq!(original, again, "\n{tex}");
+        assert!(tex.contains("\\bibliographystyle{plain}\n\\bibliography{citations}\n"));
+    }
+
+    #[test]
+    fn citations_and_the_bibliography_round_trip() {
+        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
+            See \\cite{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c} and \\textbf{\\citep[x][y]{b}}.\n\
+            \\begin{tabular}{l}\\citet{b} \\\\\\end{tabular}\n\
+            \\bibliographystyle{unsrt}\n\\bibliography{one,two}\n\\end{document}\n";
+        let mut document = doc::build(source, TODAY).unwrap();
+        let mut both = bibs();
+        both.insert("two".into(), String::new());
+        cite::resolve(&mut document, &both).unwrap();
+        let tex = write(&document, Profile::packages());
+        assert!(tex.contains("\\cite{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c}"));
+        assert!(tex.contains("\\textbf{\\citep[x][y]{b}}"));
+        assert!(tex.contains("\\bibliographystyle{unsrt}\n\\bibliography{one,two}\n"));
+        let mut again = build(&tex);
+        cite::resolve(&mut again, &both).unwrap();
+        let (mut original, mut rebuilt) = (document.clone(), again);
+        clean(&mut original);
+        clean(&mut rebuilt);
+        assert_eq!(original, rebuilt, "\n{tex}");
+        assert_eq!(tex, write(&build(&tex), Profile::packages()));
+    }
+
+    #[test]
+    fn plain_latex_writes_cite_for_every_citation() {
+        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
+            \\citep{a} \\citet[p.~3]{a,b} \\citep[see][]{c}\n\\bibliography{one}\n\\end{document}\n";
+        let mut document = doc::build(source, TODAY).unwrap();
+        cite::resolve(&mut document, &bibs()).unwrap();
+        let plain = Profile::plain();
+        let tex = write(&document, plain);
+        assert!(tex.contains(
+            "\\cite{a} Smith and Jones~\\cite{a}, Zed et al.~\\cite[p.~3]{b} see \\cite{c}"
+        ));
+        assert!(tex.contains("\\usepackage{natbib}"));
+        let bare = tex.replace("\\usepackage{natbib}\n", "");
+        assert!(!bare.contains("natbib") && !bare.contains("\\citep"));
+    }
+
+    #[test]
+    fn natbib_is_loaded_only_when_a_citation_needs_it() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a}\n\\bibliography{one}\n\\end{document}\n";
+        let tex = write(&build(source), Profile::packages());
+        assert!(!tex.contains("natbib"));
+        let mut document = build(source);
+        let Block::Paragraph { inlines, .. } = &mut document.blocks[0] else {
+            panic!()
+        };
+        let Inline::Cite(c) = &mut inlines[0] else {
+            panic!()
+        };
+        c.kind = doc::CiteKind::Citep;
+        assert!(write(&document, Profile::packages()).contains("\\usepackage{natbib}\n"));
     }
 
     #[test]

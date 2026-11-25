@@ -1,5 +1,7 @@
 //! Setting a run of inline content into lines.
 
+use std::borrow::Cow;
+
 use crate::doc::{Inline, Style};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
@@ -36,6 +38,7 @@ pub fn set(
     align: Align,
 ) -> Result<Vec<Line>, Error> {
     let rigid = align != Align::Justify;
+    let inlines = &*words_of_citations(inlines);
     let mut items = Vec::new();
     let mut pieces: Vec<Option<Piece>> = Vec::new();
     let mut push = |item: Item, piece: Option<Piece>| {
@@ -86,6 +89,7 @@ pub fn set(
                 // a number does not end a sentence
                 last_text = Some(("", r.style));
             }
+            Inline::Cite(_) => unreachable!("`words_of_citations` replaced it"),
             Inline::Space | Inline::Tie => {
                 if matches!(inline, Inline::Tie) {
                     push(penalty(FORBIDDEN), None);
@@ -179,6 +183,21 @@ pub fn set(
         start = b.at + 1;
     }
     Ok(lines)
+}
+
+/// The inlines with each citation as the words of its text.
+fn words_of_citations(inlines: &[Inline]) -> Cow<'_, [Inline]> {
+    if !inlines.iter().any(|i| matches!(i, Inline::Cite(_))) {
+        return Cow::Borrowed(inlines);
+    }
+    let mut out = Vec::with_capacity(inlines.len());
+    for inline in inlines {
+        match inline {
+            Inline::Cite(c) => out.extend(c.inlines()),
+            other => out.push(other.clone()),
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// The marks of a formula, relative to its start on the baseline.

@@ -15,7 +15,7 @@ use falx::image::Image;
 use falx::lang::Error;
 use falx::latex::{self, Profile};
 use falx::layout::Page;
-use falx::{doc, layout, render};
+use falx::{cite, doc, layout, render};
 
 #[derive(Parser)]
 #[command(
@@ -131,7 +131,7 @@ struct Typeset {
 fn typeset(file: &Path) -> anyhow::Result<Typeset> {
     let source = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let at = |e: Error| Located(format!("{}:{}", file.display(), e.display(&source)));
-    let document = doc::build(&source, &today()).map_err(at)?;
+    let mut document = doc::build(&source, &today()).map_err(at)?;
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut images = HashMap::new();
     for image in document.images() {
@@ -149,6 +149,18 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
             }
         };
     }
+    let mut bibs = HashMap::new();
+    for file in document.bibliographies() {
+        let path = dir.join(format!("{}.bib", file.name));
+        match fs::read_to_string(&path) {
+            Ok(text) => bibs.insert(file.name.clone(), text),
+            Err(e) => {
+                let error = Error::new(format!("{}.bib: {e}", file.name), file.span.clone());
+                return Err(at(error).into());
+            }
+        };
+    }
+    cite::resolve(&mut document, &bibs).map_err(at)?;
     let fonts = Fonts::embedded();
     let (pages, warnings) = layout::layout_with_warnings(&document, &fonts, &images).map_err(at)?;
     for warning in warnings {

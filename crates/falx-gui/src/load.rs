@@ -9,7 +9,7 @@ use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
 use falx::layout::Page;
-use falx::{doc, layout};
+use falx::{cite, doc, layout};
 
 /// A document laid out, with the images it embeds.
 pub struct Loaded {
@@ -50,10 +50,10 @@ pub fn read(file: &Path) -> Result<String, Failure> {
     })
 }
 
-/// Build and lay out `source`, reading the images it names from `dir`.
+/// Build and lay out `source`, reading the images and `.bib` files it names from `dir`.
 pub fn load(source: &str, dir: &Path) -> Result<Loaded, Failure> {
     let at = |e: Error| Failure::at(e, source);
-    let document = doc::build(source, &today()).map_err(at)?;
+    let mut document = doc::build(source, &today()).map_err(at)?;
     let mut images = HashMap::new();
     for image in document.images() {
         if images.contains_key(&image.path) {
@@ -70,6 +70,18 @@ pub fn load(source: &str, dir: &Path) -> Result<Loaded, Failure> {
             }
         };
     }
+    let mut bibs = HashMap::new();
+    for file in document.bibliographies() {
+        let path = dir.join(format!("{}.bib", file.name));
+        match fs::read_to_string(&path) {
+            Ok(text) => bibs.insert(file.name.clone(), text),
+            Err(e) => {
+                let error = Error::new(format!("{}.bib: {e}", file.name), file.span.clone());
+                return Err(at(error));
+            }
+        };
+    }
+    cite::resolve(&mut document, &bibs).map_err(at)?;
     let fonts = Fonts::embedded();
     let pages = layout::layout(&document, &fonts, &images).map_err(at)?;
     Ok(Loaded {

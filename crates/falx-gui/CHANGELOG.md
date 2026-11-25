@@ -7,6 +7,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- The viewer reads the `.bib` files that `\bibliography` names, next to
+  the document, and sets citations and the reference list. A missing
+  file is an error at the `\bibliography`.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

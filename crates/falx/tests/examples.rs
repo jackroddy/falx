@@ -22,9 +22,17 @@ fn every_example_lays_out() {
     let fonts = Fonts::embedded();
     for path in examples() {
         let source = fs::read_to_string(&path).expect("a readable example");
-        let document = falx::doc::build(&source, "today")
+        let mut document = falx::doc::build(&source, "today")
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), e.display(&source)));
         let dir = path.parent().expect("a directory");
+        let mut bibs = HashMap::new();
+        for file in document.bibliographies() {
+            let text = fs::read_to_string(dir.join(format!("{}.bib", file.name)))
+                .expect("a readable .bib file");
+            bibs.insert(file.name.clone(), text);
+        }
+        falx::cite::resolve(&mut document, &bibs)
+            .unwrap_or_else(|e| panic!("{}: {}", path.display(), e.display(&source)));
         let mut images = HashMap::new();
         for entry in fs::read_dir(dir).expect("the examples directory") {
             let file = entry.expect("a directory entry").path();

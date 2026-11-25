@@ -9,6 +9,22 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Citations. `\cite`, and with `\usepackage{natbib}` `\citep` and
+  `\citet` with notes such as `\citep[see][p.~3]{key}`, are an
+  `Inline::Cite`. `\bibliographystyle{plain|unsrt|plainnat|unsrtnat}`
+  and `\bibliography{files}` make a `Block::Bibliography`.
+  `Document::bibliographies` lists the `.bib` files, and the program
+  passes their text to `cite::resolve`, which fills in the text of each
+  citation and the cited entries, numbered by first citation (`unsrt`) or
+  by author, year and title (`plain`). An unknown key is an error at the
+  citation. The library reads no files.
+- `bib::parse` reads BibTeX text into `bib::Entry` values, with
+  `@string` macros, `#` joins, accents and errors at a line and column.
+- `latex::Profile` has `natbib`. Without it `\citep` is written as
+  `\cite` and `\citet` as `Author et al.~\cite{key}`.
+- The reference list is set like `thebibliography` in the article class,
+  with a starred "References" heading and hanging `[n]` entries in the
+  form of BibTeX's `plain` style.
 - Every `layout::Mark` carries `source`, the span of source it sets.
   Marks falx adds itself, such as page numbers, have an empty span.
 - `layout::source_at` finds the source under a point on a page, and

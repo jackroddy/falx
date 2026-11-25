@@ -10,7 +10,10 @@ mod table;
 
 use std::collections::HashMap;
 
-use crate::doc::{Block, Document, Image as Figure, Inline, Item, Reference, Style, Table, Width};
+use crate::doc::{
+    Bibitem, Block, Citation, Document, Image as Figure, Inline, Item, Reference, Style, Table,
+    Width,
+};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
 use crate::lang::{Error, Span};
@@ -359,6 +362,7 @@ impl Setter<'_> {
                 self.entries.push(Entry::Float(float));
             }
             Block::Tabular(table) => self.tabular(table, left, width, size)?,
+            Block::Bibliography { items, .. } => self.bibliography(items, left, width, size)?,
             Block::List { ordered, items } => self.list(*ordered, items, left, width, size)?,
             Block::Quote(blocks) => {
                 let margin = 2.5 * em;
@@ -444,6 +448,13 @@ impl Setter<'_> {
                     },
                     ..r.clone()
                 }),
+                Inline::Cite(c) => Inline::Cite(Citation {
+                    style: Style {
+                        bold: true,
+                        ..c.style
+                    },
+                    ..c.clone()
+                }),
                 other => other.clone(),
             })
             .collect();
@@ -475,9 +486,53 @@ impl Setter<'_> {
         width: f32,
         size: f32,
     ) -> Result<(), Error> {
-        let em = size;
-        let margin = 2.5 * em;
-        let sep = 0.5 * em;
+        self.list_with_margin(ordered, items, left, width, size, 2.5 * size)
+    }
+
+    // article's thebibliography: a starred \section "References" and a
+    // list whose \leftmargin is the widest label, [99] for up to 99
+    // entries, and a \labelsep
+    fn bibliography(
+        &mut self,
+        items: &[Bibitem],
+        left: f32,
+        width: f32,
+        size: f32,
+    ) -> Result<(), Error> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let title = [Inline::Text("References".into(), Style::default(), 0..0)];
+        self.heading(1, None, &title, left, width)?;
+        let widest = format!("[{}]", "9".repeat(items.len().to_string().len()));
+        let margin = text::shape(self.fonts, Face::Regular, size, &widest).width + 0.5 * size;
+        let entries: Vec<Item> = items
+            .iter()
+            .map(|item| Item {
+                label: Some(vec![Inline::Text(
+                    format!("[{}]", item.number),
+                    Style::default(),
+                    0..0,
+                )]),
+                blocks: vec![Block::Paragraph {
+                    indent: false,
+                    inlines: item.inlines.clone(),
+                }],
+            })
+            .collect();
+        self.list_with_margin(false, &entries, left, width, size, margin)
+    }
+
+    fn list_with_margin(
+        &mut self,
+        ordered: bool,
+        items: &[Item],
+        left: f32,
+        width: f32,
+        size: f32,
+        margin: f32,
+    ) -> Result<(), Error> {
+        let sep = 0.5 * size;
         let depth = self.lists;
         self.lists += 1;
         self.entries.push(Entry::Skip(0.8 * size));

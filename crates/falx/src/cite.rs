@@ -1,0 +1,762 @@
+//! Citations: which entries a document cites, the numbers they get, the
+//! text of each citation, and the entries as the bibliography lists them.
+
+use std::collections::HashMap;
+
+use crate::bib::{self, Entry};
+use crate::doc::{
+    BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
+};
+use crate::lang::Error;
+
+/// Resolve every citation in `document`: give each the text it sets,
+/// and fill the `\bibliography` with the entries cited.
+///
+/// `bibs` holds the text of each `.bib` file that `Document::bibliographies`
+/// lists, by the name as written. A key that no file defines is an error
+/// at the citation. Entries are numbered in order of first citation for
+/// `unsrt` and `unsrtnat`, and by author, year and title for `plain` and
+/// `plainnat`.
+pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Result<(), Error> {
+    let (style, files) = document
+        .blocks
+        .iter()
+        .find_map(|block| match block {
+            Block::Bibliography { style, files, .. } => Some((*style, files.clone())),
+            _ => None,
+        })
+        .unwrap_or((BibStyle::Plain, Vec::new()));
+    let read = read_entries(&files, bibs)?;
+    let mut entries: HashMap<&str, &Entry> = HashMap::new();
+    for entry in &read {
+        // BibTeX keeps the first of two entries with one key
+        entries.entry(entry.key.as_str()).or_insert(entry);
+    }
+
+    let mut cited: Vec<&Entry> = Vec::new();
+    let mut failure = None;
+    for_each_cite(&mut document.blocks, &mut |c| {
+        for key in &c.keys {
+            match entries.get(key.as_str()) {
+                Some(entry) => {
+                    if !cited.iter().any(|e| e.key == *key) {
+                        cited.push(entry);
+                    }
+                }
+                None if failure.is_none() => {
+                    let message = if files.is_empty() {
+                        "a citation needs a `\\bibliography` to name its entries".to_string()
+                    } else {
+                        format!("no entry `{key}` in the bibliography files")
+                    };
+                    failure = Some(Error::new(message, c.span.clone()));
+                }
+                None => {}
+            }
+        }
+    });
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    if style.sorted() {
+        cited.sort_by_cached_key(|entry| sort_key(entry));
+    }
+
+    let numbers: HashMap<&str, usize> = cited
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| (entry.key.as_str(), i + 1))
+        .collect();
+    for_each_cite(&mut document.blocks, &mut |c| {
+        let numbers: Vec<usize> = c.keys.iter().map(|key| numbers[key.as_str()]).collect();
+        c.authors = match c.kind {
+            CiteKind::Citet => c
+                .keys
+                .iter()
+                .map(|k| author_names(entries[k.as_str()]))
+                .collect(),
+            _ => Vec::new(),
+        };
+        c.text = cite_text(c, &numbers);
+    });
+    for block in &mut document.blocks {
+        if let Block::Bibliography { items, .. } = block {
+            *items = cited
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| Bibitem {
+                    key: entry.key.clone(),
+                    number: i + 1,
+                    inlines: bibitem(entry),
+                })
+                .collect();
+        }
+    }
+    Ok(())
+}
+
+fn read_entries(files: &[BibFile], bibs: &HashMap<String, String>) -> Result<Vec<Entry>, Error> {
+    let mut entries = Vec::new();
+    for file in files {
+        let Some(text) = bibs.get(&file.name) else {
+            return Err(Error::new(
+                format!("no text for `{}.bib`", file.name),
+                file.span.clone(),
+            ));
+        };
+        match bib::parse(text) {
+            Ok(parsed) => entries.extend(parsed),
+            Err(e) => {
+                return Err(Error::new(
+                    format!("{}.bib:{}", file.name, e.display(text)),
+                    file.span.clone(),
+                ));
+            }
+        }
+    }
+    Ok(entries)
+}
+
+/// The order of `plain`: author, then year, then title.
+fn sort_key(entry: &Entry) -> (String, String, String) {
+    let (people, _) = people(entry);
+    let authors: Vec<String> = people
+        .iter()
+        .map(|p| {
+            format!(
+                "{} {}",
+                bib::text(&p.last, false),
+                bib::text(&p.first, false)
+            )
+        })
+        .collect();
+    let lower = |name: &str| bib::text(entry.field(name).unwrap_or(""), false).to_lowercase();
+    (
+        authors.join(" ").to_lowercase(),
+        lower("year"),
+        lower("title"),
+    )
+}
+
+fn cite_text(c: &Citation, numbers: &[usize]) -> String {
+    let note = |note: &Option<String>| note.as_deref().map(note_text);
+    let numbers: Vec<String> = numbers.iter().map(usize::to_string).collect();
+    if c.kind != CiteKind::Citet {
+        let mut inside = String::new();
+        if let Some(before) = note(&c.before) {
+            inside = format!("{before} ");
+        }
+        inside.push_str(&numbers.join(", "));
+        if let Some(after) = note(&c.after) {
+            inside = format!("{inside}, {after}");
+        }
+        return format!("[{inside}]");
+    }
+    let last = numbers.len() - 1;
+    let parts: Vec<String> = c
+        .authors
+        .iter()
+        .zip(&numbers)
+        .enumerate()
+        .map(|(i, (authors, number))| {
+            let before = note(&c.before).filter(|_| i == 0);
+            let after = note(&c.after).filter(|_| i == last);
+            format!(
+                "{authors} [{}{number}{}]",
+                before.map(|b| format!("{b} ")).unwrap_or_default(),
+                after.map(|a| format!(", {a}")).unwrap_or_default()
+            )
+        })
+        .collect();
+    parts.join(", ")
+}
+
+// a tie keeps the note's words together, and `--` is a dash
+fn note_text(note: &str) -> String {
+    note.replace("--", "\u{2013}").replace('~', "\u{a0}")
+}
+
+/// An author as BibTeX splits a name: `First von Last` or `von Last, First`.
+struct Person {
+    first: String,
+    last: String,
+}
+
+/// The names in an entry's `author` field, or its `editor` when it has
+/// none, and whether the list ends with `and others`.
+fn people(entry: &Entry) -> (Vec<Person>, bool) {
+    let raw = entry
+        .field("author")
+        .or_else(|| entry.field("editor"))
+        .unwrap_or("");
+    let mut names: Vec<Vec<&str>> = vec![Vec::new()];
+    for word in name_words(raw) {
+        if word.eq_ignore_ascii_case("and") {
+            names.push(Vec::new());
+        } else if let Some(name) = names.last_mut() {
+            name.push(word);
+        }
+    }
+    let mut people: Vec<Person> = names
+        .iter()
+        .filter(|name| !name.is_empty())
+        .map(|name| person(&name.join(" ")))
+        .collect();
+    let others = people
+        .last()
+        .is_some_and(|p| p.first.is_empty() && p.last == "others");
+    if others {
+        people.pop();
+    }
+    (people, others)
+}
+
+fn person(name: &str) -> Person {
+    let commas = top_level(name, ',');
+    if let (Some(&first_comma), Some(&last_comma)) = (commas.first(), commas.last()) {
+        return Person {
+            last: name[..first_comma].trim().to_string(),
+            first: name[last_comma + 1..].trim().to_string(),
+        };
+    }
+    let words = name_words(name);
+    let mut start = words.len().saturating_sub(1);
+    // a lower case word before the last name belongs to it, as in `van Gogh`
+    while start > 1
+        && words[start - 1]
+            .chars()
+            .next()
+            .is_some_and(char::is_lowercase)
+    {
+        start -= 1;
+    }
+    Person {
+        first: words[..start].join(" "),
+        last: words[start..].join(" "),
+    }
+}
+
+/// The words of `text` between spaces outside braces.
+fn name_words(text: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        if c.is_whitespace() && depth == 0 {
+            if let Some(from) = start.take() {
+                words.push(&text[from..i]);
+            }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(from) = start {
+        words.push(&text[from..]);
+    }
+    words
+}
+
+/// The byte offsets of `target` outside braces.
+fn top_level(text: &str, target: char) -> Vec<usize> {
+    let mut depth = 0usize;
+    let mut found = Vec::new();
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            c if c == target && depth == 0 => found.push(i),
+            _ => {}
+        }
+    }
+    found
+}
+
+/// How `\citet` names the authors: `Smith`, `Smith and Jones` or `Smith et al.`.
+fn author_names(entry: &Entry) -> String {
+    let (people, others) = people(entry);
+    let last = |p: &Person| bib::text(&p.last, false);
+    match &people[..] {
+        [] => {
+            let fallback = entry.field("organization").or(entry.field("title"));
+            fallback.map_or(entry.key.clone(), |v| bib::text(v, false))
+        }
+        [one] if !others => last(one),
+        [one, two] if !others => format!("{} and {}", last(one), last(two)),
+        [first, ..] => format!("{} et al.", last(first)),
+    }
+}
+
+/// The names as the bibliography lists them: `A. Smith, B. Jones, and C. Lee`.
+fn author_list(entry: &Entry) -> String {
+    let (people, others) = people(entry);
+    let mut names: Vec<String> = people
+        .iter()
+        .map(|p| {
+            let last = bib::text(&p.last, false);
+            match initials(&p.first) {
+                first if first.is_empty() => last,
+                first => format!("{first} {last}"),
+            }
+        })
+        .collect();
+    match (names.len(), others) {
+        (0, _) => String::new(),
+        (1, false) => names.remove(0),
+        (1, true) => format!("{} et al.", names[0]),
+        (_, true) => format!("{}, et al.", names.join(", ")),
+        (2, false) => format!("{} and {}", names[0], names[1]),
+        (n, false) => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
+    }
+}
+
+/// `Jean-Paul Ann` as `J.-P. A.`.
+fn initials(first: &str) -> String {
+    let mut out = Vec::new();
+    for word in name_words(first) {
+        let word = bib::text(word, false);
+        let parts: Vec<String> = word
+            .split('-')
+            .filter(|part| !part.is_empty())
+            .map(|part| {
+                if part.ends_with('.') {
+                    part.to_string()
+                } else {
+                    format!(
+                        "{}.",
+                        part.chars().next().unwrap_or_default().to_uppercase()
+                    )
+                }
+            })
+            .collect();
+        out.push(parts.join("-"));
+    }
+    out.join(" ")
+}
+
+const ITALIC: Style = Style {
+    bold: false,
+    italic: true,
+    mono: false,
+};
+
+const MONO: Style = Style {
+    bold: false,
+    italic: false,
+    mono: true,
+};
+
+/// The entry as BibTeX's `plain` style sets it: authors, title, where it
+/// appeared and when, each ending with a period.
+fn bibitem(entry: &Entry) -> Vec<Inline> {
+    let field = |name: &str| {
+        entry
+            .field(name)
+            .map(|value| bib::text(value, false))
+            .filter(|value| !value.is_empty())
+    };
+    let plain = |text: Option<String>| text.map(|t| piece(&t, Style::default()));
+    let italic = |text: Option<String>| text.map(|t| piece(&t, ITALIC));
+
+    let year = field("year").or_else(|| field("date").map(|d| d.chars().take(4).collect()));
+    let date = match (field("month"), year) {
+        (Some(month), Some(year)) => Some(format!("{month} {year}")),
+        (month, year) => month.or(year),
+    };
+    let mut volume = field("volume").unwrap_or_default();
+    if let Some(number) = field("number") {
+        volume.push_str(&format!("({number})"));
+    }
+    if let Some(pages) = field("pages") {
+        if !volume.is_empty() {
+            volume.push(':');
+        }
+        volume.push_str(&pages);
+    }
+    let volume = Some(volume).filter(|v| !v.is_empty());
+    let pages = field("pages").map(|p| match p.contains('\u{2013}') {
+        true => format!("pages {p}"),
+        false => format!("page {p}"),
+    });
+
+    let kind = entry.kind.as_str();
+    let book = matches!(kind, "book" | "inbook");
+    let venue = match kind {
+        "article" => vec![italic(field("journal")), plain(volume), plain(date)],
+        "inproceedings" | "conference" | "incollection" => {
+            let booktitle = field("booktitle").map(|title| {
+                let mut out = piece("In", Style::default());
+                out.push(Inline::Space);
+                words(&mut out, &title, ITALIC);
+                out
+            });
+            vec![
+                booktitle,
+                plain(pages),
+                plain(field("address")),
+                plain(date),
+                plain(field("organization")),
+                plain(field("publisher")),
+            ]
+        }
+        "book" | "inbook" => vec![
+            plain(field("publisher")),
+            plain(field("address")),
+            plain(field("edition").map(|e| format!("{e} edition"))),
+            plain(date),
+        ],
+        "techreport" => vec![
+            plain(Some(match field("number") {
+                Some(number) => format!("Technical Report {number}"),
+                None => "Technical Report".to_string(),
+            })),
+            plain(field("institution")),
+            plain(field("address")),
+            plain(date),
+        ],
+        "phdthesis" | "mastersthesis" => vec![
+            plain(Some(
+                if kind == "phdthesis" {
+                    "PhD thesis"
+                } else {
+                    "Master's thesis"
+                }
+                .into(),
+            )),
+            plain(field("school")),
+            plain(field("address")),
+            plain(date),
+        ],
+        _ => {
+            let journal = field("journal");
+            let volume = journal.as_ref().and(volume);
+            vec![
+                plain(field("howpublished")),
+                italic(journal),
+                plain(volume),
+                plain(field("publisher")),
+                plain(date),
+            ]
+        }
+    };
+
+    let title = entry.field("title").map(|title| {
+        let style = if book { ITALIC } else { Style::default() };
+        piece(&bib::text(title, !book), style)
+    });
+    let address = matches!(kind, "misc" | "online" | "url" | "electronic")
+        .then(|| field("url"))
+        .flatten()
+        .map(|url| {
+            let mut out = piece("URL", Style::default());
+            out.push(Inline::Space);
+            words(&mut out, &url, MONO);
+            out
+        });
+    let sections = [
+        plain(Some(author_list(entry)).filter(|a| !a.is_empty())),
+        title,
+        join(venue.into_iter().flatten().collect()),
+        address,
+        plain(field("note")),
+    ];
+    let mut out = Vec::new();
+    for mut section in sections.into_iter().flatten() {
+        if section.is_empty() {
+            continue;
+        }
+        end_sentence(&mut section);
+        if !out.is_empty() {
+            out.push(Inline::Space);
+        }
+        out.extend(section);
+    }
+    out
+}
+
+/// Words with a space between each, in one style.
+fn piece(text: &str, style: Style) -> Vec<Inline> {
+    let mut out = Vec::new();
+    words(&mut out, text, style);
+    out
+}
+
+fn words(out: &mut Vec<Inline>, text: &str, style: Style) {
+    for (i, word) in text.split(' ').filter(|w| !w.is_empty()).enumerate() {
+        if i > 0 {
+            out.push(Inline::Space);
+        }
+        out.push(Inline::Text(word.to_string(), style, 0..0));
+    }
+}
+
+/// The pieces with a comma and a space between each.
+fn join(pieces: Vec<Vec<Inline>>) -> Option<Vec<Inline>> {
+    let mut out: Vec<Inline> = Vec::new();
+    for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
+        if !out.is_empty() {
+            out.push(Inline::Text(",".into(), Style::default(), 0..0));
+            out.push(Inline::Space);
+        }
+        out.extend(piece);
+    }
+    Some(out).filter(|out| !out.is_empty())
+}
+
+fn end_sentence(section: &mut Vec<Inline>) {
+    match section.last_mut() {
+        Some(Inline::Text(text, ..)) if text.ends_with(['.', '?', '!']) => {}
+        Some(Inline::Text(text, ..)) => text.push('.'),
+        _ => section.push(Inline::Text(".".into(), Style::default(), 0..0)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc;
+
+    const BIB: &str = "\
+@article{smith1981, title={Identification of {common} molecular subsequences},
+  author={Smith, Temple F and Waterman, Michael S and others},
+  journal={Journal of molecular biology}, volume={147}, number={1},
+  pages={195--197}, year={1981}}
+@article{altschul1990, title={Basic local alignment search tool},
+  author={Altschul, Stephen F and Gish, Warren and Miller, Webb},
+  journal={J. Mol. Biol.}, volume={215}, pages={403--410}, year={1990}}
+@inproceedings{olson2018, title={{ULTRA}: A model}, author={Olson, Daniel and Wheeler, Travis},
+  booktitle={Proceedings of ACM}, pages={37--46}, year={2018}}
+@book{durbin1998, title={Biological sequence analysis},
+  author={Durbin, Richard}, publisher={Cambridge}, year={1998}}
+@misc{eddy2017, author={Sean R. Eddy}, title={Thread count}, howpublished={Blog},
+  year={2017}, url={http://example.org/a}, note={Accessed: 2026}}
+";
+
+    fn bibs() -> HashMap<String, String> {
+        HashMap::from([("refs".to_string(), BIB.to_string())])
+    }
+
+    fn resolved(style: &str, body: &str) -> Document {
+        let source = format!(
+            "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n{body}\n\
+             \\bibliographystyle{{{style}}}\n\\bibliography{{refs}}\n\\end{{document}}\n"
+        );
+        let mut document =
+            doc::build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)));
+        resolve(&mut document, &bibs()).unwrap_or_else(|e| panic!("{}", e.display(&source)));
+        document
+    }
+
+    fn citations(document: &Document) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut blocks = document.blocks.clone();
+        for_each_cite(&mut blocks, &mut |c| found.push(c.text.clone()));
+        found
+    }
+
+    fn items(document: &Document) -> Vec<(String, usize)> {
+        document
+            .blocks
+            .iter()
+            .find_map(|b| match b {
+                Block::Bibliography { items, .. } => Some(items),
+                _ => None,
+            })
+            .expect("a bibliography")
+            .iter()
+            .map(|i| (i.key.clone(), i.number))
+            .collect()
+    }
+
+    #[test]
+    fn unsrt_numbers_in_order_of_first_citation() {
+        let d = resolved(
+            "unsrt",
+            "\\cite{smith1981} \\citep{olson2018,smith1981} \\cite{altschul1990}",
+        );
+        assert_eq!(citations(&d), ["[1]", "[2, 1]", "[3]"]);
+        assert_eq!(
+            items(&d),
+            [
+                ("smith1981".to_string(), 1),
+                ("olson2018".to_string(), 2),
+                ("altschul1990".to_string(), 3)
+            ]
+        );
+    }
+
+    #[test]
+    fn plain_numbers_by_author_year_and_title() {
+        let d = resolved(
+            "plain",
+            "\\cite{smith1981} \\cite{olson2018} \\cite{altschul1990} \\cite{durbin1998}",
+        );
+        assert_eq!(citations(&d), ["[4]", "[3]", "[1]", "[2]"]);
+        let keys: Vec<_> = items(&d).into_iter().map(|(k, _)| k).collect();
+        assert_eq!(
+            keys,
+            ["altschul1990", "durbin1998", "olson2018", "smith1981"]
+        );
+    }
+
+    #[test]
+    fn only_cited_entries_appear() {
+        let d = resolved("plain", "\\cite{olson2018}");
+        assert_eq!(items(&d), [("olson2018".to_string(), 1)]);
+    }
+
+    #[test]
+    fn citet_names_the_authors() {
+        let d = resolved(
+            "plain",
+            "\\citet{durbin1998} \\citet{olson2018} \\citet{altschul1990} \\citet{smith1981} \
+             \\citet{eddy2017}",
+        );
+        let numbers = citations(&d);
+        assert_eq!(numbers[0], "Durbin [2]");
+        assert_eq!(numbers[1], "Olson and Wheeler [4]");
+        assert_eq!(numbers[2], "Altschul et al. [1]");
+        assert_eq!(numbers[3], "Smith et al. [5]");
+        assert_eq!(numbers[4], "Eddy [3]");
+    }
+
+    #[test]
+    fn notes_go_around_the_numbers() {
+        let d = resolved(
+            "plain",
+            "\\citep[p.~3]{smith1981} \\citep[see][]{smith1981} \\citep[see][pp.~3--4]{smith1981} \
+             \\citet[p.~3]{smith1981,olson2018}",
+        );
+        assert_eq!(
+            citations(&d),
+            [
+                "[2, p.\u{a0}3]",
+                "[see 2]",
+                "[see 2, pp.\u{a0}3\u{2013}4]",
+                "Smith et al. [2], Olson and Wheeler [1, p.\u{a0}3]"
+            ]
+        );
+    }
+
+    fn rendered(document: &Document, key: &str) -> String {
+        let Block::Bibliography { items, .. } = document.blocks.last().unwrap() else {
+            panic!()
+        };
+        let item = items.iter().find(|i| i.key == key).unwrap();
+        item.inlines
+            .iter()
+            .map(|i| match i {
+                Inline::Text(t, ..) => t.clone(),
+                _ => " ".into(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn entries_follow_the_plain_style() {
+        let d = resolved(
+            "plain",
+            "\\cite{smith1981,altschul1990,olson2018,durbin1998,eddy2017}",
+        );
+        assert_eq!(
+            rendered(&d, "smith1981"),
+            "T. F. Smith, M. S. Waterman, et al. Identification of common molecular \
+             subsequences. Journal of molecular biology, 147(1):195\u{2013}197, 1981."
+        );
+        assert_eq!(
+            rendered(&d, "altschul1990"),
+            "S. F. Altschul, W. Gish, and W. Miller. Basic local alignment search tool. \
+             J. Mol. Biol., 215:403\u{2013}410, 1990."
+        );
+        assert_eq!(
+            rendered(&d, "olson2018"),
+            "D. Olson and T. Wheeler. ULTRA: A model. In Proceedings of ACM, \
+             pages 37\u{2013}46, 2018."
+        );
+        assert_eq!(
+            rendered(&d, "durbin1998"),
+            "R. Durbin. Biological sequence analysis. Cambridge, 1998."
+        );
+        assert_eq!(
+            rendered(&d, "eddy2017"),
+            "S. R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. Accessed: 2026."
+        );
+    }
+
+    #[test]
+    fn italic_marks_the_journal_and_the_book_title() {
+        let d = resolved("plain", "\\cite{smith1981,durbin1998}");
+        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+            panic!()
+        };
+        let italic: Vec<_> = items
+            .iter()
+            .flat_map(|i| &i.inlines)
+            .filter_map(|i| match i {
+                Inline::Text(t, s, _) if s.italic => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            italic,
+            [
+                "Biological",
+                "sequence",
+                "analysis.",
+                "Journal",
+                "of",
+                "molecular",
+                "biology"
+            ]
+        );
+    }
+
+    fn failure(body: &str, bibs: &HashMap<String, String>) -> String {
+        let source =
+            format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n");
+        let mut document = doc::build(&source, "today").unwrap();
+        resolve(&mut document, bibs)
+            .expect_err("an error")
+            .display(&source)
+    }
+
+    #[test]
+    fn an_unknown_key_is_an_error_at_the_citation() {
+        let source = "\\documentclass{article}\n\\begin{document}\nSee \\cite{smith1981,nope}.\n\
+                      \\bibliographystyle{plain}\\bibliography{refs}\n\\end{document}\n";
+        let mut document = doc::build(source, "today").unwrap();
+        let error = resolve(&mut document, &bibs()).expect_err("an error");
+        assert_eq!(
+            error.display(source),
+            "3:5: no entry `nope` in the bibliography files"
+        );
+    }
+
+    #[test]
+    fn a_citation_without_a_bibliography_is_an_error() {
+        assert_eq!(
+            failure("\\cite{a}", &HashMap::new()),
+            "3:1: a citation needs a `\\bibliography` to name its entries"
+        );
+    }
+
+    #[test]
+    fn a_bib_file_problem_is_an_error_at_the_bibliography() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\bibliography{refs,more}\n\
+                      \\end{document}\n";
+        let mut document = doc::build(source, "today").unwrap();
+        let broken = HashMap::from([("refs".to_string(), "@misc{a,\n title {x}}".to_string())]);
+        let error = resolve(&mut document, &broken).expect_err("an error");
+        assert_eq!(
+            error.display(source),
+            "3:1: refs.bib:2:8: expected `=` after the field name"
+        );
+        let missing = HashMap::from([("refs".to_string(), String::new())]);
+        let error = resolve(&mut document, &missing).expect_err("an error");
+        assert_eq!(error.display(source), "3:1: no text for `more.bib`");
+    }
+}

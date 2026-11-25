@@ -9,6 +9,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- `falx check` and `falx render` read the `.bib` files that
+  `\bibliography` names, next to the document, and set citations and the
+  reference list. A missing file is an error at the `\bibliography`.
 - `falx check` and `falx render` print a warning to stderr for a table
   wider than the text.
 

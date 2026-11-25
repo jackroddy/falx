@@ -1,0 +1,521 @@
+//! BibTeX files read into entries, and the text of their fields.
+
+use crate::lang::Error;
+
+/// An entry of a `.bib` file, such as `@article{key, ...}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Entry {
+    /// The entry type in lower case, such as `article`.
+    pub kind: String,
+    pub key: String,
+    /// The fields in file order, with lower case names. A value is the
+    /// text between its delimiters, with `@string` macros expanded and
+    /// pieces joined by `#`. Braces inside it are kept.
+    pub fields: Vec<(String, String)>,
+}
+
+impl Entry {
+    pub fn field(&self, name: &str) -> Option<&str> {
+        self.fields
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
+const MONTHS: [(&str, &str); 12] = [
+    ("jan", "January"),
+    ("feb", "February"),
+    ("mar", "March"),
+    ("apr", "April"),
+    ("may", "May"),
+    ("jun", "June"),
+    ("jul", "July"),
+    ("aug", "August"),
+    ("sep", "September"),
+    ("oct", "October"),
+    ("nov", "November"),
+    ("dec", "December"),
+];
+
+/// Read the entries of a `.bib` file. Text outside an entry is a
+/// comment, as are `@comment` entries. An error's span is a byte range
+/// of `text`.
+pub fn parse(text: &str) -> Result<Vec<Entry>, Error> {
+    let mut parser = Parser {
+        text,
+        at: 0,
+        strings: MONTHS
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect(),
+    };
+    let mut entries = Vec::new();
+    while let Some(i) = parser.text[parser.at..].find('@') {
+        parser.at += i + 1;
+        if let Some(entry) = parser.entry()? {
+            entries.push(entry);
+        }
+    }
+    Ok(entries)
+}
+
+struct Parser<'a> {
+    text: &'a str,
+    at: usize,
+    /// The `@string` macros, by lower case name.
+    strings: Vec<(String, String)>,
+}
+
+impl Parser<'_> {
+    fn peek(&self) -> Option<u8> {
+        self.text.as_bytes().get(self.at).copied()
+    }
+
+    fn skip_space(&mut self) {
+        while self.peek().is_some_and(|b| b.is_ascii_whitespace()) {
+            self.at += 1;
+        }
+    }
+
+    fn error(&self, message: impl Into<String>) -> Error {
+        let end = self.text[self.at..]
+            .chars()
+            .next()
+            .map_or(self.at, |c| self.at + c.len_utf8());
+        Error::new(message, self.at..end)
+    }
+
+    /// A run of bytes up to one that `stop` names.
+    fn word(&mut self, stop: impl Fn(u8) -> bool) -> &str {
+        let start = self.at;
+        while self.peek().is_some_and(|b| !stop(b)) {
+            self.at += 1;
+        }
+        &self.text[start..self.at]
+    }
+
+    fn entry(&mut self) -> Result<Option<Entry>, Error> {
+        self.skip_space();
+        let kind = self.word(|b| !b.is_ascii_alphabetic()).to_ascii_lowercase();
+        if kind.is_empty() {
+            return Err(self.error("an entry type such as `article` goes after `@`"));
+        }
+        if kind == "comment" {
+            return Ok(None);
+        }
+        self.skip_space();
+        let close = match self.peek() {
+            Some(b'{') => b'}',
+            Some(b'(') => b')',
+            _ => return Err(self.error(format!("`@{kind}` is followed by `{{` or `(`"))),
+        };
+        let open = self.at;
+        self.at += 1;
+        match kind.as_str() {
+            "preamble" => {
+                self.value()?;
+                self.finish(close, open)?;
+                Ok(None)
+            }
+            "string" => {
+                self.skip_space();
+                let name = self.field_name()?;
+                let value = self.assignment()?;
+                self.strings.push((name, value));
+                self.finish(close, open)?;
+                Ok(None)
+            }
+            _ => {
+                self.skip_space();
+                let key = self.word(|b| b == b',' || b == close).trim().to_string();
+                if key.is_empty() {
+                    return Err(self.error(format!("`@{kind}` needs a key")));
+                }
+                let mut fields = Vec::new();
+                while self.peek() == Some(b',') {
+                    self.at += 1;
+                    self.skip_space();
+                    if self.peek() == Some(close) {
+                        break;
+                    }
+                    let name = self.field_name()?;
+                    let value = self.assignment()?;
+                    fields.push((name, value));
+                    self.skip_space();
+                }
+                self.finish(close, open)?;
+                Ok(Some(Entry { kind, key, fields }))
+            }
+        }
+    }
+
+    fn finish(&mut self, close: u8, open: usize) -> Result<(), Error> {
+        self.skip_space();
+        if self.peek() == Some(close) {
+            self.at += 1;
+            return Ok(());
+        }
+        if self.peek().is_none() {
+            return Err(Error::new("this entry is never closed", open..open + 1));
+        }
+        Err(self.error(format!("expected `,` or `{}` here", close as char)))
+    }
+
+    fn field_name(&mut self) -> Result<String, Error> {
+        let name = self
+            .word(|b| b.is_ascii_whitespace() || matches!(b, b'=' | b',' | b'{' | b'}'))
+            .to_ascii_lowercase();
+        if name.is_empty() {
+            return Err(self.error("a field name goes here"));
+        }
+        Ok(name)
+    }
+
+    fn assignment(&mut self) -> Result<String, Error> {
+        self.skip_space();
+        if self.peek() != Some(b'=') {
+            return Err(self.error("expected `=` after the field name"));
+        }
+        self.at += 1;
+        self.value()
+    }
+
+    // pieces joined by `#`
+    fn value(&mut self) -> Result<String, Error> {
+        let mut value = String::new();
+        loop {
+            self.skip_space();
+            value.push_str(&self.piece()?);
+            self.skip_space();
+            if self.peek() != Some(b'#') {
+                return Ok(value);
+            }
+            self.at += 1;
+        }
+    }
+
+    fn piece(&mut self) -> Result<String, Error> {
+        match self.peek() {
+            Some(b'{') => self.delimited(b'}'),
+            Some(b'"') => self.delimited(b'"'),
+            Some(b) if b.is_ascii_digit() => Ok(self.word(|b| !b.is_ascii_digit()).to_string()),
+            Some(b) if b.is_ascii_alphabetic() => {
+                let start = self.at;
+                let name = self
+                    .word(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'#' | b'}' | b')'))
+                    .to_ascii_lowercase();
+                // a later definition replaces an earlier one
+                match self.strings.iter().rev().find(|(n, _)| *n == name) {
+                    Some((_, value)) => Ok(value.clone()),
+                    None => Err(Error::new(
+                        format!("no `@string` defines `{name}`"),
+                        start..self.at,
+                    )),
+                }
+            }
+            _ => Err(self.error("a value goes here: `{...}`, `\"...\"`, a number or a macro")),
+        }
+    }
+
+    // the text up to the `close` that matches the delimiter at the
+    // cursor, with braces inside balanced
+    fn delimited(&mut self, close: u8) -> Result<String, Error> {
+        let open = self.at;
+        self.at += 1;
+        let start = self.at;
+        let mut depth = 0usize;
+        while let Some(b) = self.peek() {
+            match b {
+                b'{' => depth += 1,
+                b'}' if depth > 0 => depth -= 1,
+                b if b == close && depth == 0 => {
+                    let text = &self.text[start..self.at];
+                    self.at += 1;
+                    return Ok(text.to_string());
+                }
+                _ => {}
+            }
+            self.at += 1;
+        }
+        Err(Error::new(
+            format!(
+                "this `{}` is never closed",
+                self.text.as_bytes()[open] as char
+            ),
+            open..open + 1,
+        ))
+    }
+}
+
+/// A value as plain text: braces dropped, accents and escapes turned
+/// into the characters they write, `--` into a dash, and runs of space
+/// into one. With `sentence_case`, text outside braces is lower case
+/// except for the first letter and the letter after a colon.
+pub fn text(value: &str, sentence_case: bool) -> String {
+    let chars: Vec<char> = value.chars().collect();
+    let mut out = String::new();
+    let mut depth = 0usize;
+    let mut upper = true;
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        i += 1;
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            '\\' => {
+                let (written, used) = escape(&chars[i..]);
+                i += used;
+                out.push_str(&written);
+                upper = false;
+            }
+            '-' if chars.get(i) == Some(&'-') => {
+                i += 1;
+                if chars.get(i) == Some(&'-') {
+                    i += 1;
+                    out.push('\u{2014}');
+                } else {
+                    out.push('\u{2013}');
+                }
+            }
+            '~' => out.push(' '),
+            c if c.is_whitespace() => {
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            c => {
+                if sentence_case && depth == 0 && !upper {
+                    out.extend(c.to_lowercase());
+                } else {
+                    out.push(c);
+                }
+                upper = c == ':';
+            }
+        }
+    }
+    out.trim().to_string()
+}
+
+/// What the escape after a backslash writes, and how many characters
+/// of `after` it uses.
+fn escape(after: &[char]) -> (String, usize) {
+    let Some(&first) = after.first() else {
+        return (String::new(), 0);
+    };
+    if !first.is_ascii_alphabetic() {
+        if matches!(first, '"' | '\'' | '`' | '^' | '~' | '=' | '.') {
+            let (base, used) = accent_target(&after[1..]);
+            return (accented(first, base).to_string(), 1 + used);
+        }
+        // `\&`, `\%`, `\_`, `\ ` and the like write the character
+        return (first.to_string(), 1);
+    }
+    let len = after.iter().take_while(|c| c.is_ascii_alphabetic()).count();
+    let name: String = after[..len].iter().collect();
+    let symbol = match name.as_str() {
+        "ss" => Some("\u{df}"),
+        "o" => Some("\u{f8}"),
+        "O" => Some("\u{d8}"),
+        "ae" => Some("\u{e6}"),
+        "AE" => Some("\u{c6}"),
+        "oe" => Some("\u{153}"),
+        "OE" => Some("\u{152}"),
+        "aa" => Some("\u{e5}"),
+        "AA" => Some("\u{c5}"),
+        "l" => Some("\u{142}"),
+        "L" => Some("\u{141}"),
+        "i" => Some("i"),
+        "j" => Some("j"),
+        _ => None,
+    };
+    if let Some(symbol) = symbol {
+        // a control word swallows the spaces after it
+        let spaces = after[len..].iter().take_while(|c| **c == ' ').count();
+        return (symbol.to_string(), len + spaces);
+    }
+    if matches!(name.as_str(), "c" | "v" | "u" | "H" | "k" | "r" | "d" | "b") {
+        let mut skip = after[len..].iter().take_while(|c| **c == ' ').count();
+        let (base, used) = accent_target(&after[len + skip..]);
+        skip += used;
+        let mark = match name.as_str() {
+            "c" => ',',
+            "v" => 'v',
+            "u" => 'u',
+            "H" => 'H',
+            _ => ' ',
+        };
+        return (accented(mark, base).to_string(), len + skip);
+    }
+    // an unknown command such as `\emph` is dropped and its argument kept
+    (String::new(), len)
+}
+
+// the letter an accent sits on: `{o}`, `\i`, or a bare letter
+fn accent_target(after: &[char]) -> (char, usize) {
+    match after {
+        ['{', '\\', c, '}', ..] => (*c, 4),
+        ['{', c, '}', ..] => (*c, 3),
+        ['\\', c, ..] if matches!(c, 'i' | 'j') => (*c, 2),
+        [c, ..] => (*c, 1),
+        [] => (' ', 0),
+    }
+}
+
+// each string pairs a letter with the letter it becomes under the accent
+fn accented(mark: char, base: char) -> char {
+    let pairs = match mark {
+        '"' => "aäeëiïoöuüyÿAÄEËIÏOÖUÜ",
+        '\'' => "aáeéiíoóuúyýcćnńsśzźAÁEÉIÍOÓUÚYÝCĆNŃSŚZŹ",
+        '`' => "aàeèiìoòuùAÀEÈIÌOÒUÙ",
+        '^' => "aâeêiîoôuûAÂEÊIÎOÔUÛ",
+        '~' => "aãnñoõAÃNÑOÕ",
+        ',' => "cçsşCÇSŞtţ",
+        'v' => "cčsšzžrřnňeědďCČSŠZŽRŘNŇEĚDĎ",
+        'u' => "aăgğAĂGĞ",
+        'H' => "oőuűOŐUŰ",
+        '=' => "aāeēiīoōuūAĀEĒIĪOŌUŪ",
+        '.' => "zżZŻ",
+        _ => "",
+    };
+    let mut chars = pairs.chars();
+    while let (Some(from), Some(to)) = (chars.next(), chars.next()) {
+        if from == base {
+            return to;
+        }
+    }
+    base
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields(entry: &Entry) -> Vec<(&str, &str)> {
+        entry
+            .fields
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect()
+    }
+
+    fn error(text: &str) -> String {
+        parse(text).expect_err("an error").display(text)
+    }
+
+    #[test]
+    fn an_entry_has_a_type_a_key_and_fields() {
+        let entries = parse(
+            "@Article{key1,\n  Title = {A {Nested} Title},\n  year = 1990,\n  note = \"quoted\",\n}",
+        )
+        .unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].kind, "article");
+        assert_eq!(entries[0].key, "key1");
+        assert_eq!(
+            fields(&entries[0]),
+            [
+                ("title", "A {Nested} Title"),
+                ("year", "1990"),
+                ("note", "quoted")
+            ]
+        );
+        assert_eq!(entries[0].field("year"), Some("1990"));
+        assert_eq!(entries[0].field("pages"), None);
+    }
+
+    #[test]
+    fn parentheses_can_delimit_an_entry() {
+        let entries = parse("@book(k, title = {T})").unwrap();
+        assert_eq!(fields(&entries[0]), [("title", "T")]);
+    }
+
+    #[test]
+    fn strings_expand_and_join_with_a_hash() {
+        let entries = parse(
+            "@string{ieee = \"IEEE\"}\n@string{full = ieee # \" Transactions\"}\n\
+             @article{k, journal = full, month = mar, title = \"A \" # {B} # \" C\"}",
+        )
+        .unwrap();
+        assert_eq!(
+            fields(&entries[0]),
+            [
+                ("journal", "IEEE Transactions"),
+                ("month", "March"),
+                ("title", "A B C")
+            ]
+        );
+    }
+
+    #[test]
+    fn braces_nest_inside_either_delimiter() {
+        let entries = parse("@misc{k, a = {x {y {z}} w}, b = \"q {\"} r\"}").unwrap();
+        assert_eq!(
+            fields(&entries[0]),
+            [("a", "x {y {z}} w"), ("b", "q {\"} r")]
+        );
+    }
+
+    #[test]
+    fn comments_and_text_between_entries_are_skipped() {
+        let entries = parse(
+            "leading text\n@comment{ignored}\n@preamble{\"\\newcommand{\\x}{y}\"}\n\
+             % a line\n@misc{a, title={A}}\njunk\n@misc{b, title={B}}",
+        )
+        .unwrap();
+        let keys: Vec<_> = entries.iter().map(|e| e.key.as_str()).collect();
+        assert_eq!(keys, ["a", "b"]);
+    }
+
+    #[test]
+    fn errors_name_a_line_and_column() {
+        assert_eq!(
+            error("@misc{a,\n  title {x}}"),
+            "2:9: expected `=` after the field name"
+        );
+        assert_eq!(
+            error("@misc{a,\n  title = {x"),
+            "2:11: this `{` is never closed"
+        );
+        assert_eq!(
+            error("@misc{a, title = nope}"),
+            "1:18: no `@string` defines `nope`"
+        );
+        assert_eq!(error("@misc a"), "1:7: `@misc` is followed by `{` or `(`");
+        assert_eq!(
+            error("x\n@ 1"),
+            "2:3: an entry type such as `article` goes after `@`"
+        );
+        assert_eq!(error("@misc{,}"), "1:7: `@misc` needs a key");
+        assert_eq!(
+            error("@misc{a, title = {x} year = 1}"),
+            "1:22: expected `,` or `}` here"
+        );
+    }
+
+    #[test]
+    fn text_drops_braces_and_reads_accents() {
+        assert_eq!(
+            text("Sj{\\\"o}lander, {\\'E}mile", false),
+            "Sjölander, Émile"
+        );
+        assert_eq!(
+            text("Hern{\\'a}ndez \\\"O \\c{c} \\v s \\ss{} \\o", false),
+            "Hernández Ö ç š ß ø"
+        );
+        assert_eq!(
+            text("pages 1--5 and 6---7", false),
+            "pages 1\u{2013}5 and 6\u{2014}7"
+        );
+        assert_eq!(text("a\\&b  \n c~d \\emph{e}", false), "a&b c d e");
+    }
+
+    #[test]
+    fn sentence_case_keeps_the_first_letter_and_braces() {
+        assert_eq!(
+            text("Hidden {M}arkov MODELS: {A}pplications to {DNA}", true),
+            "Hidden Markov models: Applications to DNA"
+        );
+    }
+}

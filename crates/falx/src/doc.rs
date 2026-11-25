@@ -58,7 +58,13 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             Block::Heading { title: text, .. } | Block::Paragraph { inlines: text, .. } => {
                 cites(text, f)
             }
-            Block::Figure { caption, .. } => cites(caption.as_deref_mut().unwrap_or_default(), f),
+            Block::Figure { rows, caption, .. } => {
+                for panel in rows.iter_mut().flatten() {
+                    for_each_cite(&mut panel.content, f);
+                    cites(panel.caption.as_deref_mut().unwrap_or_default(), f);
+                }
+                cites(caption.as_deref_mut().unwrap_or_default(), f);
+            }
             Block::Table { table, caption, .. } => {
                 cites(caption.as_deref_mut().unwrap_or_default(), f);
                 table_cites(table, f);
@@ -73,7 +79,10 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
                     for_each_cite(&mut item.blocks, f);
                 }
             }
-            Block::Equation { .. } | Block::Bibliography { .. } | Block::PageBreak => {}
+            Block::Equation { .. }
+            | Block::Image(_)
+            | Block::Bibliography { .. }
+            | Block::PageBreak => {}
         }
     }
 }
@@ -99,7 +108,12 @@ fn table_cites(table: &mut Table, f: &mut dyn FnMut(&mut Citation)) {
 fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
     for block in blocks {
         match block {
-            Block::Figure { images, .. } => found.extend(images),
+            Block::Figure { rows, .. } => {
+                for panel in rows.iter().flatten() {
+                    collect_images(&panel.content, found);
+                }
+            }
+            Block::Image(image) => found.push(image),
             Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
                 collect_images(inner, found)
             }
@@ -162,9 +176,12 @@ pub enum Block {
         /// The `\label` keys that name this equation, in source order.
         labels: Vec<String>,
     },
+    /// A `figure` float: rows of panels, then the caption.
     Figure {
         number: String,
-        images: Vec<Image>,
+        /// The panels in source order. A blank line or `\\` starts a
+        /// new row, and a row too wide for the line wraps.
+        rows: Vec<Vec<Panel>>,
         caption: Option<Vec<Inline>>,
         /// The `\label` keys that name this figure, in source order.
         labels: Vec<String>,
@@ -183,6 +200,8 @@ pub enum Block {
     },
     /// A `tabular` that is not in a float.
     Tabular(Table),
+    /// An `\includegraphics` in a figure or a panel.
+    Image(Image),
     /// `\bibliography`. `items` is empty until [`cite::resolve`] runs.
     ///
     /// [`cite::resolve`]: crate::cite::resolve
@@ -198,6 +217,82 @@ pub enum Block {
     Quote(Vec<Block>),
     Center(Vec<Block>),
     PageBreak,
+}
+
+/// A box in a figure: a loose image or `tabular`, a `minipage`, or a
+/// `subfigure`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub kind: PanelKind,
+    /// The space before the panel in its row. The first panel of a row
+    /// has no space before it unless this is a `Fill` or a length.
+    pub gap: Gap,
+    /// The width the environment names. A loose image or `tabular` has
+    /// none and is as wide as its content.
+    pub width: Option<Width>,
+    pub align: VAlign,
+    /// True when the source has `\centering` in the panel.
+    pub centered: bool,
+    pub content: Vec<Block>,
+    /// The subcaption of a `subfigure`.
+    pub caption: Option<Vec<Inline>>,
+    /// The keys of the `\label`s in the panel.
+    pub labels: Vec<String>,
+}
+
+impl Panel {
+    /// An image put straight into the figure.
+    pub fn image(image: Image) -> Panel {
+        Panel {
+            content: vec![Block::Image(image)],
+            ..Panel::loose()
+        }
+    }
+
+    /// A panel with no content, set straight in the figure.
+    fn loose() -> Panel {
+        Panel {
+            kind: PanelKind::Loose,
+            gap: Gap::Space,
+            width: None,
+            align: VAlign::Bottom,
+            centered: false,
+            content: Vec::new(),
+            caption: None,
+            labels: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelKind {
+    /// An `\includegraphics` or a `tabular` straight in the figure.
+    Loose,
+    Minipage,
+    /// A `subfigure`, with the letter its subcaption and `\ref` take.
+    Subfigure(char),
+}
+
+/// Where a panel sits against the others in its row, from the
+/// `[b]`, `[t]` or `[c]` of its environment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VAlign {
+    Top,
+    Center,
+    Bottom,
+}
+
+/// The space between two panels in a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Gap {
+    /// An interword space, from a space or a newline.
+    Space,
+    /// `\hfill`: the room the row has left.
+    Fill,
+    /// `\quad` and `\hspace{1em}`.
+    Em(f32),
+    /// `\hspace{3mm}` and `\hspace{0.1\linewidth}`.
+    Width(Width),
 }
 
 /// A `tabular`.
@@ -436,6 +531,9 @@ pub enum Inline {
     LineBreak,
     /// Fixed space that does not break, in ems.
     Kern(f32),
+    /// Fixed space that does not break, from `\hspace` with a length
+    /// that is not in ems.
+    Skip(Width),
     /// A formula in the colour of the text around it.
     Math(Formula, Colour),
     /// A `\ref` or `\eqref`.
@@ -466,7 +564,16 @@ pub struct Style {
 
 /// The packages falx implements. A document may load only these.
 const PACKAGES: &[&str] = &[
-    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs", "natbib", "xcolor", "upgreek",
+    "amsmath",
+    "amssymb",
+    "graphicx",
+    "url",
+    "hyperref",
+    "booktabs",
+    "natbib",
+    "xcolor",
+    "upgreek",
+    "subcaption",
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -935,6 +1042,10 @@ impl Builder {
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
             "figure" => self.figure(nodes),
+            "minipage" | "subfigure" => Err(Error::new(
+                format!("a `{}` goes inside a `figure`", e.name),
+                e.span.clone(),
+            )),
             "table" => self.table(nodes),
             "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
@@ -1001,39 +1112,176 @@ impl Builder {
         let number = self.figures.to_string();
         self.current = number.clone();
         self.current_kind = Some(Kind::Figure);
-        let mut images = Vec::new();
+        let mut rows: Vec<Vec<Panel>> = Vec::new();
         let mut caption = None;
+        // the space read since the last panel, and whether the next
+        // panel starts a row
+        let mut gap = Gap::Space;
+        let mut new_row = true;
+        let mut subfigures = 0u8;
         for node in nodes {
-            match node {
-                Node::Space(_) | Node::Par(_) => {}
-                Node::Command(c) if c.name == "centering" => {}
+            let panel = match node {
+                Node::Space(_) => continue,
+                Node::Par(_) => {
+                    new_row = true;
+                    gap = Gap::Space;
+                    continue;
+                }
+                Node::Command(c) if c.name == "\\" => {
+                    if let Some(skip) = &c.args[0] {
+                        return Err(Error::new(
+                            "falx does not read an extra row space after `\\\\`",
+                            skip.span(),
+                        ));
+                    }
+                    new_row = true;
+                    gap = Gap::Space;
+                    continue;
+                }
+                Node::Command(c) if c.name == "centering" => continue,
+                Node::Command(c) if let Some(between) = space_between(c)? => {
+                    if gap != Gap::Space {
+                        return Err(Error::new(
+                            "falx reads one space command between panels",
+                            c.span.clone(),
+                        ));
+                    }
+                    gap = between;
+                    continue;
+                }
                 Node::Command(c) if c.name == "includegraphics" => {
                     self.needs(Some("graphicx"), "\\includegraphics", &c.span)?;
-                    images.push(image(c)?);
+                    Panel::image(image(c)?)
+                }
+                Node::Environment(e) if e.name == "tabular" => Panel {
+                    content: vec![Block::Tabular(self.tabular(e)?)],
+                    ..Panel::loose()
+                },
+                Node::Environment(e) if e.name == "minipage" || e.name == "subfigure" => {
+                    let letter = char::from(b'a' + subfigures % 26);
+                    if e.name == "subfigure" {
+                        subfigures += 1;
+                    }
+                    let panel = self.panel(e, letter, &number)?;
+                    self.current = number.clone();
+                    panel
                 }
                 Node::Command(c) if c.name == "caption" => {
                     let Some(Arg::Nodes(text, _)) = &c.args[1] else {
                         unreachable!("caption takes text")
                     };
                     caption = Some(self.inlines(text, Style::default())?);
+                    continue;
                 }
                 Node::Command(c) if c.name == "label" => {
                     self.add_label(required(c, 0).raw());
+                    continue;
                 }
                 node => {
                     return Err(Error::new(
-                        "a figure holds `\\centering`, `\\includegraphics`, `\\caption` and `\\label`",
+                        "a figure holds `\\centering`, `\\includegraphics`, a `tabular`, \
+                         `minipage`s, `subfigure`s, `\\caption` and `\\label`",
                         node.span(),
                     ));
                 }
+            };
+            if new_row {
+                rows.push(Vec::new());
+                new_row = false;
             }
+            let panel = Panel {
+                gap: std::mem::replace(&mut gap, Gap::Space),
+                ..panel
+            };
+            rows.last_mut().expect("a row was just started").push(panel);
         }
         Ok(Block::Figure {
             number,
-            images,
+            rows,
             caption,
             labels: Vec::new(),
         })
+    }
+
+    /// Read a `minipage` or a `subfigure`, whose subcaption takes `letter`.
+    fn panel(&mut self, e: &Environment<'_>, letter: char, figure: &str) -> Result<Panel, Error> {
+        let Body::Nodes(nodes) = &e.body else {
+            unreachable!("minipage and subfigure are text environments")
+        };
+        let subfigure = e.name == "subfigure";
+        let align = match e.args[0].as_ref().map(|a| a.raw().trim()) {
+            None | Some("c") => VAlign::Center,
+            Some("b") => VAlign::Bottom,
+            Some("t") => VAlign::Top,
+            Some(other) => {
+                return Err(Error::new(
+                    format!("falx reads the position `b`, `t` or `c`, not `{other}`"),
+                    e.args[0].as_ref().map_or(e.span.clone(), Arg::span),
+                ));
+            }
+        };
+        let width_arg = e.args[1]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let width = parse_width(width_arg.raw().trim()).ok_or_else(|| {
+            Error::new(
+                format!("falx cannot read the width `{}`", width_arg.raw()),
+                width_arg.span(),
+            )
+        })?;
+        if subfigure {
+            self.current = format!("{figure}{letter}");
+        }
+        let mut panel = Panel {
+            kind: if subfigure {
+                PanelKind::Subfigure(letter)
+            } else {
+                PanelKind::Minipage
+            },
+            width: Some(width),
+            align,
+            ..Panel::loose()
+        };
+        // `\includegraphics`, `\centering`, `\caption` and `\label` end
+        // the run of text before them
+        let mut from = 0;
+        for (i, node) in nodes.iter().enumerate() {
+            let Node::Command(c) = node else { continue };
+            if !matches!(
+                c.name,
+                "centering" | "includegraphics" | "caption" | "label"
+            ) {
+                continue;
+            }
+            panel
+                .content
+                .extend(self.blocks(&nodes[from..i], Style::default())?);
+            from = i + 1;
+            match c.name {
+                "centering" => panel.centered = true,
+                "includegraphics" => {
+                    self.needs(Some("graphicx"), "\\includegraphics", &c.span)?;
+                    panel.content.push(Block::Image(image(c)?));
+                }
+                "caption" if subfigure => {
+                    let Some(Arg::Nodes(text, _)) = &c.args[1] else {
+                        unreachable!("caption takes text")
+                    };
+                    panel.caption = Some(self.inlines(text, Style::default())?);
+                }
+                "caption" => {
+                    return Err(Error::new(
+                        "a `minipage` has no `\\caption`; use a `subfigure`",
+                        c.span.clone(),
+                    ));
+                }
+                _ => self.add_label(required(c, 0).raw()),
+            }
+        }
+        panel
+            .content
+            .extend(self.blocks(&nodes[from..], Style::default())?);
+        Ok(panel)
     }
 
     fn table(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
@@ -1384,6 +1632,14 @@ impl Builder {
                 out.push(Inline::Kern(ems));
                 return Ok(());
             }
+            "hspace" => {
+                out.push(match space_between(c)? {
+                    Some(Gap::Em(ems)) => Inline::Kern(ems),
+                    Some(Gap::Width(width)) => Inline::Skip(width),
+                    _ => unreachable!("hspace is a length"),
+                });
+                return Ok(());
+            }
             "\\" => {
                 out.push(Inline::LineBreak);
                 return Ok(());
@@ -1497,11 +1753,21 @@ impl Builder {
                 }
                 Block::Figure {
                     number,
+                    rows,
                     caption,
                     labels,
-                    ..
                 } => {
                     self.take_keys(Kind::Figure, Some(number), labels);
+                    for panel in rows.iter_mut().flatten() {
+                        if let PanelKind::Subfigure(letter) = panel.kind {
+                            let own = format!("{number}{letter}");
+                            self.take_keys(Kind::Figure, Some(&own), &mut panel.labels);
+                        }
+                        self.resolve(&mut panel.content)?;
+                        if let Some(caption) = &mut panel.caption {
+                            self.resolve_inlines(caption)?;
+                        }
+                    }
                     if let Some(caption) = caption {
                         self.resolve_inlines(caption)?;
                     }
@@ -1520,6 +1786,7 @@ impl Builder {
                     self.resolve_table(table)?;
                 }
                 Block::Tabular(table) => self.resolve_table(table)?,
+                Block::Image(_) => {}
                 Block::Bibliography { style, .. } => {
                     if let Some(named) = self.bib_style {
                         *style = named;
@@ -1759,6 +2026,26 @@ fn image(c: &Command<'_>) -> Result<Image, Error> {
     })
 }
 
+/// The space a `\hfill`, `\hspace` or `\quad` leaves.
+fn space_between(c: &Command<'_>) -> Result<Option<Gap>, Error> {
+    let gap = match c.name {
+        "hfill" => Gap::Fill,
+        "quad" => Gap::Em(1.0),
+        "qquad" => Gap::Em(2.0),
+        "hspace" => {
+            let length = required(c, 0);
+            let value = length.raw().trim();
+            let unreadable = || Error::new(format!("falx cannot read the length `{value}`"), length.span());
+            match value.strip_suffix("em") {
+                Some(ems) => Gap::Em(ems.trim().parse().map_err(|_| unreadable())?),
+                None => Gap::Width(parse_width(value).ok_or_else(unreadable)?),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(gap))
+}
+
 fn parse_width(value: &str) -> Option<Width> {
     for line in ["\\linewidth", "\\textwidth", "\\columnwidth"] {
         if let Some(factor) = value.strip_suffix(line) {
@@ -1870,7 +2157,7 @@ mod tests {
                 Inline::Space => " ".into(),
                 Inline::Tie => "~".into(),
                 Inline::LineBreak => "\n".into(),
-                Inline::Kern(_) => "_".into(),
+                Inline::Kern(_) | Inline::Skip(_) => "_".into(),
                 Inline::Ref(r) if r.paren => format!("({})", r.number),
                 Inline::Ref(r) => r.number.clone(),
                 Inline::Cite(c) => format!("<{}>", c.keys.join(",")),

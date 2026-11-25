@@ -9,6 +9,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- A zoom keeps the part of the page under the pointer in place, or the
+  middle of the view for Ctrl+= and Ctrl+-. Before, the pages grew or
+  shrank under a fixed scroll offset, so Ctrl+wheel seemed to scroll as
+  well as zoom.
 - The window draws no title bar. A × at the right end of the toolbar
   closes the viewer after a dialog asks to confirm. A click outside the
   dialog cancels.

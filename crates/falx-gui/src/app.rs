@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Color32, ColorImage, Key, Modifiers, Pos2, Sense, TextureHandle, TextureOptions,
+    self, Color32, ColorImage, Key, Modifiers, Pos2, Sense, TextureHandle, TextureOptions, Vec2,
     ViewportCommand, vec2,
 };
 use falx::{layout, render};
@@ -79,6 +79,20 @@ pub struct App {
 
     /// Whether the close dialog is open.
     closing: bool,
+
+    /// Where the pages' scroll area was in the last frame.
+    view: Option<View>,
+
+    /// The scroll offset the next frame starts from, set when the zoom
+    /// changes so the same part of the page stays in view.
+    scroll_to: Option<Vec2>,
+}
+
+/// A scroll area's offset, and the screen rectangle it shows.
+#[derive(Clone, Copy, Debug)]
+struct View {
+    offset: Vec2,
+    rect: egui::Rect,
 }
 
 impl App {
@@ -101,6 +115,8 @@ impl App {
             wanted_since: Instant::now(),
             title: String::new(),
             closing: false,
+            view: None,
+            scroll_to: None,
         };
         match file {
             _ if app.link.is_some() => {}
@@ -245,7 +261,10 @@ impl App {
         }
     }
 
-    fn zoom_keys(&mut self, ctx: &egui::Context, fit: f32) {
+    /// Change the zoom from the keys and the wheel. The answer is the
+    /// screen point the zoom centres on: the pointer for the wheel, and
+    /// `None` for the keys, which centre on the view.
+    fn zoom_keys(&mut self, ctx: &egui::Context, fit: f32) -> Option<Pos2> {
         let current = self.zoom.unwrap_or(fit);
         let (wheel, bigger, smaller, reset) = ctx.input_mut(|i| {
             (
@@ -264,7 +283,9 @@ impl App {
             self.zoom = Some(clamp_zoom(current / ZOOM_STEP));
         } else if wheel != 1.0 {
             self.zoom = Some(clamp_zoom(current * wheel));
+            return ctx.input(|i| i.pointer.hover_pos());
         }
+        None
     }
 
     fn name(&self) -> String {
@@ -362,16 +383,31 @@ impl eframe::App for App {
             .and_then(|l| l.pages.iter().map(|p| p.width).reduce(f32::max))
             .unwrap_or(1.0);
         let fit = fit_zoom(ui.available_width(), widest);
-        self.zoom_keys(&ctx, fit);
+        let before = self.zoom.unwrap_or(fit);
+        let anchor = self.zoom_keys(&ctx, fit);
         let zoom = self.zoom.unwrap_or(fit);
+        if zoom != before
+            && let (Some(view), Some(loaded)) = (self.view, &self.loaded)
+        {
+            let heights: Vec<f32> = loaded.pages.iter().map(|p| p.height).collect();
+            let anchor = anchor
+                .filter(|p| view.rect.contains(*p))
+                .unwrap_or(view.rect.center());
+            self.scroll_to = Some(zoomed_offset(view, anchor, before, zoom, &heights));
+        }
         self.keep_pages_sharp(&ctx, zoom * ctx.pixels_per_point());
 
         let highlight = self.highlight;
         let mut clicked = None;
         let frame = egui::Frame::new().fill(GREY);
+        let mut area = egui::ScrollArea::both().auto_shrink(false);
+        if let Some(offset) = self.scroll_to.take() {
+            area = area.scroll_offset(offset);
+        }
+        let mut view = None;
         egui::CentralPanel::default().frame(frame).show(ui, |ui| {
             let Some(loaded) = &self.loaded else { return };
-            egui::ScrollArea::both().auto_shrink(false).show(ui, |ui| {
+            let output = area.show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = GAP;
                 ui.add_space(GAP);
                 ui.vertical_centered(|ui| {
@@ -397,7 +433,12 @@ impl eframe::App for App {
                 });
                 ui.add_space(GAP);
             });
+            view = Some(View {
+                offset: output.state.clamped_offset(),
+                rect: output.inner_rect,
+            });
         });
+        self.view = view;
         if let Some(offset) = clicked {
             self.go_to(offset);
         }
@@ -429,6 +470,32 @@ fn page_point(pos: Pos2, origin: Pos2, zoom: f32) -> (f32, f32) {
 fn screen_rect(rect: layout::Rect, origin: Pos2, zoom: f32) -> egui::Rect {
     let min = origin + vec2(rect.x, rect.y) * zoom;
     egui::Rect::from_min_size(min, vec2(rect.width, rect.height) * zoom)
+}
+
+/// The top of page `k` in the scroll area's content, with the pages
+/// `heights` tall stacked at `zoom` with a gap above each.
+fn page_top(heights: &[f32], k: usize, zoom: f32) -> f32 {
+    GAP + heights[..k].iter().map(|h| h * zoom + GAP).sum::<f32>()
+}
+
+/// The scroll offset that keeps the page point under `anchor` under it
+/// when the zoom goes from `before` to `after`.
+//
+// the vertical position is exact: the anchor's page and its point on
+// that page stay the same, and only the pages above it change height.
+// the horizontal one scales the content, which ignores the centring of
+// pages narrower than the view; egui clamps the offset to 0 there
+fn zoomed_offset(view: View, anchor: Pos2, before: f32, after: f32, heights: &[f32]) -> Vec2 {
+    let at = anchor - view.rect.min;
+    let content = view.offset + at;
+    let k = (0..heights.len())
+        .rev()
+        .find(|&k| page_top(heights, k, before) <= content.y)
+        .unwrap_or(0);
+    let on_page = (content.y - page_top(heights, k, before)) / before;
+    let y = page_top(heights, k, after) + on_page * after - at.y;
+    let x = content.x * after / before - at.x;
+    vec2(x.max(0.0), y.max(0.0))
 }
 
 /// The zoom at which the widest page, with a gap on each side, fills `width`.
@@ -480,6 +547,37 @@ mod tests {
         assert_eq!(shown.size(), vec2(45.0, 12.0));
         let centre = page_point(shown.center(), origin, 1.5);
         assert_eq!(centre, (25.0, 24.0));
+    }
+
+    #[test]
+    fn zooming_keeps_the_anchored_point_still() {
+        let heights = [792.0, 792.0, 792.0];
+        let view = View {
+            offset: vec2(0.0, 1000.0),
+            rect: egui::Rect::from_min_size(Pos2::new(0.0, 40.0), vec2(800.0, 600.0)),
+        };
+        let anchor = Pos2::new(400.0, 340.0);
+        let offset = zoomed_offset(view, anchor, 1.0, 2.0, &heights);
+        // the anchor sat 300 into the view, at content y 1300: page 1
+        // starts at 12 + 792 + 12 = 816, so 484 points down page 1
+        let top = page_top(&heights, 1, 2.0);
+        assert_eq!(offset.y + 300.0, top + 484.0 * 2.0);
+        let back = View {
+            offset,
+            rect: view.rect,
+        };
+        let again = zoomed_offset(back, anchor, 2.0, 1.0, &heights);
+        assert!((again.y - 1000.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn zooming_near_the_top_does_not_scroll_above_it() {
+        let view = View {
+            offset: Vec2::ZERO,
+            rect: egui::Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0)),
+        };
+        let offset = zoomed_offset(view, Pos2::new(0.0, 300.0), 1.0, 0.5, &[792.0]);
+        assert_eq!(offset, Vec2::ZERO);
     }
 
     #[test]

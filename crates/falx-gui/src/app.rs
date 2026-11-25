@@ -4,18 +4,28 @@
 use std::fs;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use eframe::egui::{
-    self, Color32, ColorImage, Key, Modifiers, Pos2, Sense, TextureHandle, TextureOptions, Vec2,
+    self, Color32, Key, Modifiers, Pos2, Sense, TextureHandle, TextureOptions, Vec2,
     ViewportCommand, vec2,
 };
-use falx::{layout, render};
+use falx::layout;
 
 use crate::link::{Incoming, Link, Outgoing};
-use crate::load::{Failure, Loaded, load, read};
+use crate::load::{Failure, Loaded, read};
+use crate::loader::{Done, Job, Loader};
+use crate::rasters::{Rasters, Slot, scale_is_stale};
+use crate::timing;
 
 const DISK_CHECK: Duration = Duration::from_millis(500);
+
+/// How many threads draw pages.
+const RASTER_THREADS: usize = 3;
+
+/// A frame that takes longer than this is reported when timing is on.
+const SLOW_FRAME: Duration = Duration::from_millis(8);
 
 /// How many pages beyond those near the view keep their textures, so a
 /// short scroll back finds them drawn.
@@ -69,8 +79,19 @@ pub struct App {
     seen: Option<SystemTime>,
     last_check: Instant,
 
+    /// The thread that loads documents, and the `id` of the last job
+    /// sent to it.
+    loader: Loader,
+    submitted: u64,
+
+    /// Loads with an `id` below this belong to a file that was closed.
+    accepted_from: u64,
+
+    /// The threads that draw pages.
+    rasters: Rasters,
+
     /// The last document that loaded, and the textures drawn from it.
-    loaded: Option<Loaded>,
+    loaded: Option<Arc<Loaded>>,
     /// One slot for each page: the page drawn near the view, and `None`
     /// for a page too far from it to keep.
     textures: Vec<Option<Drawn>>,
@@ -103,8 +124,8 @@ pub struct App {
     /// Whether the sidebar of small pages shows.
     sidebar: bool,
 
-    /// The sidebar's pages, drawn once for each load.
-    thumbs: Vec<TextureHandle>,
+    /// One slot for each page of the sidebar, `None` until it is drawn.
+    thumbs: Vec<Option<Drawn>>,
 }
 
 /// A page drawn into a texture, and the pixels to each page point it was
@@ -112,6 +133,11 @@ pub struct App {
 struct Drawn {
     texture: TextureHandle,
     scale: f32,
+
+    /// Whether the page still draws as the texture does. After a load
+    /// changes the page the texture stays on screen until a new one
+    /// replaces it.
+    current: bool,
 }
 
 /// A scroll area's offset, and the screen rectangle it shows.
@@ -122,7 +148,7 @@ struct View {
 }
 
 impl App {
-    pub fn new(file: Option<PathBuf>, link: Option<Link>) -> App {
+    pub fn new(ctx: egui::Context, file: Option<PathBuf>, link: Option<Link>) -> App {
         let mut app = App {
             file: None,
             link,
@@ -132,6 +158,10 @@ impl App {
             notice: None,
             seen: None,
             last_check: Instant::now(),
+            loader: Loader::start(ctx.clone()),
+            submitted: 0,
+            accepted_from: 1,
+            rasters: Rasters::start(ctx, RASTER_THREADS),
             loaded: None,
             textures: Vec::new(),
             error: None,
@@ -164,8 +194,10 @@ impl App {
     fn open(&mut self, file: PathBuf) {
         self.file = Some(file);
         self.loaded = None;
+        self.accepted_from = self.submitted + 1;
         self.textures.clear();
         self.thumbs.clear();
+        self.rasters.begin();
         self.reload();
     }
 
@@ -173,28 +205,94 @@ impl App {
         let Some(file) = &self.file else { return };
         self.seen = modified(file);
         match read(file) {
-            Ok(source) => self.show(source),
+            Ok(source) => self.submit(source),
             Err(failure) => self.error = Some(failure),
         }
     }
 
-    /// Lay out `source` and show it, or keep the last pages and note
-    /// the error.
-    fn show(&mut self, source: String) {
+    /// Send `source` to the loader. The pages change when its result
+    /// arrives.
+    fn submit(&mut self, source: String) {
         let dir = self.file.as_deref().and_then(Path::parent);
-        match load(&source, dir.unwrap_or(Path::new(""))) {
+        self.submitted += 1;
+        self.loader.submit(Job {
+            id: self.submitted,
+            source,
+            dir: dir.unwrap_or(Path::new("")).to_path_buf(),
+        });
+    }
+
+    /// Show the loads that finished, oldest first, and answer the editor
+    /// for the newest source it sent.
+    fn receive_loads(&mut self) {
+        for done in self.loader.finished() {
+            if done.id < self.accepted_from {
+                continue;
+            }
+            let newest = done.id == self.submitted;
+            self.apply(done);
+            if newest && let Some(link) = &self.link {
+                let reply = match &self.error {
+                    Some(e) => Outgoing::Error {
+                        offset: e.offset,
+                        message: e.message.clone(),
+                    },
+                    None => Outgoing::Ok,
+                };
+                link.send(&reply);
+            }
+        }
+    }
+
+    /// Show a loaded document, or keep the last pages and note the error.
+    fn apply(&mut self, done: Done) {
+        match done.outcome {
             Ok(loaded) => {
-                self.loaded = Some(loaded);
-                self.thumbs.clear();
+                self.adopt(Arc::new(loaded));
                 self.error = None;
                 self.notice = None;
-                // the next frame draws the pages near the view again
-                self.textures.clear();
             }
             Err(failure) => self.error = Some(failure),
         }
-        self.source = source;
+        self.source = done.source;
         self.locate_cursor();
+    }
+
+    /// Make `new` the document. A page that draws as the page at its
+    /// index did keeps its textures, and the others keep theirs on
+    /// screen until they are drawn again.
+    fn adopt(&mut self, new: Arc<Loaded>) {
+        let old = self.loaded.replace(new.clone());
+        let unchanged = |k| old.as_ref().is_some_and(|old| page_unchanged(old, &new, k));
+        for slots in [&mut self.textures, &mut self.thumbs] {
+            slots.resize_with(new.pages.len(), || None);
+            for (k, slot) in slots.iter_mut().enumerate() {
+                if let Some(drawn) = slot
+                    && !unchanged(k)
+                {
+                    drawn.current = false;
+                }
+            }
+        }
+        self.rasters.begin();
+    }
+
+    /// Turn the pages the threads finished drawing into textures.
+    fn upload(&mut self, ctx: &egui::Context) {
+        for drawing in self.rasters.finished() {
+            let (slots, k, name) = match drawing.slot {
+                Slot::Page(k) => (&mut self.textures, k, format!("page-{k}")),
+                Slot::Thumb(k) => (&mut self.thumbs, k, format!("thumb-{k}")),
+            };
+            if let Some(entry) = slots.get_mut(k) {
+                let texture = ctx.load_texture(name, drawing.image, TextureOptions::LINEAR);
+                *entry = Some(Drawn {
+                    texture,
+                    scale: drawing.scale,
+                    current: true,
+                });
+            }
+        }
     }
 
     fn locate_cursor(&mut self) {
@@ -204,8 +302,9 @@ impl App {
         };
     }
 
-    /// Take what the editor sent, and tell it whether the source has an
-    /// error. False once the editor has gone.
+    /// Take what the editor sent. The reply says whether the newest
+    /// source has an error, and goes out when its load finishes. False
+    /// once the editor has gone.
     fn talk(&mut self) -> bool {
         let Some(link) = &self.link else { return true };
         let mut newest = None;
@@ -220,20 +319,9 @@ impl App {
         // only the newest text matters when several came at once
         if let Some((text, path)) = newest {
             self.file = path.filter(|p| !p.is_empty()).map(PathBuf::from);
-            self.show(text);
-            let reply = match &self.error {
-                Some(e) => Outgoing::Error {
-                    offset: e.offset,
-                    message: e.message.clone(),
-                },
-                None => Outgoing::Ok,
-            };
-            if let Some(link) = &self.link {
-                link.send(&reply);
-            }
-        } else {
-            self.locate_cursor();
+            self.submit(text);
         }
+        self.locate_cursor();
         open
     }
 
@@ -253,42 +341,18 @@ impl App {
         }
     }
 
-    fn draw_page(&self, ctx: &egui::Context, k: usize, scale: f32) -> Option<Drawn> {
-        let loaded = self.loaded.as_ref()?;
-        let raster = render::raster(&loaded.pages[k], &loaded.fonts, &loaded.images, scale);
-        let size = [raster.width as usize, raster.height as usize];
-        let image = ColorImage::from_rgba_unmultiplied(size, &raster.rgba);
-        let texture = ctx.load_texture(format!("page-{k}"), image, TextureOptions::LINEAR);
-        Some(Drawn { texture, scale })
-    }
-
-    fn draw_thumbs(&mut self, ctx: &egui::Context) {
-        let Some(loaded) = &self.loaded else { return };
-        let ppp = ctx.pixels_per_point();
-        self.thumbs = loaded
-            .pages
-            .iter()
-            .enumerate()
-            .map(|(k, page)| {
-                let scale = THUMB / page.width * ppp;
-                let raster = render::raster(page, &loaded.fonts, &loaded.images, scale);
-                let size = [raster.width as usize, raster.height as usize];
-                let image = ColorImage::from_rgba_unmultiplied(size, &raster.rgba);
-                ctx.load_texture(format!("thumb-{k}"), image, TextureOptions::LINEAR)
-            })
-            .collect();
-    }
-
     /// Show the sidebar of small pages, outlining `current`. The answer is
     /// the page clicked, if one was.
     fn sidebar(&mut self, ui: &mut egui::Ui, current: Option<usize>) -> Option<usize> {
-        let pages = self.loaded.as_ref().map_or(0, |l| l.pages.len());
-        if self.thumbs.len() != pages {
-            self.draw_thumbs(ui.ctx());
+        let loaded = self.loaded.clone()?;
+        let ppp = ui.ctx().pixels_per_point();
+        for (k, page) in loaded.pages.iter().enumerate() {
+            let scale = THUMB / page.width * ppp;
+            let drawn = self.thumbs.get(k).and_then(Option::as_ref);
+            if drawn.is_none_or(|d| !d.current || scale_is_stale(d.scale, scale)) {
+                self.rasters.ask(&loaded, Slot::Thumb(k), scale);
+            }
         }
-        let Some(loaded) = &self.loaded else {
-            return None;
-        };
         let mut chosen = None;
         egui::Panel::left("pages")
             .resizable(false)
@@ -299,14 +363,21 @@ impl App {
                     .show(ui, |ui| {
                         ui.add_space(GAP);
                         ui.vertical_centered(|ui| {
-                            for (k, (page, thumb)) in
-                                loaded.pages.iter().zip(&self.thumbs).enumerate()
-                            {
+                            for (k, page) in loaded.pages.iter().enumerate() {
                                 let size = vec2(THUMB, THUMB * page.height / page.width);
-                                let image =
-                                    egui::Image::new((thumb.id(), size)).sense(Sense::click());
-                                let response =
-                                    ui.add(image).on_hover_text(format!("page {}", k + 1));
+                                let response = match self.thumbs.get(k).and_then(Option::as_ref) {
+                                    Some(thumb) => ui.add(
+                                        egui::Image::new((thumb.texture.id(), size))
+                                            .sense(Sense::click()),
+                                    ),
+                                    None => {
+                                        let (rect, response) =
+                                            ui.allocate_exact_size(size, Sense::click());
+                                        ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
+                                        response
+                                    }
+                                }
+                                .on_hover_text(format!("page {}", k + 1));
                                 if current == Some(k) {
                                     let stroke = egui::Stroke::new(2.0, CURRENT);
                                     ui.painter().rect_stroke(
@@ -328,11 +399,14 @@ impl App {
         chosen
     }
 
-    /// Draw the pages in `near` that are missing or drawn at a scale that
-    /// is no longer wanted, and drop the pages far from them. A page
-    /// already drawn waits for the scale to hold still for `ZOOM_SETTLE`.
+    /// Ask for the pages in `near` that are missing, out of date, or drawn
+    /// at a scale that is no longer wanted, and drop the pages far from
+    /// them. A page drawn at another scale waits for the scale to hold
+    /// still for `ZOOM_SETTLE`.
     fn keep_pages_sharp(&mut self, ctx: &egui::Context, scale: f32, near: Range<usize>) {
-        let Some(loaded) = &self.loaded else { return };
+        let Some(loaded) = self.loaded.clone() else {
+            return;
+        };
         let count = loaded.pages.len();
         self.textures.resize_with(count, || None);
         if scale != self.wanted_scale {
@@ -343,15 +417,17 @@ impl App {
         for (k, slot) in self.textures.iter_mut().enumerate() {
             if !keep.contains(&k) {
                 *slot = None;
+                self.rasters.forget(Slot::Page(k));
             }
         }
         let max_side = ctx.input(|i| i.max_texture_side) as f32;
         let waited = self.wanted_since.elapsed();
         for k in near {
-            let page = &self.loaded.as_ref().expect("checked above").pages[k];
+            let page = &loaded.pages[k];
             let wanted = capped_scale(scale, page.width, page.height, max_side);
-            let draw = match &self.textures[k] {
+            let ask = match &self.textures[k] {
                 None => true,
+                Some(drawn) if !drawn.current => true,
                 Some(drawn) if scale_is_stale(drawn.scale, wanted) => {
                     if waited < ZOOM_SETTLE {
                         ctx.request_repaint_after(ZOOM_SETTLE - waited);
@@ -360,8 +436,8 @@ impl App {
                 }
                 Some(_) => false,
             };
-            if draw {
-                self.textures[k] = self.draw_page(ctx, k, wanted);
+            if ask {
+                self.rasters.ask(&loaded, Slot::Page(k), wanted);
             }
         }
     }
@@ -464,6 +540,7 @@ impl eframe::App for App {
         if !self.talk() {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+        self.receive_loads();
         if self.link.is_none() && self.last_check.elapsed() >= DISK_CHECK {
             self.last_check = Instant::now();
             if let Some(file) = &self.file
@@ -481,7 +558,19 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let start = Instant::now();
+        self.show(ui);
+        let took = start.elapsed();
+        if timing::on() && took > SLOW_FRAME {
+            eprintln!("ui: {:.1} ms", took.as_secs_f64() * 1e3);
+        }
+    }
+}
+
+impl App {
+    fn show(&mut self, ui: &mut egui::Ui) {
         let ctx = ui.ctx().clone();
+        self.upload(&ctx);
         self.bar(ui);
 
         let heights: Vec<f32> = self
@@ -685,9 +774,21 @@ fn capped_scale(scale: f32, width: f32, height: f32, max_side: f32) -> f32 {
     scale.min(max_side / width).min(max_side / height)
 }
 
-/// Whether pages drawn at scale `drawn` are too far from `wanted` to show.
-fn scale_is_stale(drawn: f32, wanted: f32) -> bool {
-    (drawn - wanted).abs() > 0.005 * wanted
+/// Whether page `k` of `new` draws as page `k` of `old` did: the same
+/// marks in the same places, and the same image files behind its images.
+pub fn page_unchanged(old: &Loaded, new: &Loaded, k: usize) -> bool {
+    let (Some(was), Some(now)) = (old.pages.get(k), new.pages.get(k)) else {
+        return false;
+    };
+    let same_image = |path: &String| match (old.images.get(path), new.images.get(path)) {
+        (Some(a), Some(b)) => Arc::ptr_eq(&a.data, &b.data),
+        _ => false,
+    };
+    was.draws_like(now)
+        && now.marks.iter().all(|mark| match &mark.kind {
+            layout::Kind::Image { path, .. } => same_image(path),
+            _ => true,
+        })
 }
 
 #[cfg(test)]
@@ -796,14 +897,6 @@ mod tests {
         assert_eq!(clamp_zoom(100.0), MAX_ZOOM);
         assert_eq!(clamp_zoom(0.0), MIN_ZOOM);
         assert_eq!(fit_zoom(0.0, 612.0), MIN_ZOOM);
-    }
-
-    #[test]
-    fn small_scale_drift_is_not_stale() {
-        assert!(!scale_is_stale(2.0, 2.0));
-        assert!(!scale_is_stale(2.0, 2.005));
-        assert!(scale_is_stale(2.0, 2.5));
-        assert!(scale_is_stale(0.0, 2.0));
     }
 
     #[test]

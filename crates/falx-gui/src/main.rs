@@ -5,6 +5,12 @@
 mod app;
 mod link;
 mod load;
+mod loader;
+mod rasters;
+mod timing;
+
+#[cfg(test)]
+mod simulate;
 
 use std::path::PathBuf;
 
@@ -40,7 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // egui's own Ctrl+= and Ctrl+- zoom of the whole window
             cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
             let link = cli.stdio.then(|| link::Link::start(cc.egui_ctx.clone()));
-            Ok(Box::new(app::App::new(cli.file, link)))
+            Ok(Box::new(app::App::new(cc.egui_ctx.clone(), cli.file, link)))
         }),
     )?;
     Ok(())

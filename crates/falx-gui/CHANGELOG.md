@@ -9,6 +9,14 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Fixed
 
+- The window no longer freezes on each edit. A thread of its own loads
+  the document, and the pages stay on screen until the new ones are
+  ready. Three more threads draw the pages near the view. A page that
+  an edit leaves drawing the same keeps its texture, in the column and
+  in the sidebar, whatever happens to the source offsets above it. An
+  image file that has not changed is not read or decoded again. On a
+  52-page paper an edit used to hold the window for about 140 ms. The
+  window now only uploads the finished pages.
 - The neovim plugin closes its view when the viewer exits, and reports
   a failed exit with its status and the last lines the viewer wrote to
   stderr. It used to miss the exit, and every cursor move then raised an
@@ -20,6 +28,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- `FALX_GUI_TIMING=1` prints to stderr the time of each frame over 8 ms,
+  and the time each load and each page took on the threads.
 - A Pages button on the toolbar shows and hides a sidebar of small
   pages. A click on one scrolls the view to that page, and the page
   that fills most of the view has an outline. The sidebar starts

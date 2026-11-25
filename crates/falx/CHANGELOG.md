@@ -80,6 +80,22 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `\textit` and `\texttt` in text faces, `\bmod`, `\mod` and `\pmod`.
 - `math::ascii_form` and `math::package`.
 - `examples/colour.falx` shows colour, Greek and the new math fonts.
+- Figures hold panels. `subfigure` from `\usepackage{subcaption}` and
+  `minipage` take `[b]`, `[t]` or `[c]` and a width, and sit side by side
+  in a row. A subfigure's `\caption` is set as "(a)", "(b)" under it, and
+  a `\ref` to its `\label` reads `1a`. A panel holds text, a `tabular`,
+  `\includegraphics` and `\centering`, and `\linewidth` in it is the
+  panel's width. `\hfill`, `\hspace{length}`, `\quad` and `\qquad`
+  between panels set the space, and a blank line or `\\` starts a new
+  row. A row too wide for the line wraps.
+- `\hspace{length}` in running text sets a fixed space. A length in em
+  is an `Inline::Kern`, and any other is an `Inline::Skip`.
+- `layout::layout_with_warnings` returns a `Warning` for an image wider
+  than its line. The image still overflows on the right, as in LaTeX.
+- `latex::write` writes panels, gaps and `\hspace`, and loads subcaption
+  for a `subfigure`.
+- `examples/figures.falx` shows two and three panels and a `minipage`
+  with a table beside an image.
 
 ### Changed
 
@@ -87,6 +103,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   glyphs, rule or image it draws moved to `layout::Kind`.
 - `doc::Inline::Math` holds a formula and its colour, and `layout::Mark`
   has a `colour`.
+- `doc::Block::Figure` holds `rows` of `doc::Panel` in place of a flat
+  list of `images`. `Panel::image` makes the panel of a plain image, and
+  `Block::Image` is an image inside a panel.
+- Images in a figure are separated by an interword space, as in LaTeX,
+  where they were an em apart.
 
 ## [0.1.0] - 2026-11-24
 

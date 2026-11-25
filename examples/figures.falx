@@ -1,0 +1,95 @@
+\documentclass{article}
+\usepackage{graphicx,subcaption}
+
+\title{Figures in falx}
+\author{A. Author}
+\date{24 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{Two panels}
+Figure~\ref{fig:two} sets two panels side by side. Panel~\ref{fig:two-a} is
+the left one and panel~\ref{fig:two-b} is the right one. The \texttt{\textbackslash hfill}
+between them pushes the panels to the edges of the line.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[b]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-a.png}
+    \caption{The first panel.}
+    \label{fig:two-a}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-b.png}
+    \caption{The second panel, whose caption is long enough to wrap onto a
+      second line.}
+    \label{fig:two-b}
+  \end{subfigure}
+  \caption{Two panels with subcaptions.}
+  \label{fig:two}
+\end{figure}
+
+\section{Three panels}
+Figure~\ref{fig:three} fits three panels of different heights. They sit on
+their tops, and fixed spaces separate them.
+
+\begin{figure}[t]
+  \centering
+  \begin{subfigure}[t]{0.3\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-a.png}
+    \caption{Wide.}
+    \label{fig:three-a}
+  \end{subfigure}
+  \hspace{0.025\linewidth}
+  \begin{subfigure}[t]{0.3\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-c.png}
+    \caption{Tall.}
+    \label{fig:three-b}
+  \end{subfigure}
+  \hspace{0.025\linewidth}
+  \begin{subfigure}[t]{0.3\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-b.png}
+    \caption{Wide again.}
+    \label{fig:three-c}
+  \end{subfigure}
+  \caption{Three panels, aligned on their tops (\ref{fig:three-a},
+    \ref{fig:three-b} and \ref{fig:three-c}).}
+  \label{fig:three}
+\end{figure}
+
+\section{A table beside an image}
+A \texttt{minipage} holds a table, and the figure puts it next to an image.
+
+\begin{figure}[t]
+  \centering
+  \begin{minipage}[c]{0.5\linewidth}
+    \centering
+    \begin{tabular}{lrr}
+      \hline
+      Panel & Width & Height \\
+      \hline
+      a & 240 & 160 \\
+      b & 240 & 160 \\
+      c & 160 & 240 \\
+      \hline
+    \end{tabular}
+  \end{minipage}
+  \quad
+  \begin{minipage}[c]{0.25\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{panel-c.png}
+  \end{minipage}
+  \caption{The sizes of the panels, and one of them.}
+\end{figure}
+
+Space in a line of text takes \texttt{\textbackslash hspace}: a gap of 2em\hspace{2em}and
+one of 10mm\hspace{10mm}sit in this sentence.
+
+\end{document}

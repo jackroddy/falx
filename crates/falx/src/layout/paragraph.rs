@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use crate::colour::Colour;
-use crate::doc::{Inline, Style};
+use crate::doc::{Inline, Style, Width};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
 use crate::lang::Span;
@@ -99,6 +99,13 @@ pub fn set(
                 push(glue(w, y, z), None);
             }
             Inline::Kern(ems) => push(Item::Box { width: ems * size }, None),
+            Inline::Skip(skip) => {
+                let skip = match skip {
+                    Width::Points(points) => *points,
+                    Width::Line(fraction) => fraction * width,
+                };
+                push(Item::Box { width: skip }, None);
+            }
             Inline::LineBreak => {
                 push(penalty(FORBIDDEN), None);
                 push(fil, None);

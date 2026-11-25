@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 
 use crate::colour::Colour;
 use crate::doc::{
-    Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline, Item, Row, Rule, Spec,
-    Style, Table, Width,
+    Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline, Item, Panel, PanelKind,
+    Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
 };
 use crate::math;
 
@@ -78,6 +78,7 @@ impl Writer<'_> {
             (self.needs_amsmath(), "amsmath"),
             (self.needs_url(), "url"),
             (needs_booktabs(&self.document.blocks), "booktabs"),
+            (needs_subcaption(&self.document.blocks), "subcaption"),
             (self.needs_natbib(), "natbib"),
         ] {
             let covered = packages.iter().any(|p| p == name)
@@ -225,14 +226,19 @@ impl Writer<'_> {
                 labels,
             } => self.equation(number.is_some(), formula, labels, out),
             Block::Figure {
-                images,
+                rows,
                 caption,
                 labels,
                 ..
             } => {
                 out.push_str("\\begin{figure}[t]\n  \\centering\n");
-                for image in images {
-                    self.image(image, out);
+                for (i, row) in rows.iter().enumerate() {
+                    if i > 0 {
+                        out.push('\n');
+                    }
+                    for panel in row {
+                        self.panel(panel, out);
+                    }
                 }
                 if let Some(caption) = caption {
                     out.push_str("  \\caption{");
@@ -274,6 +280,7 @@ impl Writer<'_> {
                 out.push_str("\\end{table}\n");
             }
             Block::Tabular(table) => self.tabular(table, "", out),
+            Block::Image(image) => self.image(image, "", out),
             Block::List { ordered, items } => {
                 let name = if *ordered { "enumerate" } else { "itemize" };
                 out.push_str(&format!("\\begin{{{name}}}\n"));
@@ -351,14 +358,67 @@ impl Writer<'_> {
         }
     }
 
-    fn image(&self, image: &Image, out: &mut String) {
-        out.push_str("  \\includegraphics");
-        match image.width {
-            Some(Width::Points(points)) => out.push_str(&format!("[width={points}bp]")),
-            Some(Width::Line(fraction)) => out.push_str(&format!("[width={fraction}\\linewidth]")),
-            None => {}
+    fn image(&self, image: &Image, indent: &str, out: &mut String) {
+        out.push_str(indent);
+        out.push_str("\\includegraphics");
+        if let Some(width) = image.width {
+            out.push_str(&format!("[width={}]", length(width)));
         }
         out.push_str(&format!("{{{}}}\n", image.path));
+    }
+
+    /// Write a panel at the figure's indent, after the space before it.
+    fn panel(&self, panel: &Panel, out: &mut String) {
+        match panel.gap {
+            Spacing::Space => {}
+            Spacing::Fill => out.push_str("  \\hfill\n"),
+            Spacing::Em(ems) => out.push_str(&format!("  {}\n", em_gap(ems))),
+            Spacing::Width(width) => out.push_str(&format!("  \\hspace{{{}}}\n", length(width))),
+        }
+        let (name, letter) = match panel.kind {
+            PanelKind::Loose => {
+                match &panel.content[..] {
+                    [Block::Image(image)] => self.image(image, "  ", out),
+                    [Block::Tabular(table)] => self.tabular(table, "  ", out),
+                    _ => unreachable!("a loose panel holds one image or one tabular"),
+                }
+                return;
+            }
+            PanelKind::Minipage => ("minipage", false),
+            PanelKind::Subfigure(_) => ("subfigure", true),
+        };
+        let align = match panel.align {
+            VAlign::Top => 't',
+            VAlign::Center => 'c',
+            VAlign::Bottom => 'b',
+        };
+        let width = panel.width.expect("an environment names its width");
+        out.push_str(&format!(
+            "  \\begin{{{name}}}[{align}]{{{}}}\n",
+            length(width)
+        ));
+        if panel.centered {
+            out.push_str("    \\centering\n");
+        }
+        let mut from = 0;
+        for (i, block) in panel.content.iter().enumerate() {
+            if let Block::Image(image) = block {
+                self.blocks(&panel.content[from..i], true, out);
+                self.image(image, "    ", out);
+                from = i + 1;
+            }
+        }
+        self.blocks(&panel.content[from..], true, out);
+        if let Some(caption) = &panel.caption {
+            out.push_str("    \\caption{");
+            self.inlines(caption, out);
+            out.push_str("}\n");
+        }
+        for key in &panel.labels {
+            out.push_str(&format!("    \\label{{{key}}}\n"));
+        }
+        debug_assert!(letter || panel.labels.is_empty());
+        out.push_str(&format!("  \\end{{{name}}}\n"));
     }
 
     fn item(&self, item: &Item, out: &mut String) {
@@ -430,6 +490,7 @@ impl Writer<'_> {
                 Inline::Tie => out.push('~'),
                 Inline::LineBreak => out.push_str("\\\\\n"),
                 Inline::Kern(ems) => kern(*ems, out),
+                Inline::Skip(width) => out.push_str(&format!("\\hspace{{{}}}", length(*width))),
                 Inline::Math(formula, _) => {
                     out.push_str(&format!("${}$", math::ascii_form(&formula.source)));
                 }
@@ -574,10 +635,12 @@ fn any_inline(blocks: &[Block], test: &dyn Fn(&Inline) -> bool) -> bool {
         Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
             inlines.iter().any(test)
         }
-        Block::Figure {
-            caption: Some(caption),
-            ..
-        } => caption.iter().any(test),
+        Block::Figure { rows, caption, .. } => {
+            caption.iter().flatten().any(test)
+                || rows.iter().flatten().any(|panel| {
+                    panel.caption.iter().flatten().any(test) || any_inline(&panel.content, test)
+                })
+        }
         Block::Table { table, caption, .. } => {
             caption.iter().flatten().any(test) || cell_inlines(table).any(test)
         }
@@ -604,9 +667,28 @@ fn cell_inlines(table: &Table) -> impl Iterator<Item = &Inline> {
         .flat_map(|cell| cell.inlines.iter())
 }
 
+/// Whether any figure has a `subfigure`.
+fn needs_subcaption(blocks: &[Block]) -> bool {
+    blocks.iter().any(|block| match block {
+        Block::Figure { rows, .. } => rows
+            .iter()
+            .flatten()
+            .any(|panel| matches!(panel.kind, PanelKind::Subfigure(_))),
+        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+            needs_subcaption(inner)
+        }
+        Block::List { items, .. } => items.iter().any(|item| needs_subcaption(&item.blocks)),
+        _ => false,
+    })
+}
+
 /// Whether any table has a booktabs rule.
 fn needs_booktabs(blocks: &[Block]) -> bool {
     blocks.iter().any(|block| match block {
+        Block::Figure { rows, .. } => rows
+            .iter()
+            .flatten()
+            .any(|panel| needs_booktabs(&panel.content)),
         Block::Table { table, .. } | Block::Tabular(table) => table
             .rows
             .iter()
@@ -680,6 +762,25 @@ fn styled(style: Style, out: &mut String, inner: impl FnOnce(&mut String)) {
     }
     inner(out);
     out.extend(std::iter::repeat_n('}', open));
+}
+
+/// A length as `\includegraphics` and `\hspace` take it.
+fn length(width: Width) -> String {
+    match width {
+        Width::Points(points) => format!("{}bp", (points * 1000.0).round() / 1000.0),
+        Width::Line(fraction) => format!("{fraction}\\linewidth"),
+    }
+}
+
+/// The command for a space of `ems` between panels.
+fn em_gap(ems: f32) -> String {
+    if (ems - 1.0).abs() < 1e-4 {
+        "\\quad".into()
+    } else if (ems - 2.0).abs() < 1e-4 {
+        "\\qquad".into()
+    } else {
+        format!("\\hspace{{{ems}em}}")
+    }
 }
 
 fn kern(ems: f32, out: &mut String) {
@@ -764,7 +865,7 @@ mod tests {
 
     fn source(preamble: &str, body: &str) -> String {
         format!(
-            "\\documentclass{preamble}\n\\usepackage{{amsmath,amssymb,graphicx,url}}\n\
+            "\\documentclass{preamble}\n\\usepackage{{amsmath,amssymb,graphicx,subcaption,url}}\n\
              \\begin{{document}}\n{body}\n\\end{{document}}\n"
         )
     }
@@ -804,18 +905,22 @@ mod tests {
                     clean_inlines(inlines)
                 }
                 Block::Equation { formula, .. } => clean_formula(formula),
-                Block::Figure {
-                    images, caption, ..
-                } => {
-                    for image in images {
-                        image.span = 0..0;
-                        if let Some(Width::Points(w)) = &mut image.width {
-                            *w = (*w * 1000.0).round() / 1000.0;
+                Block::Figure { rows, caption, .. } => {
+                    for panel in rows.iter_mut().flatten() {
+                        round_gap(&mut panel.gap);
+                        round_width(&mut panel.width);
+                        clean_blocks(&mut panel.content);
+                        if let Some(caption) = &mut panel.caption {
+                            clean_inlines(caption);
                         }
                     }
                     if let Some(caption) = caption {
                         clean_inlines(caption);
                     }
+                }
+                Block::Image(image) => {
+                    image.span = 0..0;
+                    round_width(&mut image.width);
                 }
                 Block::Table { table, caption, .. } => {
                     clean_table(table);
@@ -840,6 +945,18 @@ mod tests {
                 }
                 Block::PageBreak => {}
             }
+        }
+    }
+
+    fn round_width(width: &mut Option<Width>) {
+        if let Some(Width::Points(w)) = width {
+            *w = (*w * 1000.0).round() / 1000.0;
+        }
+    }
+
+    fn round_gap(gap: &mut Spacing) {
+        if let Spacing::Width(Width::Points(w)) = gap {
+            *w = (*w * 1000.0).round() / 1000.0;
         }
     }
 
@@ -878,6 +995,7 @@ mod tests {
                 Inline::Ref(r) => r.span = 0..0,
                 Inline::Cite(c) => c.span = 0..0,
                 Inline::Text(_, _, span) => *span = 0..0,
+                Inline::Skip(Width::Points(w)) => *w = (*w * 1000.0).round() / 1000.0,
                 _ => {}
             }
         }
@@ -1074,6 +1192,53 @@ mod tests {
         assert!(tex.contains("\\includegraphics{c.png}"));
         assert!(tex.contains("\\usepackage{graphicx}"));
         assert!(tex.contains("  \\label{fig:a}\n\\end{figure}"));
+    }
+
+    #[test]
+    fn panels_round_trip() {
+        let body = "\\begin{figure}[t]\\centering\n\
+            \\begin{subfigure}[b]{0.48\\linewidth}\\centering\\includegraphics[width=\\linewidth]{a.png}\\caption{Left \\emph{one}.}\\label{s:a}\\end{subfigure}\n\
+            \\hfill\n\
+            \\begin{subfigure}[t]{0.48\\linewidth}\\includegraphics{b.png}\\caption{Right.}\\label{s:b}\\end{subfigure}\n\n\
+            \\begin{minipage}{4cm}Text and a \\ref{s:a}.\n\n\\begin{tabular}{l}x\\end{tabular}\\includegraphics{c.png}\\end{minipage}\\hspace{0.1\\linewidth}\n\
+            \\begin{minipage}[t]{3cm}\\centering one\\end{minipage}\n\
+            \\hspace{5mm}\\begin{tabular}{r}y\\end{tabular}\\quad\\includegraphics[width=3cm]{d.png}\n\
+            \\caption{Both.}\\label{f}\\end{figure}\n\
+            \\ref{s:b} and \\ref{f}.";
+        let tex = check(body);
+        assert!(tex.contains("\\usepackage{subcaption}"));
+        assert!(tex.contains("\\begin{subfigure}[b]{0.48\\linewidth}"));
+        assert!(tex.contains("  \\hfill\n"));
+        assert!(tex.contains("\\begin{minipage}[c]{113."));
+        assert!(tex.contains("  \\quad\n"));
+    }
+
+    #[test]
+    fn hspace_in_text_round_trips() {
+        let tex = check("a\\hspace{3mm}b\\hspace{0.2\\linewidth}c\\hspace{1.5em}d");
+        assert!(tex.contains("\\hspace{0.2\\linewidth}"));
+        assert!(tex.contains("\\hspace{1.5em}"));
+    }
+
+    #[test]
+    fn subcaption_is_loaded_for_subfigures_only() {
+        let write_of = |body: &str, packages: &str| {
+            let source = format!(
+                "\\documentclass{{article}}\n\\usepackage{{{packages}}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+            );
+            write(&build(&source), Profile::packages())
+        };
+        let minipage = "\\begin{figure}\\begin{minipage}{1cm}x\\end{minipage}\\end{figure}";
+        assert!(!write_of(minipage, "graphicx").contains("subcaption"));
+        let subfigure = "\\begin{figure}\\begin{subfigure}{1cm}x\\end{subfigure}\\end{figure}";
+        let tex = write_of(subfigure, "subcaption");
+        assert_eq!(tex.matches("\\usepackage{subcaption}").count(), 1);
+    }
+
+    #[test]
+    fn the_figures_example_round_trips() {
+        let example = include_str!("../../../examples/figures.falx");
+        round_trip(&build(example), Profile::packages());
     }
 
     #[test]

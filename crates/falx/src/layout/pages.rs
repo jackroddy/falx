@@ -16,7 +16,7 @@ pub struct Frame {
 
 // LaTeX's \lineskip, the gap between lines too tall for the
 // baselineskip, and \intextsep and \textfloatsep for 10pt
-const LINE_SKIP: f32 = 1.0;
+pub const LINE_SKIP: f32 = 1.0;
 const IN_TEXT_SEP: f32 = 12.0;
 const TEXT_FLOAT_SEP: f32 = 20.0;
 

@@ -2,6 +2,7 @@
 //! a vertical list, and the list onto pages. The dimensions are LaTeX's
 //! `article` class and its `size10.clo` to `size12.clo`.
 
+mod figure;
 mod lines;
 mod pages;
 mod paragraph;
@@ -11,10 +12,7 @@ mod table;
 use std::collections::HashMap;
 
 use crate::colour::Colour;
-use crate::doc::{
-    Bibitem, Block, Citation, Document, Image as Figure, Inline, Item, Reference, Style, Table,
-    Width,
-};
+use crate::doc::{Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
 use crate::lang::{Error, Span};
@@ -343,12 +341,17 @@ impl Setter<'_> {
             }
             Block::Figure {
                 number,
-                images,
+                rows,
                 caption,
                 ..
             } => {
-                let float = self.figure(number, images, caption.as_deref(), width, size)?;
+                let float = self.figure(number, rows, caption.as_deref(), width, size)?;
                 self.entries.push(Entry::Float(float));
+            }
+            Block::Image(image) => {
+                let centred = self.align == Align::Center;
+                let line = self.image_line(image, width, centred)?;
+                self.push_line(line, left, size);
             }
             Block::Table {
                 number,
@@ -359,7 +362,9 @@ impl Setter<'_> {
                 ..
             } => {
                 let caption = match caption {
-                    Some(text) => Some(self.caption("Table", number, text, width, size)?),
+                    Some(text) => {
+                        Some(self.caption(&format!("Table {number}:"), text, width, size)?)
+                    }
                     None => None,
                 };
                 let float =
@@ -597,74 +602,10 @@ impl Setter<'_> {
         Ok(())
     }
 
-    fn figure(
-        &mut self,
-        number: &str,
-        images: &[Figure],
-        caption: Option<&[Inline]>,
-        width: f32,
-        size: f32,
-    ) -> Result<Float, Error> {
-        let mut marks = Vec::new();
-        let mut y = 0.0;
-        let gap = size;
-        let mut row: Vec<(f32, f32, &str, &Span)> = Vec::new();
-        let flush = |row: &mut Vec<(f32, f32, &str, &Span)>, y: &mut f32, marks: &mut Vec<Mark>| {
-            if row.is_empty() {
-                return;
-            }
-            let total: f32 = row.iter().map(|r| r.0).sum::<f32>() + gap * (row.len() - 1) as f32;
-            let tallest = row.iter().map(|r| r.1).fold(0.0, f32::max);
-            let mut x = (width - total).max(0.0) / 2.0;
-            for (w, h, path, source) in row.drain(..) {
-                marks.push(Mark {
-                    x,
-                    y: *y + tallest - h,
-                    source: source.clone(),
-                    colour: Colour::BLACK,
-                    kind: Kind::Image {
-                        width: w,
-                        height: h,
-                        path: path.to_string(),
-                    },
-                });
-                x += w + gap;
-            }
-            *y += tallest;
-        };
-        for figure in images {
-            let Some(image) = self.images.get(&figure.path) else {
-                return Err(Error::new(
-                    format!("falx cannot read the image `{}`", figure.path),
-                    figure.span.clone(),
-                ));
-            };
-            let w = match figure.width {
-                Some(Width::Points(points)) => points,
-                Some(Width::Line(fraction)) => fraction * width,
-                None => image.width,
-            };
-            let h = w * image.height / image.width;
-            let used: f32 = row.iter().map(|r| r.0 + gap).sum();
-            if !row.is_empty() && used + w > width {
-                flush(&mut row, &mut y, &mut marks);
-            }
-            row.push((w, h, &figure.path, &figure.span));
-        }
-        flush(&mut row, &mut y, &mut marks);
-        if let Some(caption) = caption {
-            let (below, height) = self.caption("Figure", number, caption, width, size)?;
-            marks.extend(below.into_iter().map(|m| m.shifted(0.0, y)));
-            y += height;
-        }
-        Ok(Float { height: y, marks })
-    }
-
     // the caption's marks from its top, and its height
     fn caption(
         &self,
-        name: &str,
-        number: &str,
+        label: &str,
         caption: &[Inline],
         width: f32,
         size: f32,
@@ -674,7 +615,7 @@ impl Setter<'_> {
         // \abovecaptionskip
         y += 10.0;
         let mut inlines = vec![
-            Inline::Text(format!("{name} {number}:"), Style::default(), 0..0),
+            Inline::Text(label.to_string(), Style::default(), 0..0),
             Inline::Space,
         ];
         inlines.extend(caption.iter().cloned());

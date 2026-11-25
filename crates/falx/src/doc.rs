@@ -226,7 +226,7 @@ pub struct Panel {
     pub kind: PanelKind,
     /// The space before the panel in its row. The first panel of a row
     /// has no space before it unless this is a `Fill` or a length.
-    pub gap: Gap,
+    pub gap: Spacing,
     /// The width the environment names. A loose image or `tabular` has
     /// none and is as wide as its content.
     pub width: Option<Width>,
@@ -253,7 +253,7 @@ impl Panel {
     fn loose() -> Panel {
         Panel {
             kind: PanelKind::Loose,
-            gap: Gap::Space,
+            gap: Spacing::Space,
             width: None,
             align: VAlign::Bottom,
             centered: false,
@@ -284,7 +284,7 @@ pub enum VAlign {
 
 /// The space between two panels in a row.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Gap {
+pub enum Spacing {
     /// An interword space, from a space or a newline.
     Space,
     /// `\hfill`: the room the row has left.
@@ -1116,7 +1116,7 @@ impl Builder {
         let mut caption = None;
         // the space read since the last panel, and whether the next
         // panel starts a row
-        let mut gap = Gap::Space;
+        let mut gap = Spacing::Space;
         let mut new_row = true;
         let mut subfigures = 0u8;
         for node in nodes {
@@ -1124,7 +1124,7 @@ impl Builder {
                 Node::Space(_) => continue,
                 Node::Par(_) => {
                     new_row = true;
-                    gap = Gap::Space;
+                    gap = Spacing::Space;
                     continue;
                 }
                 Node::Command(c) if c.name == "\\" => {
@@ -1135,12 +1135,12 @@ impl Builder {
                         ));
                     }
                     new_row = true;
-                    gap = Gap::Space;
+                    gap = Spacing::Space;
                     continue;
                 }
                 Node::Command(c) if c.name == "centering" => continue,
                 Node::Command(c) if let Some(between) = space_between(c)? => {
-                    if gap != Gap::Space {
+                    if gap != Spacing::Space {
                         return Err(Error::new(
                             "falx reads one space command between panels",
                             c.span.clone(),
@@ -1158,6 +1158,8 @@ impl Builder {
                     ..Panel::loose()
                 },
                 Node::Environment(e) if e.name == "minipage" || e.name == "subfigure" => {
+                    let package = lang::environment(e.name).and_then(|s| s.package);
+                    self.needs(package, "\\begin{subfigure}", &e.span)?;
                     let letter = char::from(b'a' + subfigures % 26);
                     if e.name == "subfigure" {
                         subfigures += 1;
@@ -1190,7 +1192,7 @@ impl Builder {
                 new_row = false;
             }
             let panel = Panel {
-                gap: std::mem::replace(&mut gap, Gap::Space),
+                gap: std::mem::replace(&mut gap, Spacing::Space),
                 ..panel
             };
             rows.last_mut().expect("a row was just started").push(panel);
@@ -1634,8 +1636,8 @@ impl Builder {
             }
             "hspace" => {
                 out.push(match space_between(c)? {
-                    Some(Gap::Em(ems)) => Inline::Kern(ems),
-                    Some(Gap::Width(width)) => Inline::Skip(width),
+                    Some(Spacing::Em(ems)) => Inline::Kern(ems),
+                    Some(Spacing::Width(width)) => Inline::Skip(width),
                     _ => unreachable!("hspace is a length"),
                 });
                 return Ok(());
@@ -2027,18 +2029,23 @@ fn image(c: &Command<'_>) -> Result<Image, Error> {
 }
 
 /// The space a `\hfill`, `\hspace` or `\quad` leaves.
-fn space_between(c: &Command<'_>) -> Result<Option<Gap>, Error> {
+fn space_between(c: &Command<'_>) -> Result<Option<Spacing>, Error> {
     let gap = match c.name {
-        "hfill" => Gap::Fill,
-        "quad" => Gap::Em(1.0),
-        "qquad" => Gap::Em(2.0),
+        "hfill" => Spacing::Fill,
+        "quad" => Spacing::Em(1.0),
+        "qquad" => Spacing::Em(2.0),
         "hspace" => {
             let length = required(c, 0);
             let value = length.raw().trim();
-            let unreadable = || Error::new(format!("falx cannot read the length `{value}`"), length.span());
+            let unreadable = || {
+                Error::new(
+                    format!("falx cannot read the length `{value}`"),
+                    length.span(),
+                )
+            };
             match value.strip_suffix("em") {
-                Some(ems) => Gap::Em(ems.trim().parse().map_err(|_| unreadable())?),
-                None => Gap::Width(parse_width(value).ok_or_else(unreadable)?),
+                Some(ems) => Spacing::Em(ems.trim().parse().map_err(|_| unreadable())?),
+                None => Spacing::Width(parse_width(value).ok_or_else(unreadable)?),
             }
         }
         _ => return Ok(None),
@@ -2259,7 +2266,7 @@ mod tests {
         );
         let Block::Figure {
             number,
-            images,
+            rows,
             caption,
             labels,
         } = &d.blocks[0]
@@ -2268,8 +2275,11 @@ mod tests {
         };
         assert_eq!(number, "1");
         assert_eq!(*labels, ["fig:a"]);
-        assert_eq!(images[0].path, "a.png");
-        assert_eq!(images[0].width, Some(Width::Line(0.5)));
+        let [Block::Image(image)] = &rows[0][0].content[..] else {
+            panic!()
+        };
+        assert_eq!(image.path, "a.png");
+        assert_eq!(image.width, Some(Width::Line(0.5)));
         assert_eq!(text(caption.as_ref().unwrap()), "A plot.");
         let Block::List { ordered, items } = &d.blocks[1] else {
             panic!()
@@ -2281,6 +2291,100 @@ mod tests {
             panic!()
         };
         assert_eq!(text(inlines), "Figure~1.");
+    }
+
+    fn with_subcaption(body: &str) -> Result<Document, Error> {
+        let source = format!(
+            "\\documentclass{{article}}\n\\usepackage{{graphicx,subcaption}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+        );
+        build(&source, "1 January 2026")
+    }
+
+    #[test]
+    fn subfigures_sit_in_rows_and_are_labelled_a_b() {
+        let d = with_subcaption(
+            "\\begin{figure}\\begin{subfigure}[t]{0.4\\linewidth}\\includegraphics[width=\\linewidth]{a.png}\\caption{A.}\\label{s:a}\\end{subfigure}\n\
+             \\hfill\\begin{subfigure}{3cm}\\centering\\includegraphics{b.png}\\caption{B.}\\label{s:b}\\end{subfigure}\n\n\
+             \\begin{minipage}[b]{5cm}Some \\emph{text}.\\end{minipage}\\quad\\includegraphics{c.png}\n\
+             \\caption{Both.}\\label{f:all}\\end{figure}\n\
+             \\ref{s:a} \\ref{s:b} \\ref{f:all}",
+        )
+        .unwrap();
+        let Block::Figure { rows, labels, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*labels, ["f:all"]);
+        assert_eq!(rows.len(), 2);
+        let [a, b] = &rows[0][..] else { panic!() };
+        assert_eq!(a.kind, PanelKind::Subfigure('a'));
+        assert_eq!(a.align, VAlign::Top);
+        assert_eq!(a.width, Some(Width::Line(0.4)));
+        assert_eq!(a.labels, ["s:a"]);
+        assert_eq!(a.gap, Spacing::Space);
+        assert_eq!(b.kind, PanelKind::Subfigure('b'));
+        assert_eq!(b.gap, Spacing::Fill);
+        assert!(b.centered);
+        assert_eq!(b.align, VAlign::Center);
+        assert_eq!(b.labels, ["s:b"]);
+        let [m, i] = &rows[1][..] else { panic!() };
+        assert_eq!(m.kind, PanelKind::Minipage);
+        assert_eq!(m.align, VAlign::Bottom);
+        assert_eq!(i.kind, PanelKind::Loose);
+        assert_eq!(i.gap, Spacing::Em(1.0));
+        let Block::Paragraph { inlines, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "1a 1b 1");
+    }
+
+    #[test]
+    fn a_new_figure_restarts_the_subfigure_letters() {
+        let d = with_subcaption(
+            "\\begin{figure}\\begin{subfigure}{1cm}\\label{x}\\end{subfigure}\\end{figure}\n\
+             \\begin{figure}\\begin{subfigure}{1cm}\\label{y}\\end{subfigure}\\end{figure}\n\\ref{x} \\ref{y}",
+        )
+        .unwrap();
+        let Block::Paragraph { inlines, .. } = &d.blocks[2] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "1a 2a");
+    }
+
+    #[test]
+    fn panel_environments_are_checked() {
+        let error = |body: &str| with_subcaption(body).expect_err("an error").message;
+        assert!(error("\\begin{minipage}{1cm}x\\end{minipage}").contains("inside a `figure`"));
+        assert!(
+            error("\\begin{figure}\\begin{minipage}{1cm}\\caption{c}\\end{minipage}\\end{figure}")
+                .contains("subfigure")
+        );
+        assert!(
+            error("\\begin{figure}\\begin{minipage}[x]{1cm}a\\end{minipage}\\end{figure}")
+                .contains("`b`, `t` or `c`")
+        );
+        assert!(
+            error("\\begin{figure}\\hfill\\hfill\\includegraphics{a.png}\\end{figure}")
+                .contains("one space command")
+        );
+        let source = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\
+                      \\begin{figure}\\begin{subfigure}{1cm}\\end{subfigure}\\end{figure}\n\\end{document}";
+        let error = build(source, "today").expect_err("an error");
+        assert!(error.message.contains("usepackage{subcaption}"));
+    }
+
+    #[test]
+    fn hspace_in_text_is_a_kern_or_a_skip() {
+        let d = doc("a\\hspace{2em}b\\hspace{3mm}c\\hspace{0.5\\linewidth}d");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let skips: Vec<&Inline> = inlines
+            .iter()
+            .filter(|i| matches!(i, Inline::Kern(_) | Inline::Skip(_)))
+            .collect();
+        assert!(matches!(skips[0], Inline::Kern(e) if *e == 2.0));
+        assert!(matches!(skips[1], Inline::Skip(Width::Points(p)) if (*p - 8.51).abs() < 0.01));
+        assert!(matches!(skips[2], Inline::Skip(Width::Line(f)) if *f == 0.5));
     }
 
     #[test]

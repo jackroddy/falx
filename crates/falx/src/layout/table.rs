@@ -1,6 +1,7 @@
 //! Setting a `tabular`: column widths, row heights and rules, after
 //! LaTeX's `array` package and booktabs.
 
+use crate::colour::Colour;
 use crate::doc::{Cell, CellAlign, Column, Gap, Row as DocRow, Rule, Spec, Table, Trim, Width};
 use crate::fonts::Fonts;
 use crate::lang::{Error, Span};
@@ -74,6 +75,7 @@ fn rule(source: Span, x: f32, y: f32, width: f32, height: f32) -> Mark {
         x,
         y,
         source,
+        colour: Colour::BLACK,
         kind: Kind::Rule { width, height },
     }
 }

@@ -38,12 +38,12 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
     let height = (page.height * scale).ceil().max(1.0) as u32;
     let mut pixmap = Pixmap::new(width, height).expect("a pixmap of nonzero size");
     pixmap.fill(Color::WHITE);
-    let mut black = Paint::default();
-    black.set_color(Color::BLACK);
-    black.anti_alias = true;
 
     for mark in &page.marks {
         let (x, y) = (mark.x, mark.y);
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(mark.colour.red, mark.colour.green, mark.colour.blue, 255);
+        paint.anti_alias = true;
         match &mark.kind {
             Kind::Glyphs { glyphs, .. } => {
                 for g in glyphs {
@@ -62,13 +62,13 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
                     let s = g.size / face.units_per_em() as f32 * scale;
                     let place =
                         Transform::from_row(s, 0.0, 0.0, -s, (x + g.x) * scale, (y + g.y) * scale);
-                    pixmap.fill_path(&path, &black, FillRule::Winding, place, None);
+                    pixmap.fill_path(&path, &paint, FillRule::Winding, place, None);
                 }
             }
             Kind::Rule { width, height } => {
                 let rect = Rect::from_xywh(x * scale, y * scale, width * scale, height * scale);
                 if let Some(rect) = rect {
-                    pixmap.fill_rect(rect, &black, Transform::identity(), None);
+                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
                 }
             }
             Kind::Image {

@@ -1,5 +1,6 @@
 pub mod bib;
 pub mod cite;
+pub mod colour;
 pub mod doc;
 pub mod fonts;
 pub mod image;

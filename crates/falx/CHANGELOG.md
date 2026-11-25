@@ -55,10 +55,33 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   booktabs rule widths and spaces. `layout::layout_with_warnings` also
   returns a `Warning` for each table wider than the text.
 
+- Text colour with xcolor. `\textcolor{name}{text}` colours its text and
+  `\color{name}` colours the rest of its group. `\definecolor` takes
+  `HTML`, `rgb` and `RGB` and works in the preamble or the body. Names
+  are xcolor's base colours and mixes such as `red!30!blue`. Math, rules
+  and citations take the colour of the text around them.
+- `colour::Colour`, `doc::Style::colour` and `layout::Mark::colour`. The
+  PDF and raster renderers draw each mark in its colour.
+  `doc::Inline::Math` carries the colour of its text.
+- `latex::write` writes `\textcolor`, one for each run of one colour, and
+  a `\definecolor` for each colour that is not an xcolor name. It loads
+  xcolor only when a colour is used.
+- Upright Greek from upgreek, `\upalpha` to `\upomega` and `\Upalpha`
+  to `\Upomega`. falx rejects them without `\usepackage{upgreek}`.
+- Typed Unicode Greek and symbols in math, such as `α`, `≤`, `×`, `→` and
+  `∈`, read as the command they stand for. `latex::write` writes the
+  command, so pdflatex reads the output.
+- Math commands `\mathsf`, `\mathtt`, `\boldsymbol`, `\textrm`, `\textbf`,
+  `\textit` and `\texttt` in text faces, `\bmod`, `\mod` and `\pmod`.
+- `math::ascii_form` and `math::package`.
+- `examples/colour.falx` shows colour, Greek and the new math fonts.
+
 ### Changed
 
 - `layout::Mark` is a struct with `x`, `y`, `source` and a `kind`. The
   glyphs, rule or image it draws moved to `layout::Kind`.
+- `doc::Inline::Math` holds a formula and its colour, and `layout::Mark`
+  has a `colour`.
 
 ## [0.1.0] - 2026-11-24
 

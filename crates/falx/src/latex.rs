@@ -1,9 +1,14 @@
 //! Writes a `Document` as a LaTeX source file.
 
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+
+use crate::colour::Colour;
 use crate::doc::{
     Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline, Item, Row, Rule, Spec,
     Style, Table, Width,
 };
+use crate::math;
 
 /// Which package forms the LaTeX takes where a construct has a plain form
 /// and a package form.
@@ -66,8 +71,10 @@ impl Writer<'_> {
             document.size
         ));
         let mut packages = document.packages.clone();
+        let colours = self.colours();
         for (needed, name) in [
             (self.needs_graphicx(), "graphicx"),
+            (!colours.is_empty(), "xcolor"),
             (self.needs_amsmath(), "amsmath"),
             (self.needs_url(), "url"),
             (needs_booktabs(&self.document.blocks), "booktabs"),
@@ -81,6 +88,13 @@ impl Writer<'_> {
         }
         for package in packages {
             out.push_str(&format!("\\usepackage{{{package}}}\n"));
+        }
+        for colour in colours.iter().filter(|c| c.name().is_none()) {
+            out.push_str(&format!(
+                "\\definecolor{{{}}}{{HTML}}{{{}}}\n",
+                colour_name(*colour),
+                colour.hex()
+            ));
         }
         if let Some(Block::Title {
             title,
@@ -105,6 +119,18 @@ impl Writer<'_> {
             self.inlines(date, out);
             out.push_str("}\n");
         }
+    }
+
+    /// The colours the text uses, other than black.
+    fn colours(&self) -> BTreeSet<Colour> {
+        let found = RefCell::new(BTreeSet::new());
+        any_inline(&self.document.blocks, &|inline| {
+            if let Some(colour) = tint(inline) {
+                found.borrow_mut().insert(colour);
+            }
+            false
+        });
+        found.into_inner()
     }
 
     fn needs_graphicx(&self) -> bool {
@@ -315,7 +341,7 @@ impl Writer<'_> {
     }
 
     fn equation(&self, numbered: bool, formula: &Formula, labels: &[String], out: &mut String) {
-        let source = formula.source.trim();
+        let source = math::ascii_form(formula.source.trim());
         if numbered {
             out.push_str(&format!("\\begin{{equation}}\n  {source}\n"));
             labels_on_lines(labels, out);
@@ -355,7 +381,38 @@ impl Writer<'_> {
         }
     }
 
+    /// Write inlines, with one `\textcolor` around each run of one colour.
     fn inlines(&self, inlines: &[Inline], out: &mut String) {
+        let mut at = 0;
+        while at < inlines.len() {
+            let Some(colour) = tint(&inlines[at]) else {
+                let end = inlines[at..]
+                    .iter()
+                    .position(|i| tint(i).is_some())
+                    .map_or(inlines.len(), |p| at + p);
+                self.uncoloured(&inlines[at..end], out);
+                at = end;
+                continue;
+            };
+            // the run ends at the last inline of its colour before one
+            // of another colour, and spaces between are inside it
+            let mut end = at + 1;
+            for (i, inline) in inlines.iter().enumerate().skip(at + 1) {
+                match colour_of(inline) {
+                    Some(other) if other != colour => break,
+                    Some(_) => end = i + 1,
+                    None => {}
+                }
+            }
+            out.push_str(&format!("\\textcolor{{{}}}{{", colour_name(colour)));
+            self.uncoloured(&inlines[at..end], out);
+            out.push('}');
+            at = end;
+        }
+    }
+
+    /// Write inlines, leaving out their colour.
+    fn uncoloured(&self, inlines: &[Inline], out: &mut String) {
         for inline in inlines {
             match inline {
                 Inline::Text(text, style, _) => match self.url(inline) {
@@ -373,7 +430,9 @@ impl Writer<'_> {
                 Inline::Tie => out.push('~'),
                 Inline::LineBreak => out.push_str("\\\\\n"),
                 Inline::Kern(ems) => kern(*ems, out),
-                Inline::Math(formula) => out.push_str(&format!("${}$", formula.source)),
+                Inline::Math(formula, _) => {
+                    out.push_str(&format!("${}$", math::ascii_form(&formula.source)));
+                }
                 Inline::Ref(r) => self.reference(&r.key, r.paren, r.style, out),
                 Inline::Cite(c) => self.citation(c, out),
             }
@@ -439,6 +498,31 @@ impl Writer<'_> {
             (true, false) => out.push_str(&format!("(\\ref{{{key}}})")),
             (false, _) => out.push_str(&format!("\\ref{{{key}}}")),
         });
+    }
+}
+
+/// The colour of an inline that has one: text, a reference or a formula.
+fn colour_of(inline: &Inline) -> Option<Colour> {
+    match inline {
+        Inline::Text(_, style, _) => Some(style.colour),
+        Inline::Ref(r) => Some(r.style.colour),
+        Inline::Cite(c) => Some(c.style.colour),
+        Inline::Math(_, colour) => Some(*colour),
+        _ => None,
+    }
+}
+
+/// The colour of an inline when it is not black.
+fn tint(inline: &Inline) -> Option<Colour> {
+    colour_of(inline).filter(|c| *c != Colour::BLACK)
+}
+
+/// The name a colour takes in the LaTeX: its xcolor name, or one that
+/// the preamble defines from its hex digits.
+fn colour_name(colour: Colour) -> String {
+    match colour.name() {
+        Some(name) => name.to_string(),
+        None => format!("falx{}", colour.hex()),
     }
 }
 
@@ -790,7 +874,7 @@ mod tests {
     fn clean_inlines(inlines: &mut [Inline]) {
         for inline in inlines {
             match inline {
-                Inline::Math(formula) => clean_formula(formula),
+                Inline::Math(formula, _) => clean_formula(formula),
                 Inline::Ref(r) => r.span = 0..0,
                 Inline::Cite(c) => c.span = 0..0,
                 Inline::Text(_, _, span) => *span = 0..0,
@@ -801,7 +885,7 @@ mod tests {
 
     fn clean_formula(formula: &mut Formula) {
         formula.start = 0;
-        formula.source = formula.source.trim().to_string();
+        formula.source = math::ascii_form(formula.source.trim()).into_owned();
     }
 
     /// Write the document, build the result, and check that it is the
@@ -1071,6 +1155,33 @@ mod tests {
     }
 
     #[test]
+    fn a_coloured_citation_round_trips_and_is_drawn_in_its_colour() {
+        let source = "\\documentclass{article}\n\\usepackage{natbib,xcolor}\n\\begin{document}\n\
+            See \\textcolor{red}{\\cite{a} and \\citep{b}} and \\cite{c}.\n\
+            \\bibliography{one}\n\\end{document}\n";
+        let mut document = doc::build(source, TODAY).unwrap();
+        cite::resolve(&mut document, &bibs()).unwrap();
+        let tex = write(&document, Profile::packages());
+        assert!(tex.contains("\\textcolor{red}{\\cite{a} and \\citep{b}} and \\cite{c}"));
+        let mut again = build(&tex);
+        cite::resolve(&mut again, &bibs()).unwrap();
+        let (mut original, mut rebuilt) = (document.clone(), again);
+        clean(&mut original);
+        clean(&mut rebuilt);
+        assert_eq!(original, rebuilt, "\n{tex}");
+
+        let fonts = crate::fonts::Fonts::embedded();
+        let pages = crate::layout::layout(&document, &fonts, &HashMap::new()).unwrap();
+        let red = pages[0]
+            .marks
+            .iter()
+            .filter(|m| m.colour == Colour::new(255, 0, 0))
+            .count();
+        // "[1]", " and ", "[2]" each set glyphs; the other text is black
+        assert!(red >= 2, "{red} red marks");
+    }
+
+    #[test]
     fn plain_latex_writes_cite_for_every_citation() {
         let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
             \\citep{a} \\citet[p.~3]{a,b} \\citep[see][]{c}\n\\bibliography{one}\n\\end{document}\n";
@@ -1191,6 +1302,128 @@ mod tests {
         assert_eq!(kerned(1.0), "\\quad{}");
         assert_eq!(kerned(2.0), "\\qquad{}");
         assert_eq!(kerned(0.5), "\\hspace{0.5em}");
+    }
+
+    fn coloured_source(body: &str) -> String {
+        format!(
+            "\\documentclass{{article}}\n\\usepackage{{xcolor,upgreek}}\n\
+             \\definecolor{{brand}}{{HTML}}{{FF8040}}\n\
+             \\begin{{document}}\n{body}\n\\end{{document}}\n"
+        )
+    }
+
+    fn check_coloured(body: &str) -> String {
+        let document = build(&coloured_source(body));
+        round_trip(&document, Profile::packages())
+    }
+
+    #[test]
+    fn colours_round_trip_with_one_textcolor_for_each_run() {
+        let tex = check_coloured(
+            "\\textcolor{red}{a \\textbf{b}} c \\textcolor{red}{d} \\textcolor{red}{e}\\quad \
+             \\textcolor{red}{f}\n\n\
+             \\textcolor{red}{g} \\textcolor{blue}{h} \\textcolor{red}{i}\n\n\
+             {\\color{brand} j $x$ \\ref{s}} \\textcolor{white}{k} \\textcolor{black}{l}\n\
+             \\section{S}\\label{s}",
+        );
+        assert!(
+            tex.contains("\\textcolor{red}{a \\textbf{b}} c \\textcolor{red}{d e\\quad{}f}\n"),
+            "{tex}"
+        );
+        assert!(tex.contains("\\textcolor{red}{g} \\textcolor{blue}{h} \\textcolor{red}{i}\n"));
+        assert!(tex.contains("\\textcolor{falxFF8040}{j $x$ \\ref{s}} \\textcolor{white}{k} l\n"));
+        assert!(tex.contains("\\definecolor{falxFF8040}{HTML}{FF8040}\n"));
+        assert_eq!(tex.matches("\\definecolor").count(), 1);
+        assert_eq!(tex.matches("\\usepackage{xcolor").count(), 1);
+    }
+
+    #[test]
+    fn colours_round_trip_in_every_kind_of_text() {
+        let tex = check_coloured(
+            "\\begin{figure}\\caption{\\textcolor{red}{Cap}}\\end{figure}\n\
+             \\begin{itemize}\\item[\\textcolor{blue}{L}] \\textcolor{red}{Item}\\end{itemize}\n\
+             \\begin{tabular}{ll}\\textcolor{red}{a} & \\multicolumn{1}{c}{\\textcolor{blue}{b}}\\end{tabular}\n\
+             \\textcolor[rgb]{0.5,0,1}{mixed} \\textcolor{red!30!blue}{mix}",
+        );
+        assert!(tex.contains("\\caption{\\textcolor{red}{Cap}}"));
+        assert!(tex.contains("\\item[\\textcolor{blue}{L}] \\textcolor{red}{Item}"));
+        assert!(tex.contains("\\textcolor{red}{a} & \\multicolumn{1}{c}{\\textcolor{blue}{b}}"));
+        assert!(tex.contains("\\definecolor{falx8000FF}{HTML}{8000FF}\n"));
+        assert!(tex.contains("\\definecolor{falx4D00B3}{HTML}{4D00B3}\n"));
+    }
+
+    #[test]
+    fn a_coloured_title_is_written_after_its_definitions() {
+        let source = coloured_source("\\maketitle").replace(
+            "\\begin{document}",
+            "\\title{\\textcolor{brand}{T}}\n\\begin{document}",
+        );
+        let tex = round_trip(&build(&source), Profile::plain());
+        let define = tex.find("\\definecolor").unwrap();
+        assert!(define < tex.find("\\title{\\textcolor{falxFF8040}{T}}").unwrap());
+    }
+
+    #[test]
+    fn xcolor_and_definitions_are_written_only_for_colours_in_use() {
+        let source = "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n";
+        let tex = write(&build(source), Profile::packages());
+        assert!(!tex.contains("xcolor") && !tex.contains("definecolor"));
+
+        let mut document = build(source);
+        let text = |colour| {
+            Inline::Text(
+                "x".into(),
+                Style {
+                    colour,
+                    ..Style::default()
+                },
+                0..0,
+            )
+        };
+        document.blocks.push(Block::Paragraph {
+            indent: true,
+            inlines: vec![text(Colour::new(255, 0, 0)), text(Colour::BLACK)],
+        });
+        let tex = write(&document, Profile::plain());
+        assert!(tex.contains("\\usepackage{xcolor}\n\n\\begin{document}"));
+        assert!(tex.contains("\\textcolor{red}{x}x"));
+        assert!(!tex.contains("\\definecolor"));
+    }
+
+    #[test]
+    fn typed_unicode_math_is_written_as_commands() {
+        let tex = check("Text $α ≤ β$, $x−y·z$ and $∑_i αx$.\n\\[ x → y ∈ S \\]");
+        assert!(tex.contains("$\\alpha \\le \\beta$"));
+        assert!(tex.contains("$x-y\\cdot z$"));
+        assert!(tex.contains("$\\sum_i \\alpha x$"));
+        assert!(tex.contains("\\[\n  x \\to y \\in S\n\\]"));
+        assert!(tex.is_ascii());
+    }
+
+    #[test]
+    fn unicode_greek_in_text_is_written_as_is() {
+        let tex = check("Greek \u{3b1}\u{3b2}\u{3b3} in text and $\u{3b1}$ in math.");
+        assert!(tex.contains("Greek \u{3b1}\u{3b2}\u{3b3} in text and $\\alpha$ in math."));
+    }
+
+    #[test]
+    fn new_math_commands_round_trip() {
+        let tex = check_coloured(
+            "$\\upalpha \\Upgamma \\mathtt{GLY}_{\\mathsf{ab}} \\boldsymbol{x\\alpha}$ \
+             $\\text{a} \\textrm{b} \\textbf{c} \\textit{d} \\texttt{e\\_f} \\operatorname{tr}$ \
+             $a \\bmod b \\pmod{c} \\mod d \\, \\; \\: \\! \\quad x$",
+        );
+        assert!(tex.contains("\\usepackage{xcolor}\n\\usepackage{upgreek}\n"));
+        assert!(tex.contains("\\mathtt{GLY}_{\\mathsf{ab}}"));
+    }
+
+    #[test]
+    fn every_math_command_in_the_tables_round_trips() {
+        let all = crate::math::command_names()
+            .map(|name| format!("\\{name} x"))
+            .collect::<Vec<_>>()
+            .join(" ");
+        check_coloured(&format!("${all}$"));
     }
 
     #[test]

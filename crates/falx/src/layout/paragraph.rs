@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 
+use crate::colour::Colour;
 use crate::doc::{Inline, Style};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
@@ -103,7 +104,7 @@ pub fn set(
                 push(fil, None);
                 push(penalty(FORCED), None);
             }
-            Inline::Math(formula) => {
+            Inline::Math(formula, colour) => {
                 let set = math::layout(fonts, &formula.source, false, size).map_err(|e| {
                     Error::new(
                         e.message,
@@ -113,7 +114,7 @@ pub fn set(
                 let width = set.width;
                 let (height, depth) = (set.height, set.depth);
                 let piece = Piece {
-                    marks: math_marks(set, formula.span()),
+                    marks: math_marks(set, formula.span(), *colour),
                     height,
                     depth,
                 };
@@ -201,12 +202,13 @@ fn words_of_citations(inlines: &[Inline]) -> Cow<'_, [Inline]> {
 }
 
 /// The marks of a formula, relative to its start on the baseline.
-pub fn math_marks(set: MathBox, source: Span) -> Vec<Mark> {
+pub fn math_marks(set: MathBox, source: Span, colour: Colour) -> Vec<Mark> {
     let mut marks = Vec::with_capacity(1 + set.rules.len());
     marks.push(Mark {
         x: 0.0,
         y: 0.0,
         source: source.clone(),
+        colour,
         kind: Kind::Glyphs {
             glyphs: set.glyphs,
             text: set.text,
@@ -217,6 +219,7 @@ pub fn math_marks(set: MathBox, source: Span) -> Vec<Mark> {
             x: rule.x,
             y: rule.y,
             source: source.clone(),
+            colour,
             kind: Kind::Rule {
                 width: rule.width,
                 height: rule.height,
@@ -251,6 +254,7 @@ fn text_box(fonts: &Fonts, size: f32, text: &str, style: Style, source: &Span) -
             x: 0.0,
             y: 0.0,
             source: source.clone(),
+            colour: style.colour,
             kind: Kind::Glyphs {
                 glyphs: shaped.glyphs,
                 text: shaped.text,

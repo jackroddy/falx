@@ -299,7 +299,7 @@ impl Setter<'_> {
             Nucleus::Empty => MathBox::default(),
             Nucleus::Char(c) => self.glyph(self.font.glyph(*c), self.em(mode), Some(*c)),
             Nucleus::LargeOp(c) => self.large_op(*c, mode),
-            Nucleus::Text(text) => self.text(text, mode),
+            Nucleus::Text(text, face) => self.text(text, *face, mode),
             Nucleus::Group(list) => self.list(list, mode),
             Nucleus::Frac(num, den) => self.fraction(num, den, mode),
             Nucleus::Sqrt { index, radicand } => self.radical(index.as_deref(), radicand, mode),
@@ -336,11 +336,11 @@ impl Setter<'_> {
         }
     }
 
-    /// `text` set upright in the regular face.
-    fn text(&self, text: &str, mode: Mode) -> MathBox {
+    /// `text` set upright in `face`.
+    fn text(&self, text: &str, face: Face, mode: Mode) -> MathBox {
         let em = self.em(mode);
-        let shaped = text::shape(self.fonts, Face::Regular, em, text);
-        let face = self.fonts.typeface(Face::Regular).face();
+        let shaped = text::shape(self.fonts, face, em, text);
+        let face = self.fonts.typeface(face).face();
         let scale = em / face.units_per_em() as f32;
         let (mut height, mut depth) = (0.0f32, 0.0f32);
         for g in &shaped.glyphs {
@@ -838,6 +838,40 @@ mod tests {
         assert!(b.glyphs.iter().all(|g| g.face == Face::Regular));
         let b = set("x");
         assert!(b.glyphs.iter().all(|g| g.face == Face::Math));
+    }
+
+    #[test]
+    fn text_commands_are_set_in_their_faces() {
+        for (src, face) in [
+            (r"\textrm{ab}", Face::Regular),
+            (r"\textbf{ab}", Face::Bold),
+            (r"\textit{ab}", Face::Italic),
+            (r"\texttt{ab}", Face::Mono),
+        ] {
+            let b = set(src);
+            assert_eq!(b.glyphs.len(), 2, "{src}");
+            assert!(b.glyphs.iter().all(|g| g.face == face), "{src}");
+        }
+    }
+
+    #[test]
+    fn mono_and_sans_alphabets_are_glyphs_of_the_math_font() {
+        let italic = set("ab");
+        for src in [r"\mathtt{ab}", r"\mathsf{ab}"] {
+            let b = set(src);
+            assert!(b.glyphs.iter().all(|g| g.face == Face::Math), "{src}");
+            assert_ne!(b.glyphs[0].id, italic.glyphs[0].id, "{src}");
+        }
+        assert_ne!(
+            set(r"\mathtt{a}").glyphs[0].id,
+            set(r"\mathsf{a}").glyphs[0].id
+        );
+    }
+
+    #[test]
+    fn upright_greek_is_not_the_italic_glyph() {
+        assert_ne!(set(r"\upalpha").glyphs[0].id, set(r"\alpha").glyphs[0].id);
+        assert_eq!(set(r"\Upgamma").glyphs[0].id, set(r"\Gamma").glyphs[0].id);
     }
 
     #[test]

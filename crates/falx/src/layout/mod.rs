@@ -10,6 +10,7 @@ mod table;
 
 use std::collections::HashMap;
 
+use crate::colour::Colour;
 use crate::doc::{
     Bibitem, Block, Citation, Document, Image as Figure, Inline, Item, Reference, Style, Table,
     Width,
@@ -38,6 +39,8 @@ pub struct Mark {
     /// The bytes of the source this mark sets. Marks that falx adds,
     /// such as page numbers, have an empty span.
     pub source: Span,
+    /// The colour of the glyphs or the rule. An image ignores it.
+    pub colour: Colour,
     pub kind: Kind,
 }
 
@@ -64,6 +67,7 @@ impl Mark {
             x,
             y,
             source,
+            colour: Colour::BLACK,
             kind: Kind::Glyphs { glyphs, text },
         }
     }
@@ -307,10 +311,11 @@ impl Setter<'_> {
                 })?;
                 let (height, depth) = (set.height, set.depth);
                 let x = left + (width - set.width) / 2.0;
-                let mut marks: Vec<Mark> = paragraph::math_marks(set, formula.span())
-                    .into_iter()
-                    .map(|m| m.shifted(x, 0.0))
-                    .collect();
+                let mut marks: Vec<Mark> =
+                    paragraph::math_marks(set, formula.span(), Colour::BLACK)
+                        .into_iter()
+                        .map(|m| m.shifted(x, 0.0))
+                        .collect();
                 if let Some(number) = number {
                     let shaped =
                         text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
@@ -616,6 +621,7 @@ impl Setter<'_> {
                     x,
                     y: *y + tallest - h,
                     source: source.clone(),
+                    colour: Colour::BLACK,
                     kind: Kind::Image {
                         width: w,
                         height: h,

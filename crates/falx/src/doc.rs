@@ -4,7 +4,9 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use crate::colour::Colour;
 use crate::lang::{self, Arg, Body, Command, Environment, Error, Math, Node, Span};
+use crate::math;
 
 /// A typeset-ready document.
 #[derive(Clone, Debug, PartialEq)]
@@ -434,7 +436,8 @@ pub enum Inline {
     LineBreak,
     /// Fixed space that does not break, in ems.
     Kern(f32),
-    Math(Formula),
+    /// A formula in the colour of the text around it.
+    Math(Formula, Colour),
     /// A `\ref` or `\eqref`.
     Ref(Reference),
     /// A `\cite`, `\citep` or `\citet`.
@@ -458,11 +461,12 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    pub colour: Colour,
 }
 
 /// The packages falx implements. A document may load only these.
 const PACKAGES: &[&str] = &[
-    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs", "natbib",
+    "amsmath", "amssymb", "graphicx", "url", "hyperref", "booktabs", "natbib", "xcolor", "upgreek",
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -493,13 +497,15 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
             }
             Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
             Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
+            Node::Command(c) if c.name == "definecolor" => builder.define_colour(c)?,
             Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
                 builder.meta(c)?;
             }
             Node::Environment(e) if e.name == "document" && body.is_none() => body = Some(e),
             node => {
                 return Err(Error::new(
-                    "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\title`, \
+                    "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\definecolor`, \
+                     `\\title`, \
                      `\\author` and `\\date` may come before `\\begin{document}`",
                     node.span(),
                 ));
@@ -531,6 +537,8 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
 struct Builder {
     today: String,
     packages: Vec<String>,
+    /// The colours `\definecolor` has defined, by name.
+    colours: HashMap<String, Colour>,
     title: Option<Vec<Inline>>,
     authors: Vec<Vec<Inline>>,
     date: Option<Vec<Inline>>,
@@ -626,6 +634,49 @@ impl Builder {
         Ok(())
     }
 
+    fn define_colour(&mut self, c: &Command<'_>) -> Result<(), Error> {
+        self.needs(Some("xcolor"), "\\definecolor", &c.span)?;
+        let (name, model, spec) = (required(c, 0), required(c, 1), required(c, 2));
+        let colour = Colour::define(model.raw().trim(), spec.raw().trim())
+            .map_err(|message| Error::new(message, spec.span()))?;
+        self.colours.insert(name.raw().trim().to_string(), colour);
+        Ok(())
+    }
+
+    /// The colour `\textcolor` or `\color` names, from its optional model
+    /// and its required colour.
+    fn colour(&self, model: Option<&Arg<'_>>, spec: &Arg<'_>) -> Result<Colour, Error> {
+        let spec_text = spec.raw().trim();
+        match model {
+            Some(model) => Colour::define(model.raw().trim(), spec_text),
+            None => Colour::parse(spec_text, &self.colours),
+        }
+        .map_err(|message| Error::new(message, spec.span()))
+    }
+
+    /// Check that the packages the formula's commands need are loaded.
+    fn check_math(&self, formula: &Formula) -> Result<(), Error> {
+        let source = &formula.source;
+        let mut chars = source.char_indices();
+        while let Some((at, c)) = chars.next() {
+            if c != '\\' {
+                continue;
+            }
+            let name: String = source[at + 1..]
+                .chars()
+                .take_while(char::is_ascii_alphabetic)
+                .collect();
+            if name.is_empty() {
+                // `\\`, `\{` and the like name no package
+                chars.next();
+            } else if let Some(package) = math::package(&name) {
+                let span = formula.start + at..formula.start + at + 1 + name.len();
+                self.needs(Some(package), &format!("\\{name}"), &span)?;
+            }
+        }
+        Ok(())
+    }
+
     fn meta(&mut self, c: &Command<'_>) -> Result<(), Error> {
         let Some(Arg::Nodes(nodes, _)) = &c.args[0] else {
             unreachable!("title, author and date take text")
@@ -709,7 +760,7 @@ impl Builder {
                 },
                 Node::Math(m) if m.display => {
                     close(&mut open, &mut blocks);
-                    blocks.push(self.equation(m, false));
+                    blocks.push(self.equation(m, false)?);
                     open.indent = false;
                 }
                 Node::Environment(e) => {
@@ -842,7 +893,12 @@ impl Builder {
         }))
     }
 
-    fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Block {
+    fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Result<Block, Error> {
+        let formula = Formula {
+            source: m.formula.clone(),
+            start: m.formula_start,
+        };
+        self.check_math(&formula)?;
         let number = numbered.then(|| {
             self.equations += 1;
             self.current = self.equations.to_string();
@@ -852,14 +908,11 @@ impl Builder {
         for label in &m.labels {
             self.add_label(label.name);
         }
-        Block::Equation {
+        Ok(Block::Equation {
             number,
-            formula: Formula {
-                source: m.formula.clone(),
-                start: m.formula_start,
-            },
+            formula,
             labels: Vec::new(),
-        }
+        })
     }
 
     fn environment(&mut self, e: &Environment<'_>, style: Style) -> Result<Block, Error> {
@@ -878,7 +931,7 @@ impl Builder {
                         label.span.clone(),
                     ));
                 }
-                return Ok(self.equation(m, numbered));
+                return self.equation(m, numbered);
             }
             Body::Nodes(nodes) => nodes,
         };
@@ -1179,10 +1232,28 @@ impl Builder {
 
     fn inlines(&mut self, nodes: &[Node<'_>], style: Style) -> Result<Vec<Inline>, Error> {
         let mut inlines = Vec::new();
-        for node in nodes {
-            self.inline(node, style, &mut inlines)?;
-        }
+        self.run(nodes, style, &mut inlines)?;
         Ok(trim(inlines))
+    }
+
+    /// Read `nodes` as inlines. A `\color` among them sets the colour of
+    /// the nodes after it, as it does to the rest of its group in LaTeX.
+    fn run(
+        &mut self,
+        nodes: &[Node<'_>],
+        mut style: Style,
+        out: &mut Vec<Inline>,
+    ) -> Result<(), Error> {
+        for node in nodes {
+            match node {
+                Node::Command(c) if c.name == "color" => {
+                    self.needs(Some("xcolor"), "\\color", &c.span)?;
+                    style.colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                }
+                node => self.inline(node, style, out)?,
+            }
+        }
+        Ok(())
     }
 
     fn inline(
@@ -1207,15 +1278,15 @@ impl Builder {
                 }
                 out.push(Inline::Tie);
             }
-            Node::Group(nodes, _) => {
-                for node in nodes {
-                    self.inline(node, style, out)?;
-                }
+            Node::Group(nodes, _) => self.run(nodes, style, out)?,
+            Node::Math(m) if !m.display => {
+                let formula = Formula {
+                    source: m.formula.clone(),
+                    start: m.formula_start,
+                };
+                self.check_math(&formula)?;
+                out.push(Inline::Math(formula, style.colour));
             }
-            Node::Math(m) if !m.display => out.push(Inline::Math(Formula {
-                source: m.formula.clone(),
-                start: m.formula_start,
-            })),
             Node::Command(c) => self.inline_command(c, style, out)?,
             node => {
                 return Err(Error::new(
@@ -1262,12 +1333,26 @@ impl Builder {
             let Some(Arg::Nodes(nodes, _)) = &c.args[0] else {
                 unreachable!("style commands take text")
             };
-            for node in nodes {
-                self.inline(node, styled, out)?;
-            }
-            return Ok(());
+            return self.run(nodes, styled, out);
         }
         let text = match c.name {
+            "textcolor" => {
+                let colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                let Some(Arg::Nodes(nodes, _)) = &c.args[2] else {
+                    unreachable!("textcolor takes text")
+                };
+                return self.run(nodes, Style { colour, ..style }, out);
+            }
+            "color" => {
+                return Err(Error::new(
+                    "falx reads `\\color` only inside a group, as in `{\\color{red} text}`",
+                    c.span.clone(),
+                ));
+            }
+            "definecolor" => {
+                self.define_colour(c)?;
+                return Ok(());
+            }
             "%" | "&" | "#" | "_" | "$" | "{" | "}" => c.name,
             "ldots" | "dots" => "…",
             "textbackslash" => "\\",
@@ -1783,7 +1868,7 @@ mod tests {
                 Inline::Ref(r) if r.paren => format!("({})", r.number),
                 Inline::Ref(r) => r.number.clone(),
                 Inline::Cite(c) => format!("<{}>", c.keys.join(",")),
-                Inline::Math(f) => format!("${}$", f.source),
+                Inline::Math(f, _) => format!("${}$", f.source),
             })
             .collect()
     }
@@ -2247,6 +2332,189 @@ mod tests {
             table_error("\\hline"),
             "2:17: `\\hline` does not belong inside a line of text"
         );
+    }
+
+    fn coloured_source(body: &str) -> String {
+        format!(
+            "\\documentclass{{article}}\n\\usepackage{{xcolor,upgreek}}\n\
+             \\definecolor{{brand}}{{HTML}}{{FF8000}}\n\
+             \\begin{{document}}\n{body}\n\\end{{document}}\n"
+        )
+    }
+
+    fn coloured(body: &str) -> Document {
+        let source = coloured_source(body);
+        build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)))
+    }
+
+    /// The text and colour of each run of text in the first paragraph.
+    fn runs(d: &Document) -> Vec<(String, Colour)> {
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!("expected a paragraph")
+        };
+        inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, style, _) => Some((t.clone(), style.colour)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const RED: Colour = Colour::new(255, 0, 0);
+    const BLUE: Colour = Colour::new(0, 0, 255);
+
+    #[test]
+    fn textcolor_colours_its_text_only() {
+        let d = coloured("a \\textcolor{red}{b \\textbf{c}} d");
+        assert_eq!(
+            runs(&d),
+            [
+                ("a".into(), Colour::BLACK),
+                ("b".into(), RED),
+                ("c".into(), RED),
+                ("d".into(), Colour::BLACK)
+            ]
+        );
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Inline::Text(_, bold, _) = &inlines[4] else {
+            panic!()
+        };
+        assert!(bold.bold && bold.colour == RED);
+    }
+
+    #[test]
+    fn color_colours_the_rest_of_its_group() {
+        let d = coloured("a {b \\color{blue} c {\\color{red} d} e} f");
+        assert_eq!(
+            runs(&d),
+            [
+                ("a".into(), Colour::BLACK),
+                ("b".into(), Colour::BLACK),
+                ("c".into(), BLUE),
+                ("d".into(), RED),
+                ("e".into(), BLUE),
+                ("f".into(), Colour::BLACK)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_colour_applies_in_captions_cells_and_references() {
+        let d = coloured(
+            "\\begin{figure}\\caption{\\textcolor{red}{Cap}}\\label{f}\\end{figure}\n\
+             \\textcolor{blue}{\\ref{f}}",
+        );
+        let Block::Figure { caption, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Some(Inline::Text(_, style, _)) = caption.as_ref().and_then(|c| c.last()) else {
+            panic!()
+        };
+        assert_eq!(style.colour, RED);
+        let Block::Paragraph { inlines, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        let Inline::Ref(r) = &inlines[0] else {
+            panic!()
+        };
+        assert_eq!(r.style.colour, BLUE);
+    }
+
+    #[test]
+    fn definecolor_works_in_the_preamble_and_the_body() {
+        let d = coloured(
+            "\\definecolor{grey}{rgb}{0.2,0.2,0.2}\\textcolor{brand}{a}\\textcolor{grey}{b}\
+             \\textcolor{brand!50!black}{c}\\textcolor[HTML]{00FF00}{d}\\textcolor[RGB]{0,0,255}{e}",
+        );
+        let colours: Vec<Colour> = runs(&d).into_iter().map(|r| r.1).collect();
+        assert_eq!(
+            colours,
+            [
+                Colour::new(255, 128, 0),
+                Colour::new(51, 51, 51),
+                Colour::new(128, 64, 0),
+                Colour::new(0, 255, 0),
+                BLUE,
+            ]
+        );
+    }
+
+    #[test]
+    fn math_takes_the_colour_of_its_text() {
+        let d = coloured("\\textcolor{red}{$x$} {\\color{blue} $y$} $z$");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let colours: Vec<Colour> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Math(_, colour) => Some(*colour),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(colours, [RED, BLUE, Colour::BLACK]);
+    }
+
+    #[test]
+    fn colour_mistakes_say_what_is_wrong() {
+        let message = |body: &str| error(&coloured_source(body));
+        assert_eq!(
+            message("\\textcolor{mauve}{a}"),
+            "5:11: falx does not know the colour `mauve`; `\\definecolor` defines it"
+        );
+        assert_eq!(
+            message("\\color{red} a"),
+            "5:1: falx reads `\\color` only inside a group, as in `{\\color{red} text}`"
+        );
+        assert_eq!(
+            message("\\definecolor{c}{HTML}{12} a"),
+            "5:22: `12` is not six hex digits"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\\begin{document}\\textcolor{red}{a}\\end{document}"),
+            "1:40: `\\textcolor` needs `\\usepackage{xcolor}`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\\definecolor{a}{HTML}{000000}"),
+            "1:24: `\\definecolor` needs `\\usepackage{xcolor}`"
+        );
+    }
+
+    #[test]
+    fn upgreek_commands_need_their_package() {
+        let source = "\\documentclass{article}\\begin{document}$\\upalpha$\\end{document}";
+        assert_eq!(
+            error(source),
+            "1:41: `\\upalpha` needs `\\usepackage{upgreek}`"
+        );
+        let source =
+            "\\documentclass{article}\\begin{document}\\[x \\\\ \\Upgamma\\]\\end{document}";
+        assert_eq!(
+            error(source),
+            "1:47: `\\Upgamma` needs `\\usepackage{upgreek}`"
+        );
+        coloured("$\\upalpha + \\Upomega$\n\n\\[\\upbeta\\]");
+        // `\\` before a name is a line break and then text
+        doc("$a \\\\ upalpha \\mathbb R$");
+    }
+
+    #[test]
+    fn typed_unicode_math_is_read() {
+        let d = doc("Text $\\alpha$ and $α ≤ β$ and \\[ x → y \\]");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let sources: Vec<&str> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Math(f, _) => Some(f.source.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sources, ["\\alpha", "α ≤ β"]);
     }
 
     #[test]

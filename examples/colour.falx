@@ -1,0 +1,48 @@
+\documentclass{article}
+\usepackage{amsmath,amssymb,xcolor,upgreek}
+\definecolor{brand}{HTML}{1B6CA8}
+\definecolor{warm}{rgb}{0.85,0.35,0.1}
+
+\title{Colour and Greek}
+\author{A. Author}
+\date{}
+
+\begin{document}
+\maketitle
+
+\section{Text colour}
+
+Text can be \textcolor{red}{red}, \textcolor{brand}{brand blue},
+\textcolor{warm}{warm}, or a mix such as \textcolor{red!30!blue}{red!30!blue}
+and \textcolor{green!60!black}{green!60!black}. A group can switch colour for
+the rest of itself: {\color{teal} teal words, \textbf{bold teal words}, and
+\emph{emphasised} ones} return to black after the brace.
+
+Math takes the colour of the text around it, fraction bars and radicals
+included: \textcolor{brand}{$\frac{a+b}{c}$, $\sqrt{x^2+y^2}$ and
+$\sum_{i=1}^{n} x_i$}.
+
+\begin{itemize}
+\item \textcolor{purple}{A coloured item} in a list.
+\item[\textcolor{red}{\textbf{!}}] A coloured label.
+\end{itemize}
+
+\section{Greek and symbols}
+
+Greek typed in text is set as it is: αβγ.
+Typed Unicode in math is read as the command it stands for:
+$\alpha + \beta \le \gamma$ is $α + β ≤ γ$, and $x → y$, $a × b · c$,
+$z ∈ S$.
+
+Upright Greek from \texttt{upgreek} sits beside the italic letters in
+$\alpha\,\upalpha$, $\mu\,\upmu$ and $\Gamma\,\Upgamma$.
+For example, $\upmu\mathrm{m}$ and $\uppi r^2$ keep their letters upright.
+
+\section{Fonts in math}
+
+Typewriter, sans and bold forms: $\mathtt{GLY} \to \mathtt{ALA}$,
+$\mathsf{A}\mathsf{B}\mathsf{C}$, $\boldsymbol{x} + \boldsymbol{\alpha}$.
+Text in a text face: $x_{\textrm{in}} = \texttt{read}_{\textbf{1}} \cdot \textit{rate}$.
+Modular arithmetic: $a \equiv b \pmod{n}$ and $a \bmod b$.
+
+\end{document}

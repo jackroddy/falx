@@ -13,6 +13,9 @@ mod parse;
 
 pub use font::MathFont;
 pub use layout::{MathBox, Rule, layout};
+#[cfg(test)]
+pub(crate) use parse::command_names;
+pub use parse::{ascii_form, package};
 
 /// Why a formula is not valid, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -238,6 +238,19 @@ pub const COMMANDS: &[Signature] = &[
     sig("textrm", &[Required], false, None),
     sig("url", &[RequiredRaw], false, Some("url")),
     sig(
+        "textcolor",
+        &[OptionalRaw, RequiredRaw, Required],
+        false,
+        Some("xcolor"),
+    ),
+    sig("color", &[OptionalRaw, RequiredRaw], false, Some("xcolor")),
+    sig(
+        "definecolor",
+        &[RequiredRaw, RequiredRaw, RequiredRaw],
+        false,
+        Some("xcolor"),
+    ),
+    sig(
         "includegraphics",
         &[OptionalRaw, RequiredRaw],
         false,

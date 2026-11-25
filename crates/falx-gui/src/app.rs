@@ -28,7 +28,13 @@ const ZOOM_STEP: f32 = 1.25;
 /// Points between the pages, and between the pages and the window edge.
 const GAP: f32 = 12.0;
 
+/// The width of a page in the sidebar, in screen points.
+const THUMB: f32 = 120.0;
+
 const GREY: Color32 = Color32::from_gray(0x60);
+
+/// The outline of the sidebar's page that fills most of the view.
+const CURRENT: Color32 = Color32::from_rgb(0x30, 0x80, 0xd0);
 const RED: Color32 = Color32::from_rgb(0xb0, 0x20, 0x20);
 
 /// The rectangle over the source under the editor's cursor.
@@ -71,6 +77,9 @@ pub struct App {
     /// Points on screen to each page point, or `None` to fit the width.
     zoom: Option<f32>,
 
+    /// The zoom the last frame drew the pages at.
+    shown_zoom: f32,
+
     /// The scale last asked for, and when it first was.
     wanted_scale: f32,
     wanted_since: Instant,
@@ -86,6 +95,12 @@ pub struct App {
     /// The scroll offset the next frame starts from, set when the zoom
     /// changes so the same part of the page stays in view.
     scroll_to: Option<Vec2>,
+
+    /// Whether the sidebar of small pages shows.
+    sidebar: bool,
+
+    /// The sidebar's pages, drawn once for each load.
+    thumbs: Vec<TextureHandle>,
 }
 
 /// A scroll area's offset, and the screen rectangle it shows.
@@ -111,12 +126,15 @@ impl App {
             drawn_scale: 0.0,
             error: None,
             zoom: None,
+            shown_zoom: 1.0,
             wanted_scale: 0.0,
             wanted_since: Instant::now(),
             title: String::new(),
             closing: false,
             view: None,
             scroll_to: None,
+            sidebar: false,
+            thumbs: Vec::new(),
         };
         match file {
             _ if app.link.is_some() => {}
@@ -137,6 +155,7 @@ impl App {
         self.file = Some(file);
         self.loaded = None;
         self.textures.clear();
+        self.thumbs.clear();
         self.reload();
     }
 
@@ -156,6 +175,7 @@ impl App {
         match load(&source, dir.unwrap_or(Path::new(""))) {
             Ok(loaded) => {
                 self.loaded = Some(loaded);
+                self.thumbs.clear();
                 self.error = None;
                 self.notice = None;
                 // stale until the next frame draws it
@@ -243,6 +263,72 @@ impl App {
         self.drawn_scale = scale;
     }
 
+    fn draw_thumbs(&mut self, ctx: &egui::Context) {
+        let Some(loaded) = &self.loaded else { return };
+        let ppp = ctx.pixels_per_point();
+        self.thumbs = loaded
+            .pages
+            .iter()
+            .enumerate()
+            .map(|(k, page)| {
+                let scale = THUMB / page.width * ppp;
+                let raster = render::raster(page, &loaded.fonts, &loaded.images, scale);
+                let size = [raster.width as usize, raster.height as usize];
+                let image = ColorImage::from_rgba_unmultiplied(size, &raster.rgba);
+                ctx.load_texture(format!("thumb-{k}"), image, TextureOptions::LINEAR)
+            })
+            .collect();
+    }
+
+    /// Show the sidebar of small pages, outlining `current`. The answer is
+    /// the page clicked, if one was.
+    fn sidebar(&mut self, ui: &mut egui::Ui, current: Option<usize>) -> Option<usize> {
+        let pages = self.loaded.as_ref().map_or(0, |l| l.pages.len());
+        if self.thumbs.len() != pages {
+            self.draw_thumbs(ui.ctx());
+        }
+        let Some(loaded) = &self.loaded else {
+            return None;
+        };
+        let mut chosen = None;
+        egui::Panel::left("pages")
+            .resizable(false)
+            .exact_size(THUMB + 2.0 * GAP)
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .show(ui, |ui| {
+                        ui.add_space(GAP);
+                        ui.vertical_centered(|ui| {
+                            for (k, (page, thumb)) in
+                                loaded.pages.iter().zip(&self.thumbs).enumerate()
+                            {
+                                let size = vec2(THUMB, THUMB * page.height / page.width);
+                                let image =
+                                    egui::Image::new((thumb.id(), size)).sense(Sense::click());
+                                let response =
+                                    ui.add(image).on_hover_text(format!("page {}", k + 1));
+                                if current == Some(k) {
+                                    let stroke = egui::Stroke::new(2.0, CURRENT);
+                                    ui.painter().rect_stroke(
+                                        response.rect.expand(2.0),
+                                        0.0,
+                                        stroke,
+                                        egui::StrokeKind::Outside,
+                                    );
+                                }
+                                if response.clicked() {
+                                    chosen = Some(k);
+                                }
+                                ui.label((k + 1).to_string());
+                                ui.add_space(GAP / 2.0);
+                            }
+                        });
+                    });
+            });
+        chosen
+    }
+
     /// Redraw the pages if they are missing or drawn at a scale that is no
     /// longer wanted. A scale that keeps changing waits for `ZOOM_SETTLE`.
     fn keep_pages_sharp(&mut self, ctx: &egui::Context, scale: f32) {
@@ -312,6 +398,8 @@ impl App {
         }
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
+                ui.toggle_value(&mut self.sidebar, "Pages")
+                    .on_hover_text("show or hide the pages sidebar");
                 if self.link.is_none() && ui.button("Open…").clicked() {
                     self.choose();
                 }
@@ -377,6 +465,20 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.bar(ui);
 
+        let heights: Vec<f32> = self
+            .loaded
+            .as_ref()
+            .map(|l| l.pages.iter().map(|p| p.height).collect())
+            .unwrap_or_default();
+        let current = self
+            .view
+            .and_then(|v| current_page(v, self.shown_zoom, &heights));
+        let jump = if self.sidebar {
+            self.sidebar(ui, current)
+        } else {
+            None
+        };
+
         let widest = self
             .loaded
             .as_ref()
@@ -386,14 +488,18 @@ impl eframe::App for App {
         let before = self.zoom.unwrap_or(fit);
         let anchor = self.zoom_keys(&ctx, fit);
         let zoom = self.zoom.unwrap_or(fit);
+        self.shown_zoom = zoom;
         if zoom != before
-            && let (Some(view), Some(loaded)) = (self.view, &self.loaded)
+            && let Some(view) = self.view
         {
-            let heights: Vec<f32> = loaded.pages.iter().map(|p| p.height).collect();
             let anchor = anchor
                 .filter(|p| view.rect.contains(*p))
                 .unwrap_or(view.rect.center());
             self.scroll_to = Some(zoomed_offset(view, anchor, before, zoom, &heights));
+        }
+        if let Some(k) = jump {
+            let x = self.view.map_or(0.0, |v| v.offset.x);
+            self.scroll_to = Some(vec2(x, page_top(&heights, k, zoom) - GAP));
         }
         self.keep_pages_sharp(&ctx, zoom * ctx.pixels_per_point());
 
@@ -476,6 +582,21 @@ fn screen_rect(rect: layout::Rect, origin: Pos2, zoom: f32) -> egui::Rect {
 /// `heights` tall stacked at `zoom` with a gap above each.
 fn page_top(heights: &[f32], k: usize, zoom: f32) -> f32 {
     GAP + heights[..k].iter().map(|h| h * zoom + GAP).sum::<f32>()
+}
+
+/// The page that fills the most of `view`, for pages `heights` tall
+/// stacked at `zoom`.
+fn current_page(view: View, zoom: f32, heights: &[f32]) -> Option<usize> {
+    let (top, bottom) = (view.offset.y, view.offset.y + view.rect.height());
+    (0..heights.len())
+        .map(|k| {
+            let start = page_top(heights, k, zoom);
+            let end = start + heights[k] * zoom;
+            (k, end.min(bottom) - start.max(top))
+        })
+        .filter(|&(_, shown)| shown > 0.0)
+        .max_by(|a, b| a.1.total_cmp(&b.1))
+        .map(|(k, _)| k)
 }
 
 /// The scroll offset that keeps the page point under `anchor` under it
@@ -578,6 +699,20 @@ mod tests {
         };
         let offset = zoomed_offset(view, Pos2::new(0.0, 300.0), 1.0, 0.5, &[792.0]);
         assert_eq!(offset, Vec2::ZERO);
+    }
+
+    #[test]
+    fn the_current_page_fills_most_of_the_view() {
+        let heights = [100.0, 100.0, 100.0];
+        let view = |y: f32| View {
+            offset: vec2(0.0, y),
+            rect: egui::Rect::from_min_size(Pos2::ZERO, vec2(200.0, 80.0)),
+        };
+        // pages start at 12, 124 and 236
+        assert_eq!(current_page(view(0.0), 1.0, &heights), Some(0));
+        assert_eq!(current_page(view(150.0), 1.0, &heights), Some(1));
+        assert_eq!(current_page(view(260.0), 1.0, &heights), Some(2));
+        assert_eq!(current_page(view(0.0), 1.0, &[]), None);
     }
 
     #[test]

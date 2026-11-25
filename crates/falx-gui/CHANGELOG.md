@@ -7,6 +7,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- A Pages button on the toolbar shows and hides a sidebar of small
+  pages. A click on one scrolls the view to that page, and the page
+  that fills most of the view has an outline. The sidebar starts
+  hidden.
+
 ### Changed
 
 - A zoom keeps the part of the page under the pointer in place, or the

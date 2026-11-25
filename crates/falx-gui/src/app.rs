@@ -76,6 +76,9 @@ pub struct App {
     wanted_since: Instant,
 
     title: String,
+
+    /// Whether the close dialog is open.
+    closing: bool,
 }
 
 impl App {
@@ -97,6 +100,7 @@ impl App {
             wanted_scale: 0.0,
             wanted_since: Instant::now(),
             title: String::new(),
+            closing: false,
         };
         match file {
             _ if app.link.is_some() => {}
@@ -299,8 +303,31 @@ impl App {
                 if let Some(notice) = &self.notice {
                     ui.label(notice);
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("×").on_hover_text("close falx-gui").clicked() {
+                        self.closing = true;
+                    }
+                });
             });
         });
+    }
+
+    /// Ask whether to close the viewer, and close it on Close. A click on
+    /// Cancel or outside the dialog keeps it open.
+    fn confirm_close(&mut self, ctx: &egui::Context) {
+        let shown = egui::Modal::new(egui::Id::unique("close")).show(ctx, |ui| {
+            ui.label("Close falx-gui?");
+            ui.add_space(8.0);
+            ui.horizontal(|ui| (ui.button("Close").clicked(), ui.button("Cancel").clicked()))
+                .inner
+        });
+        let (close, cancel) = shown.inner;
+        if close {
+            ctx.send_viewport_cmd(ViewportCommand::Close);
+        }
+        if close || cancel || shown.backdrop_response.clicked() {
+            self.closing = false;
+        }
     }
 }
 
@@ -373,6 +400,9 @@ impl eframe::App for App {
         });
         if let Some(offset) = clicked {
             self.go_to(offset);
+        }
+        if self.closing {
+            self.confirm_close(&ctx);
         }
     }
 }

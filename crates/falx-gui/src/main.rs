@@ -29,7 +29,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         viewport: egui::ViewportBuilder::default()
             .with_title("falx")
             .with_app_id("falx-gui")
-            .with_inner_size([900.0, 900.0]),
+            .with_inner_size([900.0, 900.0])
+            .with_decorations(false),
         ..Default::default()
     };
     eframe::run_native(

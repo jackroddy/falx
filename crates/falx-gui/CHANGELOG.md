@@ -7,6 +7,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Changed
+
+- The window draws no title bar. A × at the right end of the toolbar
+  closes the viewer after a dialog asks to confirm. A click outside the
+  dialog cancels.
+
 ### Added
 
 - The viewer reads the `.bib` files that `\bibliography` names, next to

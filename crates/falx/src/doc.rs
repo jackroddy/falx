@@ -737,14 +737,8 @@ impl Builder {
         };
         for node in nodes {
             match node {
-                Node::Par(_) => {
-                    close(&mut open, &mut blocks);
-                    open.indent = true;
-                }
-                Node::Command(c) if c.name == "par" => {
-                    close(&mut open, &mut blocks);
-                    open.indent = true;
-                }
+                Node::Par(_) => par(&mut open, &mut blocks),
+                Node::Command(c) if c.name == "par" => par(&mut open, &mut blocks),
                 Node::Command(c) if c.name == "noindent" => open.indent = false,
                 Node::Command(c) if c.name == "bibliographystyle" => self.bib_style(c)?,
                 Node::Command(c) => match self.block_command(c)? {
@@ -1794,6 +1788,18 @@ fn parse_width(value: &str) -> Option<Width> {
     None
 }
 
+// a paragraph break; LaTeX keeps the first paragraph after a heading
+// unindented however many blank lines come between them
+fn par(open: &mut Open, blocks: &mut Vec<Block>) {
+    close(open, blocks);
+    if !matches!(
+        blocks.last(),
+        Some(Block::Heading { .. } | Block::Title { .. })
+    ) {
+        open.indent = true;
+    }
+}
+
 fn close(open: &mut Open, blocks: &mut Vec<Block>) {
     let inlines = trim(std::mem::take(&mut open.inlines));
     if !inlines.is_empty() {
@@ -1892,6 +1898,20 @@ mod tests {
                 (false, "Third.".to_string())
             ]
         );
+    }
+
+    #[test]
+    fn a_blank_line_after_a_heading_keeps_the_paragraph_unindented() {
+        let d = doc("\\section{A}\n\nFirst.\n\nSecond.");
+        let indents: Vec<bool> = d
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph { indent, .. } => Some(*indent),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(indents, [false, true]);
     }
 
     #[test]

@@ -7,6 +7,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- A blank line between a heading and its first paragraph no longer
+  indents that paragraph. LaTeX leaves it unindented either way.
+
 ### Added
 
 - Citations. `\cite`, and with `\usepackage{natbib}` `\citep` and

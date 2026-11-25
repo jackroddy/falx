@@ -2,6 +2,7 @@
 //! source an editor sends.
 
 use std::fs;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -15,6 +16,10 @@ use crate::link::{Incoming, Link, Outgoing};
 use crate::load::{Failure, Loaded, load, read};
 
 const DISK_CHECK: Duration = Duration::from_millis(500);
+
+/// How many pages beyond those near the view keep their textures, so a
+/// short scroll back finds them drawn.
+const KEEP: usize = 2;
 
 /// How long the zoom must hold still before the pages are drawn again.
 const ZOOM_SETTLE: Duration = Duration::from_millis(150);
@@ -66,10 +71,9 @@ pub struct App {
 
     /// The last document that loaded, and the textures drawn from it.
     loaded: Option<Loaded>,
-    textures: Vec<TextureHandle>,
-
-    /// Pixels to each page point of the textures.
-    drawn_scale: f32,
+    /// One slot for each page: the page drawn near the view, and `None`
+    /// for a page too far from it to keep.
+    textures: Vec<Option<Drawn>>,
 
     /// The last failed load, cleared by a good one.
     error: Option<Failure>,
@@ -103,6 +107,13 @@ pub struct App {
     thumbs: Vec<TextureHandle>,
 }
 
+/// A page drawn into a texture, and the pixels to each page point it was
+/// drawn at.
+struct Drawn {
+    texture: TextureHandle,
+    scale: f32,
+}
+
 /// A scroll area's offset, and the screen rectangle it shows.
 #[derive(Clone, Copy, Debug)]
 struct View {
@@ -123,7 +134,6 @@ impl App {
             last_check: Instant::now(),
             loaded: None,
             textures: Vec::new(),
-            drawn_scale: 0.0,
             error: None,
             zoom: None,
             shown_zoom: 1.0,
@@ -178,8 +188,8 @@ impl App {
                 self.thumbs.clear();
                 self.error = None;
                 self.notice = None;
-                // stale until the next frame draws it
-                self.drawn_scale = 0.0;
+                // the next frame draws the pages near the view again
+                self.textures.clear();
             }
             Err(failure) => self.error = Some(failure),
         }
@@ -243,24 +253,13 @@ impl App {
         }
     }
 
-    fn draw_pages(&mut self, ctx: &egui::Context, scale: f32) {
-        let Some(loaded) = &self.loaded else { return };
-        let Loaded {
-            pages,
-            fonts,
-            images,
-        } = loaded;
-        self.textures = pages
-            .iter()
-            .enumerate()
-            .map(|(k, page)| {
-                let raster = render::raster(page, fonts, images, scale);
-                let size = [raster.width as usize, raster.height as usize];
-                let image = ColorImage::from_rgba_unmultiplied(size, &raster.rgba);
-                ctx.load_texture(format!("page-{k}"), image, TextureOptions::LINEAR)
-            })
-            .collect();
-        self.drawn_scale = scale;
+    fn draw_page(&self, ctx: &egui::Context, k: usize, scale: f32) -> Option<Drawn> {
+        let loaded = self.loaded.as_ref()?;
+        let raster = render::raster(&loaded.pages[k], &loaded.fonts, &loaded.images, scale);
+        let size = [raster.width as usize, raster.height as usize];
+        let image = ColorImage::from_rgba_unmultiplied(size, &raster.rgba);
+        let texture = ctx.load_texture(format!("page-{k}"), image, TextureOptions::LINEAR);
+        Some(Drawn { texture, scale })
     }
 
     fn draw_thumbs(&mut self, ctx: &egui::Context) {
@@ -329,21 +328,41 @@ impl App {
         chosen
     }
 
-    /// Redraw the pages if they are missing or drawn at a scale that is no
-    /// longer wanted. A scale that keeps changing waits for `ZOOM_SETTLE`.
-    fn keep_pages_sharp(&mut self, ctx: &egui::Context, scale: f32) {
+    /// Draw the pages in `near` that are missing or drawn at a scale that
+    /// is no longer wanted, and drop the pages far from them. A page
+    /// already drawn waits for the scale to hold still for `ZOOM_SETTLE`.
+    fn keep_pages_sharp(&mut self, ctx: &egui::Context, scale: f32, near: Range<usize>) {
+        let Some(loaded) = &self.loaded else { return };
+        let count = loaded.pages.len();
+        self.textures.resize_with(count, || None);
         if scale != self.wanted_scale {
             self.wanted_scale = scale;
             self.wanted_since = Instant::now();
         }
-        if !scale_is_stale(self.drawn_scale, scale) {
-            return;
+        let keep = near.start.saturating_sub(KEEP)..(near.end + KEEP).min(count);
+        for (k, slot) in self.textures.iter_mut().enumerate() {
+            if !keep.contains(&k) {
+                *slot = None;
+            }
         }
+        let max_side = ctx.input(|i| i.max_texture_side) as f32;
         let waited = self.wanted_since.elapsed();
-        if self.textures.is_empty() || self.drawn_scale == 0.0 || waited >= ZOOM_SETTLE {
-            self.draw_pages(ctx, scale);
-        } else {
-            ctx.request_repaint_after(ZOOM_SETTLE - waited);
+        for k in near {
+            let page = &self.loaded.as_ref().expect("checked above").pages[k];
+            let wanted = capped_scale(scale, page.width, page.height, max_side);
+            let draw = match &self.textures[k] {
+                None => true,
+                Some(drawn) if scale_is_stale(drawn.scale, wanted) => {
+                    if waited < ZOOM_SETTLE {
+                        ctx.request_repaint_after(ZOOM_SETTLE - waited);
+                    }
+                    waited >= ZOOM_SETTLE
+                }
+                Some(_) => false,
+            };
+            if draw {
+                self.textures[k] = self.draw_page(ctx, k, wanted);
+            }
         }
     }
 
@@ -501,7 +520,14 @@ impl eframe::App for App {
             let x = self.view.map_or(0.0, |v| v.offset.x);
             self.scroll_to = Some(vec2(x, page_top(&heights, k, zoom) - GAP));
         }
-        self.keep_pages_sharp(&ctx, zoom * ctx.pixels_per_point());
+        let view_height = ui.available_height();
+        let top = match (self.scroll_to, self.view) {
+            (Some(offset), _) => offset.y,
+            (None, Some(view)) => view.offset.y,
+            (None, None) => 0.0,
+        };
+        let near = pages_near(top, view_height, zoom, &heights);
+        self.keep_pages_sharp(&ctx, zoom * ctx.pixels_per_point(), near);
 
         let highlight = self.highlight;
         let mut clicked = None;
@@ -517,11 +543,18 @@ impl eframe::App for App {
                 ui.spacing_mut().item_spacing.y = GAP;
                 ui.add_space(GAP);
                 ui.vertical_centered(|ui| {
-                    let pages = loaded.pages.iter().zip(&self.textures);
-                    for (k, (page, texture)) in pages.enumerate() {
+                    for (k, page) in loaded.pages.iter().enumerate() {
                         let size = vec2(page.width, page.height) * zoom;
-                        let image = egui::Image::new((texture.id(), size)).sense(Sense::click());
-                        let response = ui.add(image);
+                        let response = match self.textures.get(k).and_then(Option::as_ref) {
+                            Some(drawn) => ui.add(
+                                egui::Image::new((drawn.texture.id(), size)).sense(Sense::click()),
+                            ),
+                            None => {
+                                let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+                                ui.painter().rect_filled(rect, 0.0, Color32::WHITE);
+                                response
+                            }
+                        };
                         let origin = response.rect.min;
                         if let Some((index, rect)) = highlight
                             && index == k
@@ -628,6 +661,30 @@ fn clamp_zoom(zoom: f32) -> f32 {
     zoom.clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
+/// The pages to draw for a view whose top is `top` in the content and
+/// that is `height` tall: those it shows, and those a view's height
+/// above and below it.
+fn pages_near(top: f32, height: f32, zoom: f32, heights: &[f32]) -> Range<usize> {
+    let (from, to) = (top - height, top + 2.0 * height);
+    let shown = |k: usize| {
+        let start = page_top(heights, k, zoom);
+        start < to && start + heights[k] * zoom > from
+    };
+    let first = (0..heights.len()).find(|&k| shown(k));
+    let Some(first) = first else { return 0..0 };
+    let last = (first..heights.len())
+        .take_while(|&k| shown(k))
+        .last()
+        .unwrap_or(first);
+    first..last + 1
+}
+
+/// `scale`, lowered if needed so the page's longer side fits in a
+/// texture no more than `max_side` pixels on a side.
+fn capped_scale(scale: f32, width: f32, height: f32, max_side: f32) -> f32 {
+    scale.min(max_side / width).min(max_side / height)
+}
+
 /// Whether pages drawn at scale `drawn` are too far from `wanted` to show.
 fn scale_is_stale(drawn: f32, wanted: f32) -> bool {
     (drawn - wanted).abs() > 0.005 * wanted
@@ -713,6 +770,25 @@ mod tests {
         assert_eq!(current_page(view(150.0), 1.0, &heights), Some(1));
         assert_eq!(current_page(view(260.0), 1.0, &heights), Some(2));
         assert_eq!(current_page(view(0.0), 1.0, &[]), None);
+    }
+
+    #[test]
+    fn only_pages_near_the_view_are_drawn() {
+        let heights = [100.0; 20];
+        // pages start every 112 points; a 200 point view at 1000 shows
+        // pages 8 and 9, and a view-height margin each way reaches
+        // 800..1400
+        assert_eq!(pages_near(1000.0, 200.0, 1.0, &heights), 7..13);
+        assert_eq!(pages_near(0.0, 200.0, 1.0, &heights), 0..4);
+        assert_eq!(pages_near(0.0, 200.0, 1.0, &[]), 0..0);
+    }
+
+    #[test]
+    fn a_texture_never_outgrows_the_limit() {
+        assert_eq!(capped_scale(2.0, 612.0, 792.0, 8192.0), 2.0);
+        let capped = capped_scale(16.0, 612.0, 792.0, 8192.0);
+        assert!(792.0 * capped <= 8192.0);
+        assert!(capped < 16.0);
     }
 
     #[test]

@@ -7,6 +7,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- The viewer draws only the pages in or near the view, and caps each
+  page at the largest texture the GPU takes. It used to draw every page
+  at the current zoom, which ran out of memory or past the texture limit
+  on a long document zoomed in, and crashed.
+
 ### Added
 
 - A Pages button on the toolbar shows and hides a sidebar of small

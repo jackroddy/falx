@@ -16,6 +16,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- `layout::Page::draws_like` tells whether two pages draw the same,
+  ignoring the source spans of their marks. `layout::Kind` implements
+  `PartialEq`.
 - Math environments inside any formula: `array` with `l`, `c`, `r` and
   `|` columns, `matrix`, `pmatrix`, `bmatrix`, `Bmatrix`, `vmatrix`,
   `Vmatrix`, `cases`, `aligned`, `split` and `gathered`, with `&` between

@@ -31,6 +31,23 @@ pub struct Page {
     pub marks: Vec<Mark>,
 }
 
+impl Page {
+    /// Whether the page draws the same as `other`: the same size, and the
+    /// same marks in the same places. The source span of a mark is not
+    /// compared, so an edit above the page that only shifts its spans
+    /// leaves it equal.
+    pub fn draws_like(&self, other: &Page) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.marks.len() == other.marks.len()
+            && self
+                .marks
+                .iter()
+                .zip(&other.marks)
+                .all(|(a, b)| a.x == b.x && a.y == b.y && a.colour == b.colour && a.kind == b.kind)
+    }
+}
+
 /// Something drawn on a page.
 #[derive(Clone, Debug)]
 pub struct Mark {
@@ -45,7 +62,7 @@ pub struct Mark {
 }
 
 /// What a mark draws.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Kind {
     /// Glyphs placed relative to the mark's `x` and its baseline `y`.
     /// Each glyph's `text` is a range into `text`.

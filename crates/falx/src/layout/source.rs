@@ -120,6 +120,16 @@ mod tests {
     }
 
     #[test]
+    fn pages_draw_alike_whatever_their_source_offsets() {
+        let (_, plain) = pages("alpha beta");
+        let (_, shifted) = pages("% note\nalpha beta");
+        let (_, changed) = pages("alpha gamma");
+        assert_ne!(plain[0].marks[0].source, shifted[0].marks[0].source);
+        assert!(plain[0].draws_like(&plain[0]));
+        assert!(!plain[0].draws_like(&changed[0]));
+    }
+
+    #[test]
     fn every_word_maps_back_to_its_source() {
         let (source, pages) = pages("alpha beta $x^2$ gamma");
         let words: Vec<&str> = pages[0]

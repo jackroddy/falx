@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-26T22:19:11.955727299Z",
   "defer_until": null,
   "created_at": "2026-11-26T22:03:48.77781388Z",
-  "updated_at": "2026-11-26T22:04:11.955727299Z",
+  "updated_at": "2026-11-26T22:04:11.965083781Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "f843f2f1",
+      "at": "2026-11-26T22:04:11.965083111Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Jack said to build it without answering the three questions under Open. The build takes these leans, for him to review:\n\n- No bar button. \"Edit in neovim\" is a una command, so it shows in the command palette and una's settings file can give it a key.\n- falx-gui always starts `nvim`. Only neovim has the falx plugin, so `$VISUAL` and `$EDITOR` are not read.\n- No macOS branch, since una runs only on Wayland.",
+      "commit": "d093a3f",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "d093a3f",

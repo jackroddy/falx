@@ -15,11 +15,20 @@
   "lease_expires": "2026-11-26T20:46:23.976075659Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.601668615Z",
-  "updated_at": "2026-11-26T20:31:23.976075659Z",
+  "updated_at": "2026-11-26T20:46:01.903926763Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "e4ae3d76",
+      "at": "2026-11-26T20:46:01.903925963Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "What `src/pages.rs` does now. `Pages::show` handles the wheel, Ctrl+wheel and clicks as in falx-f4483e, then calls `Pages::present`. `present` keeps a `Laid` record of the last buffer: the part of the column it holds (`area`, whole pixels at its zoom), its zoom, the pane size and the highlight. It lays out a new buffer, on the UI thread, when any of these holds:\n\n- there is no buffer yet, or the pane changed size\n- the view, mapped to the buffer's zoom, leaves the buffer or comes within half the reach of an edge where the column goes on (`falls_short`)\n- the zoom has held still for `ZOOM_SETTLE` (150 ms) and differs from the buffer's, or a raster landed, or the highlight moved\n\nThe buffer is the view plus `REACH_DOWN` pane heights above and below and `REACH_ACROSS` pane widths left and right, moved to stay inside the column (`reach_of`). The column is never narrower than the pane, so at fit width the buffer is the pane's width. Every frame sets `Surface::view` from `shown_area`. At the buffer's zoom that is the view rounded to whole pixels, so a raster drawn at the current scale lands one buffer pixel to one screen pixel; `blit` copies its rows when the raster's width equals the page's. While the zoom moves, `shown_area` maps the view's corners to the buffer's zoom with `rezoomed`, and the compositor stretches the old buffer. A zoom out that leaves the buffer lays out at once, with the old rasters stretched by `blit`.\n\nThe reach is 0 in the working tree, not 1.0 and 0.5, so the buffer is the view and every scroll lays it out again. una damages a pane's surface rather than its buffer, and Hyprland then shows stale pixels in the rows outside the view at the attach. That is filed as una-68bbc3 in una's foam, with the one-line fix tested in a copy of una. With that fix and the reach at 1.0 and 0.5, scrolling and zooming on a 60-page document showed every row correctly. The two constants carry a TODO to set them back.",
+      "commit": "c4749df",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "c4749df",

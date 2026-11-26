@@ -3,7 +3,7 @@
   "title": "falx-gui draws its pages into one app-drawn pane",
   "body": "Under eframe each page is an egui texture in a scroll area that scrolls both ways. During a zoom the GPU stretches each page's old texture. Once the zoom has held still for 150 ms, `keep_pages_sharp` in `app.rs` asks for the page again at the new scale.\n\nuna shows an app's own pixels in an app-drawn pane. The app fills a `Buffer`, hands it to `Surface::present`, and picks the part of it to show with `Surface::view`.\n\n## Proposal\n\n- The raster threads draw one page at a time, as now, and falx-gui keeps each page's RGBA.\n- falx-gui lays the pages near the view into one `Buffer` taller than the pane, on the grey background with the gaps between pages. Scrolling moves `Surface::view` across that buffer. falx-gui lays out the buffer again when the view nears its edge or a new page arrives.\n- During a zoom, `Surface::view` stretches the last buffer. After the zoom settles, falx-gui draws the pages again at the new scale.\n- The cursor rectangle from the editor is blended into the buffer.\n- A click maps the pane's `Signal.at` to a point on a page and passes it to `layout::source_at`, as now.\n- falx-gui scrolls and zooms on the wheel itself, from `Signal.scrolled` and `Ui::mods`.\n\n## Open\n\n- A buffer three views tall is about 6,500 pixels high at 4K. Nobody has checked that against the compositor's largest texture.\n- The pane has no scroll bar until una-6dd6d7 lands.\n- Pinch zoom is gone. Jack uses a mouse and keyboard nearly all the time and accepted the loss. una-1f72e7 would bring it back.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-682696",
@@ -12,13 +12,13 @@
   ],
   "related": [],
   "assignee": "Jack Roddy/169352e5",
-  "lease_expires": "2026-11-26T20:46:23.976075659Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.601668615Z",
-  "updated_at": "2026-11-26T20:47:00.798619256Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-26T20:47:00.806946383Z",
+  "closed_at": "2026-11-26T20:47:00.806946383Z",
+  "close_reason": "Landed in the working tree on dev, uncommitted, for Jack to evaluate with the rest of falx-682696. The buffer stays view-sized until una-68bbc3 lands; the notes hold the design, timings and leans.",
+  "resolution": "done",
   "notes": [
     {
       "id": "e4ae3d76",
@@ -66,6 +66,9 @@
       "commit": "c4749df",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "c4749df",
+      "branch": "dev"
+    }
   }
 }

@@ -28,6 +28,23 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- A viewer started without `--stdio` listens on a socket at
+  `$XDG_RUNTIME_DIR/falx/<pid>.sock`. An editor that connects speaks the
+  same JSON lines as `--stdio`. While it is linked, the viewer draws the
+  editor's text and stops checking the file. When it disconnects, the
+  viewer stays open and checks the file again.
+- An "Edit in neovim" command opens neovim on the viewer's file in a
+  terminal, linked to the viewer over the socket. Inside decade the
+  terminal is ghostty in a pane split beside the viewer. Elsewhere it
+  comes from `xdg-terminal-exec`. The command shows in una's command
+  palette, and una's settings file can give it a key. When it cannot
+  run, the bar shows the reason. An editor may be linked already, the
+  viewer may have no file, or it may run with `--stdio`. A terminal that
+  fails to start shows its error in the bar too.
+- The neovim plugin has `require("falx").connect(path)`, which links the
+  buffer to a viewer's socket. With `FALX_SOCKET` set, `:FalxView` links
+  to that viewer. `:FalxView` in the linked buffer drops the link and
+  leaves the viewer open.
 - With `FALX_GUI_TIMING=1` set, the viewer prints to stderr the time of
   each frame over 8 ms and the time each load and each page took on the
   threads. It also prints the size of each image of the pages it lays

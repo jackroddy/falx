@@ -7,8 +7,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::app::page_unchanged;
+use crate::link::Editor;
 use crate::load::{ImageCache, Loaded, load, read};
-use crate::loader::{Job, Loader};
+use crate::loader::Loader;
 use crate::rasters::{Rasters, Slot};
 
 fn examples() -> PathBuf {
@@ -79,26 +80,20 @@ fn simulate_edits() {
         .filter(|&i| i > body + 200 && text[i..].starts_with(|c: char| c.is_ascii_uppercase()))
         .collect();
 
-    let loader = Loader::start(Arc::new(|| {}), false);
+    let loader = Loader::start(Arc::new(|| {}), Editor::default());
     let mut rasters = Rasters::start(Arc::new(|| {}), 3);
     let mut shown: Option<Arc<Loaded>> = None;
     let mut drawn: HashSet<usize> = HashSet::new();
     let (mut loads, mut drawings, mut rastered) = (Vec::new(), Vec::new(), Vec::new());
     let places = 10;
     let typed = 4;
-    let mut id = 0;
     for place in 0..places {
         let at = breaks[(place + 1) * breaks.len() / (places + 2)];
         for j in 0..typed {
             let mut source = text.clone();
             source.insert_str(at, &"x".repeat(j + 1));
-            id += 1;
             let start = Instant::now();
-            loader.submit(Job {
-                id,
-                source,
-                file: Some(path.clone()),
-            });
+            loader.submit(source, Some(path.clone()));
             let done = loop {
                 if let Some(done) = loader.finished().pop() {
                     break done;

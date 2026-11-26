@@ -1,12 +1,13 @@
 //! falx-gui: a viewer for falx documents. It shows the pages of a file
 //! and draws them again when the file is saved, or shows the source an
-//! editor sends over stdin.
+//! editor sends over stdin or a socket.
 
 mod app;
 mod geometry;
 mod link;
 mod load;
 mod loader;
+mod neovim;
 mod pages;
 mod rasters;
 mod timing;
@@ -38,7 +39,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     window.set_title("falx");
     let waker = window.waker();
     let wake: wake::Wake = Arc::new(move || waker.wake());
-    let mut app = app::App::new(wake, cli.file, cli.stdio);
+    let socket = link::socket_path(
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+        std::env::var_os("USER").as_deref(),
+        std::process::id(),
+    );
+    let mut app = app::App::new(wake, cli.file, cli.stdio, socket);
     window.run(|ui| app.frame(ui));
     Ok(())
 }

@@ -11,9 +11,10 @@ use std::time::{Duration, Instant, SystemTime};
 use falx::layout;
 use una::{Align, Answer, Choice, Face, Flow, Length, Look, Spec, Style, Ui};
 
-use crate::link::{self, Link, Outgoing};
+use crate::link::{Editor, Link, Outgoing};
 use crate::load::{Failure, Loaded, read};
-use crate::loader::{Done, Job, Loader};
+use crate::loader::{Done, Loader};
+use crate::neovim;
 use crate::pages::{Pages, Zoom, thumb_size};
 use crate::timing;
 use crate::wake::Wake;
@@ -42,9 +43,15 @@ pub struct App {
     /// The file the source belongs to. Images are read from its folder.
     file: Option<PathBuf>,
 
-    /// The editor that sends the source, when falx-gui runs with
-    /// `--stdio`. falx-gui then watches no file.
+    /// The link an editor sends the source over: stdin with `--stdio`,
+    /// else a socket, or nothing when the socket could not be made.
     link: Option<Link>,
+
+    /// The editor linked now. While one is, the file is not checked.
+    editor: Editor,
+
+    /// Whether falx-gui runs with `--stdio`, and so never follows a file.
+    stdio: bool,
 
     /// The text of the last load, good or not.
     source: String,
@@ -55,7 +62,8 @@ pub struct App {
     /// The page and the bounds of what the cursor is in.
     highlight: Option<(usize, layout::Rect)>,
 
-    /// The line a click on the render found, when there is no editor.
+    /// The line a click on the render found when there is no editor,
+    /// or why "Edit in neovim" did not open neovim.
     notice: Option<String>,
 
     /// The modification time of `file` when it was last read.
@@ -64,10 +72,8 @@ pub struct App {
     /// When the file is next checked, in the milliseconds of `Ui::now_ms`.
     next_check: u64,
 
-    /// The thread that loads documents, and the `id` of the last job
-    /// sent to it.
+    /// The thread that loads documents.
     loader: Loader,
-    submitted: u64,
 
     /// Loads with an `id` below this belong to a file that was closed.
     accepted_from: u64,
@@ -97,13 +103,23 @@ pub struct App {
 
 impl App {
     /// The window's state. With `stdio`, the source comes from an editor
-    /// on stdin, and `file` is ignored.
-    pub fn new(wake: Wake, file: Option<PathBuf>, stdio: bool) -> App {
-        let loader = Loader::start(wake.clone(), stdio);
-        let link = stdio.then(|| Link::start(wake.clone(), loader.queue()));
+    /// on stdin, and `file` is ignored. Without it, an editor can link
+    /// over the socket at `socket`.
+    pub fn new(wake: Wake, file: Option<PathBuf>, stdio: bool, socket: PathBuf) -> App {
+        let editor = Editor::default();
+        let loader = Loader::start(wake.clone(), editor.clone());
+        let link = if stdio {
+            Some(Link::stdio(wake.clone(), loader.queue(), editor.clone()))
+        } else {
+            Link::listen(wake.clone(), loader.queue(), editor.clone(), socket)
+                .inspect_err(|e| eprintln!("falx-gui: no socket for an editor: {e}"))
+                .ok()
+        };
         let mut app = App {
             file: None,
             link,
+            editor,
+            stdio,
             source: String::new(),
             cursor: None,
             highlight: None,
@@ -111,7 +127,6 @@ impl App {
             seen: None,
             next_check: 0,
             loader,
-            submitted: 0,
             accepted_from: 1,
             loaded: None,
             error: None,
@@ -123,7 +138,7 @@ impl App {
             choosing: None,
         };
         match file {
-            _ if app.link.is_some() => {}
+            _ if stdio => {}
             Some(file) => app.open(file),
             None => app.choose(),
         }
@@ -166,7 +181,7 @@ impl App {
     fn open(&mut self, file: PathBuf) {
         self.file = Some(file);
         self.loaded = None;
-        self.accepted_from = self.submitted + 1;
+        self.accepted_from = self.loader.next_id();
         self.pages.clear();
         self.reload();
     }
@@ -183,7 +198,13 @@ impl App {
     /// Read the file again if it changed since the last check, and ask
     /// for a frame at the next one.
     fn check_disk(&mut self, ui: &mut Ui) {
-        if self.link.is_some() || self.file.is_none() {
+        if self.editor.is_linked() {
+            // the editor's text can differ from the file, so the first
+            // check after the editor goes reads the file again
+            self.seen = None;
+            return;
+        }
+        if self.file.is_none() {
             return;
         }
         let now = ui.now_ms();
@@ -201,12 +222,7 @@ impl App {
     /// Send `source` to the loader. The pages change when its result
     /// arrives.
     fn submit(&mut self, source: String) {
-        self.submitted += 1;
-        self.loader.submit(Job {
-            id: self.submitted,
-            source,
-            file: self.file.clone(),
-        });
+        self.loader.submit(source, self.file.clone());
     }
 
     /// Show the loads that finished, oldest first.
@@ -248,9 +264,15 @@ impl App {
         };
     }
 
-    /// Move the highlight to the editor's newest cursor.
+    /// Move the highlight to the editor's newest cursor, or drop it
+    /// when no editor is linked.
     fn follow_cursor(&mut self) {
-        if let Some(offset) = self.link.as_ref().and_then(Link::cursor) {
+        let offset = self.link.as_ref().and_then(Link::cursor);
+        if !self.editor.is_linked() {
+            if self.cursor.take().is_some() {
+                self.highlight = None;
+            }
+        } else if let Some(offset) = offset {
             self.cursor = Some(offset);
             self.locate_cursor();
         }
@@ -259,16 +281,13 @@ impl App {
     /// Point the editor at the source of the click, or name its line when
     /// there is no editor.
     fn go_to(&mut self, offset: usize) {
-        match &self.link {
-            Some(_) => {
-                link::send(&Outgoing::Goto { offset });
-                self.cursor = Some(offset);
-                self.locate_cursor();
-            }
-            None => {
-                let (line, _) = falx::lang::line_column(&self.source, offset);
-                self.notice = Some(format!("drawn by line {line}"));
-            }
+        if self.editor.is_linked() {
+            self.editor.send(&Outgoing::Goto { offset });
+            self.cursor = Some(offset);
+            self.locate_cursor();
+        } else {
+            let (line, _) = falx::lang::line_column(&self.source, offset);
+            self.notice = Some(format!("drawn by line {line}"));
         }
     }
 
@@ -291,6 +310,9 @@ impl App {
             if ui.command(title, Some(chord)) {
                 zoom = Some(step);
             }
+        }
+        if ui.command("Edit in neovim", None) {
+            self.edit_in_neovim();
         }
         if ui.close_requested() {
             self.closing = true;
@@ -400,7 +422,7 @@ impl App {
             let pages = ui.toggle("Pages", &mut self.sidebar);
             ui.tooltip(pages, "show or hide the pages sidebar");
             ui.space(Length::Cells(1));
-            if self.link.is_none() {
+            if !self.editor.is_linked() {
                 if ui.button("Open…").clicked {
                     self.choose();
                 }
@@ -490,6 +512,20 @@ impl App {
             }
         });
         chosen
+    }
+
+    /// Open neovim on the file, linked to this viewer over the socket,
+    /// or say in the bar why not.
+    fn edit_in_neovim(&mut self) {
+        let socket = self.link.as_ref().and_then(Link::socket);
+        let why_not = match (&self.file, socket) {
+            _ if self.stdio => Some("falx-gui runs with --stdio".to_string()),
+            _ if self.editor.is_linked() => Some("an editor is linked already".to_string()),
+            (None, _) => Some("no file to edit".to_string()),
+            (_, None) => Some("falx-gui has no socket for neovim to link to".to_string()),
+            (Some(file), Some(socket)) => neovim::open(file, socket).err(),
+        };
+        self.notice = why_not;
     }
 
     /// Ask whether to close the viewer, and close it on Close.

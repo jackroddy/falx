@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-26T22:19:11.955727299Z",
   "defer_until": null,
   "created_at": "2026-11-26T22:03:48.77781388Z",
-  "updated_at": "2026-11-26T22:04:11.965083781Z",
+  "updated_at": "2026-11-26T22:10:48.206324643Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -23,6 +23,14 @@
       "at": "2026-11-26T22:04:11.965083111Z",
       "author": "Jack Roddy/169352e5",
       "text": "Jack said to build it without answering the three questions under Open. The build takes these leans, for him to review:\n\n- No bar button. \"Edit in neovim\" is a una command, so it shows in the command palette and una's settings file can give it a key.\n- falx-gui always starts `nvim`. Only neovim has the falx plugin, so `$VISUAL` and `$EDITOR` are not read.\n- No macOS branch, since una runs only on Wayland.",
+      "commit": "d093a3f",
+      "branch": "dev"
+    },
+    {
+      "id": "40494c9a",
+      "at": "2026-11-26T22:10:48.206323953Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Judgment calls in the build, for review:\n\n- una has no disabled state for a command. `Ui::command` takes a title and a chord and nothing else, and `ui.disabled` only affects widgets. So \"Edit in neovim\" is declared in every frame. When it cannot run, `App::edit_in_neovim` leaves neovim closed and puts the reason in the bar's notice: an editor is linked already, the viewer has no file, it runs with `--stdio`, or it has no socket. The other choice was to declare the command only when it can run. The palette would then hide it, and a key from una's settings file would do nothing with no reason shown.\n- falx-gui sets `FALX_SOCKET` in the terminal's environment as well as passing `connect` with `-c`. A later `:FalxView` in that neovim then links back to the same viewer after the link was dropped. acre-gui sets no environment variable. Its plugin links the first acre buffer on `FileType` when `ACRE_SOCKET` is set. falx's plugin has no such autocmd, because with the variable set it would link a second time on top of the `-c` link.\n- `neovim::open` makes the file path absolute before it builds the command. The terminal starts in the file's folder, so a relative path such as `docs/a.falx` would name `docs/docs/a.falx`. acre-gui passes the path as given and has this bug.\n- The loader now numbers its jobs (`Loader::submit` returns the `id`). The window and the socket thread both queue jobs, and two counters would let the window's `accepted_from` drop the editor's loads. Each job records whether it is answered. The editor's texts are answered and the window's reads of the file are not, so a read of the file that finishes while an editor is linked sends that editor nothing.\n- Without `XDG_RUNTIME_DIR`, the socket goes in `falx-<user>` under the temporary folder, as in acre-gui.",
       "commit": "d093a3f",
       "branch": "dev"
     }

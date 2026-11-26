@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T21:02:00.814406597Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.609854301Z",
-  "updated_at": "2026-11-26T20:52:31.077475905Z",
+  "updated_at": "2026-11-26T20:52:31.085978045Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -41,6 +41,14 @@
       "at": "2026-11-26T20:52:31.077475335Z",
       "author": "Jack Roddy/169352e5",
       "text": "How the thumbnails are kept, in `src/pages.rs`. `Slot::Thumb` is back in `src/rasters.rs`. `Pages` holds `thumbs: Vec<Option<Thumb>>`, one slot for each page. A `Thumb` holds the `una::Image`, the scale it was drawn at and a `current` flag. `Pages::receive` now takes the `Ui`, and when a `Slot::Thumb` drawing arrives it calls `Ui::load_image` once for it. `Pages::adopt` marks a thumbnail not current when `page_unchanged` fails for its page, the same rule the page rasters follow. The old picture stays shown until the new one lands. `Pages::clear` drops them all for a new file.\n\n`App::frame` calls `Pages::keep_thumbs` after `Pages::show`, and only while the sidebar shows. It asks for every page's thumbnail that is missing, not current, or drawn at another width, as the egui sidebar did. It runs after `show`, so the pages near the view go into the raster queue ahead of the thumbnails. Hiding the sidebar keeps the thumbnails already loaded. A page without one shows a white box at the size from `thumb_size`, which uses the same rounding as `render::raster`. The test `a_thumbnail_is_drawn_at_the_size_its_placeholder_takes` checks that.\n\nThe sidebar does not scroll itself to keep the current page's thumbnail in view, and the egui one did not either. `Ui::scroll_to` works only on a `rows` box. I filed nothing for it, since nothing asked for it.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "028204bb",
+      "at": "2026-11-26T20:52:31.085977376Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Checked by running a debug build on a headless Hyprland output at a scale of 1.25. For these runs the sidebar started shown, through a temporary change to `App::new`, and a temporary hook set the jump once after three seconds. Both were reverted.\n\n- `examples/paper.falx` showed two thumbnails 153 pixels wide with 1 and 2 under them. The first page's group had the selection fill.\n- A 60-page document showed its thumbnails in the scroll box. The hook's jump to page 3 went through `Pages::scroll_to_page`, the page pane showed page 3, and the fill moved to the third thumbnail.\n- A copy of `paper.falx` with twelve paragraphs added before the abstract redrew both thumbnails within the 500 ms file check.\n- With the sidebar back to starting hidden, the window showed no column.\n\nNothing that needs the pointer was driven: a click on a thumbnail, the wheel over the sidebar, and the Pages toggle. A white placeholder was not caught on screen, because the thumbnails landed before the first capture.\n\nHyprland has no call to delete a window rule from Lua. The rule that sent the window to the headless output was declared again under its name with `enabled = false`, and `is_enabled()` then answered false. It is gone at the next config reload. The headless output was removed.",
       "commit": "c4749df",
       "branch": "dev"
     }

@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-26T22:19:11.955727299Z",
   "defer_until": null,
   "created_at": "2026-11-26T22:03:48.77781388Z",
-  "updated_at": "2026-11-26T22:10:48.206324643Z",
+  "updated_at": "2026-11-26T22:10:55.94095944Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -31,6 +31,14 @@
       "at": "2026-11-26T22:10:48.206323953Z",
       "author": "Jack Roddy/169352e5",
       "text": "Judgment calls in the build, for review:\n\n- una has no disabled state for a command. `Ui::command` takes a title and a chord and nothing else, and `ui.disabled` only affects widgets. So \"Edit in neovim\" is declared in every frame. When it cannot run, `App::edit_in_neovim` leaves neovim closed and puts the reason in the bar's notice: an editor is linked already, the viewer has no file, it runs with `--stdio`, or it has no socket. The other choice was to declare the command only when it can run. The palette would then hide it, and a key from una's settings file would do nothing with no reason shown.\n- falx-gui sets `FALX_SOCKET` in the terminal's environment as well as passing `connect` with `-c`. A later `:FalxView` in that neovim then links back to the same viewer after the link was dropped. acre-gui sets no environment variable. Its plugin links the first acre buffer on `FileType` when `ACRE_SOCKET` is set. falx's plugin has no such autocmd, because with the variable set it would link a second time on top of the `-c` link.\n- `neovim::open` makes the file path absolute before it builds the command. The terminal starts in the file's folder, so a relative path such as `docs/a.falx` would name `docs/docs/a.falx`. acre-gui passes the path as given and has this bug.\n- The loader now numbers its jobs (`Loader::submit` returns the `id`). The window and the socket thread both queue jobs, and two counters would let the window's `accepted_from` drop the editor's loads. Each job records whether it is answered. The editor's texts are answered and the window's reads of the file are not, so a read of the file that finishes while an editor is linked sends that editor nothing.\n- Without `XDG_RUNTIME_DIR`, the socket goes in `falx-<user>` under the temporary folder, as in acre-gui.",
+      "commit": "d093a3f",
+      "branch": "dev"
+    },
+    {
+      "id": "ad66d295",
+      "at": "2026-11-26T22:10:55.94095871Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Tried at the uncommitted build on dev after d093a3f, inside decade:\n\n- A debug `falx-gui doc.falx` listened on `$XDG_RUNTIME_DIR/falx/<pid>.sock`. Two headless neovims with the plugin linked one after the other with `connect`. Each got `ok` for the file, an error diagnostic at 2:0 for `\\nope`, and `ok` again once it was fixed. The viewer kept running after each one quit.\n- The terminal command was run by hand with the decade flags: ghostty with `DECADE_PANE` and `DECADE_INTO` removed and `-e nvim FILE -c 'lua require(\"falx\").connect(...)'`. It opened as a decade pane and linked over the socket. `FALX_SOCKET` was in neovim's environment. Jack's neovim config does not load the falx plugin, so this run added `--clean` and the plugin's folder to the runtime path.\n- The command itself was not run, because the command palette needs Jack's keyboard.\n- With `FALX_GUI_TIMING=1`, the log showed loads 2 to 4 from the socket with no layout or raster after them, so the window drew no frames while the editor was linked. The window was probably hidden in decade, and the answers still came, which is the case the loader thread is there for. With no frames, the check of the file after the editor quit did not run, so that part is untried.\n- A viewer stopped with SIGKILL leaves its socket file behind. Only a later viewer with the same pid replaces it.",
       "commit": "d093a3f",
       "branch": "dev"
     }

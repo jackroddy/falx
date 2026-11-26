@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T20:35:54.22204503Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.5934804Z",
-  "updated_at": "2026-11-26T20:30:55.57643131Z",
+  "updated_at": "2026-11-26T20:30:55.587870669Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -49,6 +49,14 @@
       "at": "2026-11-26T20:30:55.57643032Z",
       "author": "Jack Roddy/169352e5",
       "text": "Smaller choices in the bar and the dialogs:\n\n- The close dialog asks \"Close falx-gui?\" with no detail line. Its choices are Close on `c`, which is destructive, and Keep open on `k`. A `c` for Cancel would have clashed with Close. Escape dismisses it and keeps the window.\n- The bar's close control is `Ui::icon_button` with the glyph U+F0156. It is the glyph una's own close marks use, copied because una keeps its `CLOSE_ICON` private.\n- The error banner fills with the palette's `red` and writes in the palette's `background`, one line of `Failure::shown` to a box. A fixed red would ignore the theme.\n- One wheel notch scrolls three lines of the chrome font, as `Ui::scroll` does. One notch with Ctrl zooms by 1.25, the same step as the commands.\n- Ctrl+Shift+= no longer zooms in, because a chord cannot name the `+` key. That gap is filed in una as una-3fa415.\n- The window opens at whatever size the compositor gives it. eframe asked for 900 by 900, and una has no way to ask for a size. I did not file that in una, since Hyprland tiles the window anyway.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "22f30cee",
+      "at": "2026-11-26T20:30:55.587869559Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "What was checked by running the window on a headless Hyprland output at a scale of 1.25, in a debug build:\n\n- `examples/paper.falx` opens with the title `paper.falx - falx` and the first page at fit width.\n- Saving an unknown command into the file shows the red banner above the bar within the 500 ms check, and saving the file back clears it.\n- Ctrl+=, Ctrl+0 and Ctrl+- zoom about the middle of the pane, and the toolbar shows the zoom.\n- A close request from the compositor shows the dialog. `k` keeps the window, and `c` ends the process with status 0.\n- With no file and no `--stdio`, the portal's open dialog shows and the window keeps drawing behind it. Escape in the dialog leaves the window open with no file.\n- With `--stdio`, a good text gets `{\"type\":\"ok\"}`, a text with an error gets one `error` line, a cursor message draws the rectangle over the word, and the end of stdin closes the window with status 0. The bar has no Open button.\n\nNothing that needs the pointer was checked: the wheel, Ctrl+wheel, a click that sends `goto`, the Pages toggle and the sidebar, the Open button and the bar's close control. Driving the pointer on that output would have taken Jack's pointer and keyboard. `tests/link.lua` was not run. It belongs to falx-1992aa.",
       "commit": "c4749df",
       "branch": "dev"
     }

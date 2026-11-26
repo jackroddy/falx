@@ -1,0 +1,28 @@
+{
+  "id": "falx-fd1463",
+  "title": "The page buffer reaches past the view",
+  "body": "`Pages` in `pages.rs` lays the pages near the view into one `Buffer` and pans across it with `Surface::view`. `REACH_DOWN` and `REACH_ACROSS` set how far the buffer reaches past the view. Both are zero today, so every scroll lays out the buffer again. una damages a pane's surface and not its buffer, and Hyprland 0.56.2 then takes in only the part of a new buffer the pane shows. A buffer bigger than the view showed stale rows as the view moved across it.\n\n## Proposal\n\nOnce una-68bbc3 lands, set `REACH_DOWN` to 1.0 and `REACH_ACROSS` to 0.5. falx-8c9954's notes have the timings at those values.",
+  "type": "task",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-682696",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-26T20:47:05.496073419Z",
+  "updated_at": "2026-11-26T20:47:05.496073419Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T20:46:23.976075659Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.601668615Z",
-  "updated_at": "2026-11-26T20:46:08.030872401Z",
+  "updated_at": "2026-11-26T20:46:17.893734643Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -33,6 +33,14 @@
       "at": "2026-11-26T20:46:08.030871751Z",
       "author": "Jack Roddy/169352e5",
       "text": "An answer to the Open question on the buffer's size. On Hyprland 0.56.2 with an NVIDIA RTX 4070 Ti, a headless output at a scale of 1.25 showed a pane buffer 1905 by 6600 pixels and one 1905 by 17600 pixels correctly. One 1905 by 34100 pixels showed as black. The limit lies between those two heights, so it is likely the GPU's largest texture, which is 32768 on that card; I did not read it from the driver. A buffer three views tall on a 2560-pixel-high display is under 8000 pixels, well inside the limit. An AMD GPU allows 16384, which is still enough. `reach_of` does not cap the buffer. It would need a cap only for a pane taller than about 5000 pixels, or for a much larger reach.\n\nThese runs used the copy of una with the fix from una-68bbc3. The buffer heights came from a temporary environment variable that set the reach, removed afterwards.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "fb81d7c6",
+      "at": "2026-11-26T20:46:17.893733883Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Timings from `FALX_GUI_TIMING=1`, release build, `lay` lines, on the headless output at a scale of 1.25 while scrolling a 60-page document:\n\n| output | buffer | lay |\n|---|---|---|\n| 1920 by 1200 | 1905 by 1100 (reach 0, as in the tree) | 0.2 ms mean, 1.5 ms worst, over 363 lays |\n| 1920 by 1200 | 1905 by 3300 (reach 1.0) | 1.2 to 2.5 ms, 4.6 to 6.4 ms on the first lays |\n| 1920 by 1200 | 1905 by 17600 | 13 to 31 ms |\n| 3840 by 2400 | 3825 by 6900 (reach 1.0) | 10 ms while scrolling, 23 ms on the first two |\n| 3840 by 2400 | 4776 by 6900, zoomed past the pane's width | 29 to 42 ms |\n\nThe slower first lays come from new shared memory, before `Buffer::new` finds a released buffer of the same size to reuse. With the reach at 1.0 on a 4K window, each layout holds the UI thread for 10 to 40 ms, about once a view of scrolling and once for each raster that lands.\n\nI kept the fill on the UI thread. A worker could take the layout off it: `drawn` would hold `Arc<Raster>`, a job would carry the area, the zoom and each page's rectangle and raster, and `present` would show the last finished buffer and start at most one job at a time. With the reach at 1.0 the half-view slack would hide the worker's delay while scrolling. In the tree as it stands the reach is 0 and a layout takes under 2 ms at this size, so the worker buys nothing until una-68bbc3 lands. Whether to add it then is for Jack.\n\nOne more cost: after a zoom settles, `present` lays out at once with the old rasters stretched, then again as each new raster lands. The first of these shows the same picture the compositor was already stretching.",
       "commit": "c4749df",
       "branch": "dev"
     }

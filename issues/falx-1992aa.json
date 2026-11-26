@@ -16,7 +16,7 @@
   "lease_expires": "2026-11-26T21:08:05.455326968Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.617917949Z",
-  "updated_at": "2026-11-26T21:02:50.489556456Z",
+  "updated_at": "2026-11-26T21:02:50.498059434Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -34,6 +34,14 @@
       "at": "2026-11-26T21:02:50.489555786Z",
       "author": "Jack Roddy/169352e5",
       "text": "The fix, in the working tree on `dev`: the stdio protocol no longer runs on the window's thread.\n\n- `Link::start(wake, queue)` reads stdin on its own thread. A text becomes a `Job` handed to the loader through `Loader::queue`, a new `Queue` handle on the loader's waiting slot. A cursor goes to the window over a channel, and `Link::cursor` gives the newest.\n- `Loader::start(wake, answer)` takes a flag. With it, the loader thread writes `ok` or `error` through `link::send` after each load, unless a newer job is already waiting. That keeps one reply for the newest text.\n- `Job` and `Done` carry `file: Option<PathBuf>` in place of `dir`, and `App::apply` takes the file from `Done`. In `--stdio` mode the title changes when a load finishes, not when the text arrives.\n- At the end of stdin the stdin thread calls `libc::_exit(0)`. `libc` is a new direct dependency of falx-gui; it was already in the lock file through other crates.\n- `App::new` takes `stdio: bool` and starts the loader and the link itself, since the link needs the loader's queue.\n\nChecked: both nvim tests pass with `WAYLAND_DISPLAY` set to decade's server, where the window is hidden, and set to Hyprland's with the window on a headless output. On that output the page drew and a cursor message drew the highlight. `cargo clippy -p falx-gui --all-targets` is clean and `cargo test -p falx-gui` passes. The headless output and the window rule were removed afterwards.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "160f4270",
+      "at": "2026-11-26T21:02:50.498058794Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Leans taken while Jack was away:\n\n- `libc::_exit(0)` over `std::process::exit(0)`. With `process::exit` on a visible window, 4 of 15 runs printed a panic from una's `App::run` at `begin_frame` or `finish_frame`, because the exit handlers tore down EGL under a frame in progress. The exit status was still 0. `_exit` skips those handlers, and 20 runs on a visible window printed nothing. The window no longer closes through `Ui::close` in `--stdio` mode.\n- A text still loading when stdin closes gets no reply, as before the move: the old frame closure called `Ui::close` in the same frame as the end of stdin. In 4 of 20 runs that closed stdin at once after one text, no reply came.\n- No changelog entry. The last release on eframe already answered and exited with a hidden window, so a user of a release sees no change.\n- Once una-a928af lands, the protocol could move back into the frame closure. I would keep it off the window's thread anyway, since the replies then do not wait on drawing.",
       "commit": "c4749df",
       "branch": "dev"
     }

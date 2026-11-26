@@ -1,7 +1,7 @@
 {
   "id": "falx-165ad1",
   "title": "Examples are checked against pdflatex",
-  "body": "`CLAUDE.md` says every file falx accepts also compiles with pdflatex. No test checks this. `crates/falx/tests/examples.rs` builds and lays out each `examples/*.falx` file, and nothing runs LaTeX on them.\n\n## Proposal\n\nA test runs `pdflatex -halt-on-error` on each example in a scratch directory. It is skipped, with a message, when `pdflatex` is not on `PATH`. CI installs a small TeX Live with amsmath, amssymb, graphicx and url, and runs it there.\n\n## Open\n\nWhether the test should also compare page counts between the two outputs. That would catch layout far from LaTeX's, but small spacing differences would make it flaky.",
+  "body": "`CLAUDE.md` says every file falx accepts also compiles with pdflatex. No test checks this. `crates/falx/tests/examples.rs` builds and lays out each `examples/*.falx` file, and nothing runs LaTeX on them. LaTeX is never installed on Jack's machine (`CLAUDE.md`), so pdflatex runs only inside a Docker container.\n\n## Proposal\n\n- A script in `scripts/` runs `pdflatex -halt-on-error` inside a pinned TeX Live image. It mounts only a scratch directory holding the examples and the files they name, and runs the container with no network.\n- A test runs that script on each example. It runs only when an environment variable asks for it, so a plain `cargo test` never starts Docker.\n- The image holds the smallest TeX Live that covers the packages falx accepts, such as amsmath, amssymb, graphicx and url. A full TeX Live image is several GB.\n\n## Rejected\n\n- TeX Live installed into a git-ignored folder of the repository. It needs no Docker, but it puts TeX on Jack's disk with nothing around it.\n- tectonic. It is self-contained, but it runs XeTeX, so a pass there does not show that pdflatex accepts the file.\n\n## Open\n\n- Whether the test also compares page counts between the two outputs. That would catch layout far from LaTeX's, but small spacing differences would make it flaky.\n- Which image. A published slim TeX Live image, or one built from a Dockerfile in the repository.\n- The repository has no CI configuration, so nothing runs the check automatically yet.",
   "type": "task",
   "status": "open",
   "priority": 2,
@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.718443188Z",
-  "updated_at": "2026-11-24T21:17:43.718443188Z",
+  "updated_at": "2026-11-26T22:25:30.944499467Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,

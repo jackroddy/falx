@@ -16,7 +16,7 @@
   "lease_expires": "2026-11-26T21:08:05.455326968Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.617917949Z",
-  "updated_at": "2026-11-26T21:02:50.498059434Z",
+  "updated_at": "2026-11-26T21:03:01.112371137Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -41,9 +41,10 @@
       "id": "160f4270",
       "at": "2026-11-26T21:02:50.498058794Z",
       "author": "Jack Roddy/169352e5",
-      "text": "Leans taken while Jack was away:\n\n- `libc::_exit(0)` over `std::process::exit(0)`. With `process::exit` on a visible window, 4 of 15 runs printed a panic from una's `App::run` at `begin_frame` or `finish_frame`, because the exit handlers tore down EGL under a frame in progress. The exit status was still 0. `_exit` skips those handlers, and 20 runs on a visible window printed nothing. The window no longer closes through `Ui::close` in `--stdio` mode.\n- A text still loading when stdin closes gets no reply, as before the move: the old frame closure called `Ui::close` in the same frame as the end of stdin. In 4 of 20 runs that closed stdin at once after one text, no reply came.\n- No changelog entry. The last release on eframe already answered and exited with a hidden window, so a user of a release sees no change.\n- Once una-a928af lands, the protocol could move back into the frame closure. I would keep it off the window's thread anyway, since the replies then do not wait on drawing.",
+      "text": "Leans taken while Jack was away:\n\n- `libc::_exit(0)` over `std::process::exit(0)`. With `process::exit`, several of 15 runs on a visible window printed a panic from una's `App::run` at `begin_frame` or `finish_frame`, because the exit handlers tore down EGL under a frame in progress. The exit status was still 0. `_exit` skips those handlers, and 20 runs on a visible window printed nothing. The window no longer closes through `Ui::close` in `--stdio` mode.\n- A text still loading when stdin closes gets no reply, as before the move: the old frame closure called `Ui::close` in the same frame that saw the end of stdin. In 4 of 20 runs that closed stdin at once after one text, no reply came.\n- No changelog entry. The protocol on stdin and stdout is the same as in falx-gui 0.1.0, and the failure never reached a release. I did not run 0.1.0 with a hidden window to confirm it answered there.\n- Once una-a928af lands, the protocol could move back into the frame closure. I would keep it off the window's thread anyway, so that a reply does not wait on drawing.",
       "commit": "c4749df",
-      "branch": "dev"
+      "branch": "dev",
+      "edited_at": "2026-11-26T21:03:01.112370857Z"
     }
   ],
   "stamps": {

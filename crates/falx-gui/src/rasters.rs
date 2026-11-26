@@ -1,5 +1,4 @@
-//! A few threads that draw pages to pixels. The window turns the pixels
-//! into textures, which only the window's thread may do.
+//! A few threads that draw pages to pixels.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,11 +7,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use eframe::egui::{self, ColorImage};
 use falx::render;
 
 use crate::load::Loaded;
 use crate::timing;
+use crate::wake::Wake;
 
 /// Which picture of a page: the one in the column, or the one in the
 /// sidebar.
@@ -27,7 +26,9 @@ pub struct Drawing {
     pub generation: u64,
     pub slot: Slot,
     pub scale: f32,
-    pub image: ColorImage,
+    pub width: usize,
+    pub height: usize,
+    pub rgba: Vec<u8>,
 }
 
 struct Request {
@@ -131,21 +132,21 @@ pub struct Rasters {
 }
 
 impl Rasters {
-    /// Start `threads` threads. They ask `ctx` to repaint after each page.
-    pub fn start(ctx: egui::Context, threads: usize) -> Rasters {
+    /// Start `threads` threads. They call `wake` after each page.
+    pub fn start(wake: Wake, threads: usize) -> Rasters {
         let queue = Arc::new(Queue::default());
         let current = Arc::new(AtomicU64::new(0));
         let (tx, done) = channel();
         for _ in 0..threads {
-            let (queue, current, tx, ctx) =
-                (queue.clone(), current.clone(), tx.clone(), ctx.clone());
+            let (queue, current, tx, wake) =
+                (queue.clone(), current.clone(), tx.clone(), wake.clone());
             thread::spawn(move || {
                 while let Some(request) = queue.pop() {
                     if request.generation != current.load(Ordering::Relaxed) {
                         continue;
                     }
                     let start = Instant::now();
-                    let image = draw(&request);
+                    let (width, height, rgba) = draw(&request);
                     if timing::on() {
                         let took = start.elapsed().as_secs_f64() * 1e3;
                         eprintln!(
@@ -157,12 +158,14 @@ impl Rasters {
                         generation: request.generation,
                         slot: request.slot,
                         scale: request.scale,
-                        image,
+                        width,
+                        height,
+                        rgba,
                     };
                     if tx.send(drawing).is_err() {
                         return;
                     }
-                    ctx.request_repaint();
+                    wake();
                 }
             });
         }
@@ -215,19 +218,16 @@ impl Drop for Rasters {
     }
 }
 
-fn draw(request: &Request) -> ColorImage {
+fn draw(request: &Request) -> (usize, usize, Vec<u8>) {
     let loaded = &request.loaded;
-    let k = match request.slot {
-        Slot::Page(k) | Slot::Thumb(k) => k,
-    };
+    let (Slot::Page(k) | Slot::Thumb(k)) = request.slot;
     let raster = render::raster(
         &loaded.pages[k],
         &loaded.fonts,
         &loaded.images,
         request.scale,
     );
-    let size = [raster.width as usize, raster.height as usize];
-    ColorImage::from_rgba_unmultiplied(size, &raster.rgba)
+    (raster.width as usize, raster.height as usize, raster.rgba)
 }
 
 #[cfg(test)]
@@ -287,7 +287,7 @@ mod tests {
             .ok()
             .unwrap();
         let loaded = Arc::new(loaded);
-        let mut rasters = Rasters::start(egui::Context::default(), 2);
+        let mut rasters = Rasters::start(Arc::new(|| {}), 2);
         rasters.begin();
         rasters.ask(&loaded, Slot::Page(0), 1.0);
         rasters.ask(&loaded, Slot::Page(0), 1.0);
@@ -298,7 +298,7 @@ mod tests {
             drawings.extend(rasters.finished());
         }
         let page = drawings.iter().find(|d| d.slot == Slot::Page(0)).unwrap();
-        assert_eq!(page.image.size[0], (loaded.pages[0].width).ceil() as usize);
+        assert_eq!(page.width, (loaded.pages[0].width).ceil() as usize);
         thread::sleep(Duration::from_millis(50));
         assert!(rasters.finished().is_empty());
     }

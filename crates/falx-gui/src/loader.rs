@@ -1,28 +1,31 @@
 //! A thread that loads documents, so the window does not wait for the
 //! layout of a long one.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Instant;
 
-use eframe::egui;
-
+use crate::link::{self, Outgoing};
 use crate::load::{Failure, ImageCache, Loaded, load};
 use crate::timing;
+use crate::wake::Wake;
 
 /// A source to load. Later jobs have larger `id`s.
 pub struct Job {
     pub id: u64,
     pub source: String,
-    pub dir: PathBuf,
+
+    /// The file the source belongs to. Images are read from its folder.
+    pub file: Option<PathBuf>,
 }
 
 /// The result of a `Job`.
 pub struct Done {
     pub id: u64,
     pub source: String,
+    pub file: Option<PathBuf>,
     pub outcome: Result<Loaded, Failure>,
 }
 
@@ -60,6 +63,10 @@ impl Waiting {
         }
     }
 
+    fn is_empty(&self) -> bool {
+        self.state.lock().unwrap().job.is_none()
+    }
+
     fn close(&self) {
         self.state.lock().unwrap().closed = true;
         self.arrived.notify_one();
@@ -72,8 +79,10 @@ pub struct Loader {
 }
 
 impl Loader {
-    /// Start the thread. It asks `ctx` to repaint when a load finishes.
-    pub fn start(ctx: egui::Context) -> Loader {
+    /// Start the thread. It calls `wake` when a load finishes. With
+    /// `answer`, it also tells the editor on stdout whether the source
+    /// has an error, unless a newer job waits.
+    pub fn start(wake: Wake, answer: bool) -> Loader {
         let waiting = Arc::new(Waiting::default());
         let (tx, done) = channel();
         let queue = waiting.clone();
@@ -81,20 +90,31 @@ impl Loader {
             let mut cache = ImageCache::default();
             while let Some(job) = queue.take() {
                 let start = Instant::now();
-                let outcome = load(&job.source, &job.dir, &mut cache);
+                let dir = job.file.as_deref().and_then(Path::parent);
+                let outcome = load(&job.source, dir.unwrap_or(Path::new("")), &mut cache);
                 let took = start.elapsed();
                 if timing::on() {
                     eprintln!("load {}: {:.1} ms", job.id, took.as_secs_f64() * 1e3);
                 }
+                if answer && queue.is_empty() {
+                    link::send(&match &outcome {
+                        Ok(_) => Outgoing::Ok,
+                        Err(failure) => Outgoing::Error {
+                            offset: failure.offset,
+                            message: failure.message.clone(),
+                        },
+                    });
+                }
                 let result = Done {
                     id: job.id,
                     source: job.source,
+                    file: job.file,
                     outcome,
                 };
                 if tx.send(result).is_err() {
                     return;
                 }
-                ctx.request_repaint();
+                wake();
             }
         });
         Loader { waiting, done }
@@ -105,9 +125,24 @@ impl Loader {
         self.waiting.put(job);
     }
 
+    /// A way to queue jobs from another thread.
+    pub fn queue(&self) -> Queue {
+        Queue(self.waiting.clone())
+    }
+
     /// The loads that finished since the last call, oldest first.
     pub fn finished(&self) -> Vec<Done> {
         self.done.try_iter().collect()
+    }
+}
+
+/// The loader's queue, held by a thread other than the window's.
+pub struct Queue(Arc<Waiting>);
+
+impl Queue {
+    /// Queue `job`, replacing a job that has not started.
+    pub fn submit(&self, job: Job) {
+        self.0.put(job);
     }
 }
 
@@ -127,7 +162,7 @@ mod tests {
         Job {
             id,
             source: String::new(),
-            dir: PathBuf::new(),
+            file: None,
         }
     }
 
@@ -144,11 +179,11 @@ mod tests {
 
     #[test]
     fn the_thread_answers_a_job_with_its_outcome() {
-        let loader = Loader::start(egui::Context::default());
+        let loader = Loader::start(Arc::new(|| {}), false);
         loader.submit(Job {
             id: 7,
             source: "\\nope".into(),
-            dir: PathBuf::new(),
+            file: None,
         });
         let mut done = Vec::new();
         while done.is_empty() {

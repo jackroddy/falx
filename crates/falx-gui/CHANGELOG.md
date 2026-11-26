@@ -12,28 +12,30 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The window no longer freezes on each edit. A thread of its own loads
   the document, and the pages stay on screen until the new ones are
   ready. Three more threads draw the pages near the view. A page that
-  an edit leaves drawing the same keeps its texture, in the column and
-  in the sidebar, whatever happens to the source offsets above it. An
-  image file that has not changed is not read or decoded again. On a
-  52-page paper an edit used to hold the window for about 140 ms. The
-  window now only uploads the finished pages.
+  an edit leaves drawing the same keeps its pixels, whatever happens to
+  the source offsets above it. An image file that has not changed is
+  not read or decoded again. On a 52-page paper an edit used to hold
+  the window for about 140 ms. The window now only lays the finished
+  pages into the view.
 - The neovim plugin closes its view when the viewer exits, and reports
   a failed exit with its status and the last lines the viewer wrote to
   stderr. It used to miss the exit, and every cursor move then raised an
   error from the closed channel.
-- The viewer draws only the pages in or near the view, and caps each
-  page at the largest texture the GPU takes. It used to draw every page
-  at the current zoom, which ran out of memory or past the texture limit
-  on a long document zoomed in, and crashed.
+- The viewer draws only the pages in or near the view, and draws no
+  page more than 8192 pixels on a side. It used to draw every page at
+  the current zoom, which ran out of memory or past the texture limit on
+  a long document zoomed in, and crashed.
 
 ### Added
 
-- `FALX_GUI_TIMING=1` prints to stderr the time of each frame over 8 ms,
-  and the time each load and each page took on the threads.
+- With `FALX_GUI_TIMING=1` set, the viewer prints to stderr the time of
+  each frame over 8 ms and the time each load and each page took on the
+  threads. It also prints the size of each image of the pages it lays
+  out for the view, and the time the layout took.
 - A Pages button on the toolbar shows and hides a sidebar of small
-  pages. A click on one scrolls the view to that page, and the page
-  that fills most of the view has an outline. The sidebar starts
-  hidden.
+  pages, with each page's number under it. A click on one scrolls the
+  view to that page. The page that fills most of the view has the
+  theme's selection colour behind it. The sidebar starts hidden.
 
 ### Changed
 
@@ -41,9 +43,21 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   middle of the view for Ctrl+= and Ctrl+-. Before, the pages grew or
   shrank under a fixed scroll offset, so Ctrl+wheel seemed to scroll as
   well as zoom.
-- The window draws no title bar. A × at the right end of the toolbar
-  closes the viewer after a dialog asks to confirm. A click outside the
-  dialog cancels.
+- The viewer draws its window with una in place of eframe and egui. Its
+  colours and font come from una's theme and settings files.
+- Zoom in, Zoom out and Fit width are commands on Ctrl+=, Ctrl+- and
+  Ctrl+0. They show in una's command palette, and una's settings file
+  can give them other keys. Ctrl+Shift+= no longer zooms in.
+- The zoom in the toolbar counts screen pixels for each page point. On
+  a display scaled by 1.25, 100% shows a page at 0.8 of its old size.
+- The window keeps drawing while the open dialog shows. It used to
+  stop until the dialog closed.
+- The wheel scrolls the pages, and Ctrl+wheel zooms them. The view has
+  no scroll bar, and a pinch on a touchpad no longer zooms.
+- The window draws no title bar of its own. A × at the right end of the toolbar
+  closes the viewer after a dialog asks to confirm. Keep open or Escape
+  cancels. A close request from the compositor, such as a keybinding,
+  shows the same dialog.
 
 ### Added
 

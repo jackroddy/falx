@@ -6,8 +6,6 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use eframe::egui;
-
 use crate::app::page_unchanged;
 use crate::load::{ImageCache, Loaded, load, read};
 use crate::loader::{Job, Loader};
@@ -73,7 +71,6 @@ fn a_page_with_a_replaced_image_file_is_not_unchanged() {
 #[ignore]
 fn simulate_edits() {
     let path = PathBuf::from(std::env::var("FALX_GUI_SIMULATE").expect("a paper to edit"));
-    let dir = path.parent().unwrap().to_path_buf();
     let text = read(&path).ok().unwrap();
     let body = text.find("\\begin{document}").unwrap();
     let breaks: Vec<usize> = text
@@ -82,9 +79,8 @@ fn simulate_edits() {
         .filter(|&i| i > body + 200 && text[i..].starts_with(|c: char| c.is_ascii_uppercase()))
         .collect();
 
-    let ctx = egui::Context::default();
-    let loader = Loader::start(ctx.clone());
-    let mut rasters = Rasters::start(ctx, 3);
+    let loader = Loader::start(Arc::new(|| {}), false);
+    let mut rasters = Rasters::start(Arc::new(|| {}), 3);
     let mut shown: Option<Arc<Loaded>> = None;
     let mut drawn: HashSet<usize> = HashSet::new();
     let (mut loads, mut drawings, mut rastered) = (Vec::new(), Vec::new(), Vec::new());
@@ -101,7 +97,7 @@ fn simulate_edits() {
             loader.submit(Job {
                 id,
                 source,
-                dir: dir.clone(),
+                file: Some(path.clone()),
             });
             let done = loop {
                 if let Some(done) = loader.finished().pop() {

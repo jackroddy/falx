@@ -10,15 +10,18 @@
 //! out  {"type":"ok"}
 //! ```
 //!
-//! Offsets count bytes from the start of the text. falx-gui closes when
+//! Offsets count bytes from the start of the text. falx-gui exits when
 //! stdin closes.
 
 use std::io::{self, BufRead, Write};
+use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 
-use eframe::egui;
 use serde::{Deserialize, Serialize};
+
+use crate::loader::{Job, Queue};
+use crate::wake::Wake;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
@@ -40,46 +43,64 @@ pub enum Outgoing {
     Ok,
 }
 
-/// The editor's end of the link: what it sent, and a way to answer.
+/// The editor's cursor, as it reaches the window.
 pub struct Link {
-    incoming: Receiver<Option<Incoming>>,
+    cursors: Receiver<usize>,
 }
 
 impl Link {
-    /// Read stdin on a thread of its own, asking `ctx` to repaint after
-    /// each message. A line that is not a message is skipped.
-    pub fn start(ctx: egui::Context) -> Self {
-        let (tx, incoming) = channel();
+    /// Read stdin on a thread of its own. A text goes to `queue`, and the
+    /// loader answers it. A cursor goes to the window, with a call to
+    /// `wake`. A line that is not a message is skipped. The end of stdin
+    /// ends the process with status 0.
+    pub fn start(wake: Wake, queue: Queue) -> Self {
+        let (tx, cursors) = channel();
         thread::spawn(move || {
+            let mut id = 0;
             for line in io::stdin().lock().lines() {
                 let Ok(line) = line else { break };
-                if let Ok(message) = serde_json::from_str::<Incoming>(&line) {
-                    if tx.send(Some(message)).is_err() {
-                        return;
+                match serde_json::from_str::<Incoming>(&line) {
+                    Ok(Incoming::Text { text, path }) => {
+                        id += 1;
+                        queue.submit(Job {
+                            id,
+                            source: text,
+                            file: path.filter(|p| !p.is_empty()).map(PathBuf::from),
+                        });
                     }
-                    ctx.request_repaint();
+                    Ok(Incoming::Cursor { offset }) => {
+                        let _ = tx.send(offset);
+                        wake();
+                    }
+                    Err(_) => {}
                 }
             }
-            let _ = tx.send(None);
-            ctx.request_repaint();
+
+            // una runs no frame while the compositor hides the
+            // window (una-a928af), so the window cannot close itself.
+            // _exit, as process::exit can tear down EGL under a frame
+            // in progress, and the window's thread then panics
+            //
+            // SAFETY: _exit takes no pointers and does not return
+            unsafe { libc::_exit(0) }
         });
-        Link { incoming }
+        Link { cursors }
     }
 
-    /// The messages that arrived since the last call. `None` among them
-    /// means stdin closed.
-    pub fn received(&self) -> Vec<Option<Incoming>> {
-        self.incoming.try_iter().collect()
+    /// The newest cursor that arrived since the last call.
+    pub fn cursor(&self) -> Option<usize> {
+        self.cursors.try_iter().last()
     }
+}
 
-    pub fn send(&self, message: &Outgoing) {
-        let Ok(line) = serde_json::to_string(message) else {
-            return;
-        };
-        let mut out = io::stdout().lock();
-        let _ = writeln!(out, "{line}");
-        let _ = out.flush();
-    }
+/// Write `message` to the editor.
+pub fn send(message: &Outgoing) {
+    let Ok(line) = serde_json::to_string(message) else {
+        return;
+    };
+    let mut out = io::stdout().lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
 }
 
 #[cfg(test)]

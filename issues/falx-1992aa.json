@@ -16,11 +16,20 @@
   "lease_expires": "2026-11-26T21:08:05.455326968Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.617917949Z",
-  "updated_at": "2026-11-26T20:53:05.455326968Z",
+  "updated_at": "2026-11-26T21:02:41.02599777Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "574b2d0e",
+      "at": "2026-11-26T21:02:41.02599704Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Cause. una's `App::run` builds a frame only after the compositor answers the last frame callback, and `Waker::wake` only asks for a frame. A compositor does not answer the callback of a window it does not show. falx-gui handled `--stdio` inside its frame closure: `App::talk` took each text and the end of stdin, and `App::receive_loads` wrote the `ok` or `error` reply. With the window hidden, the first frame ran and no other did. The first text got its `error` because its load finished inside that first frame, between `talk` and `receive_loads`. The second text was never read off the channel, and the end of stdin never reached `Ui::close`.\n\nThe failing run used the session's `WAYLAND_DISPLAY`, `wayland-2`, which is decade's server. decade put the window in a new pane of the `falx` workspace, and that pane was not on screen. `WAYLAND_DEBUG=1` showed one `wl_surface.frame` request and no `done` for it. On Hyprland 0.56.2 a window sent to a workspace no output shows got the first callback and not the second, and failed the same way. A window on a headless output passed. Filed in una as una-a928af under una-da3e6c.",
+      "commit": "c4749df",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "c4749df",

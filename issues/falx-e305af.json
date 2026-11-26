@@ -3,20 +3,20 @@
   "title": "A standalone viewer opens the document in neovim and links to it",
   "body": "falx-gui links to an editor in one direction only. The neovim plugin's `:FalxView` starts `falx-gui --stdio` and sends the buffer's text as JSON lines on stdin, and falx-gui answers on stdout with `ok`, `error` or `goto` (`link.rs`). A viewer started on its own, as `falx-gui FILE`, has no way to start an editor or to take one in.\n\nacre-gui has this, as File > \"Edit in neovim\" (acre-2ac52f in acre's foam, code in `crates/acre-gui/src/neovim.rs` and `link.rs` of the acre repository). This issue brings the same feature to falx-gui.\n\n## Proposal\n\n- A standalone viewer listens on a Unix socket at `$XDG_RUNTIME_DIR/falx/<pid>.sock`. An editor on the socket speaks the same JSON-lines protocol as `--stdio`.\n- A una command, \"Edit in neovim\", starts neovim on the viewer's file in a terminal, with `-c 'lua require(\"falx\").connect(\"SOCK\")'`. The command is disabled when an editor is already linked, when the viewer has no file, and in `--stdio` mode.\n- The terminal follows acre-gui's choice:\n  - under decade (`DECADE_SOCKET` set), ghostty with `DECADE_PANE` and `DECADE_INTO` removed, so decade splits the viewer's pane\n  - otherwise `xdg-terminal-exec`\n- The open window becomes the linked viewer. While an editor is linked, the viewer stops checking the file on disk and shows the editor's text. When the editor disconnects, the viewer checks the file again and stays open.\n- The plugin gains `connect(path)`, which links the buffer over `sockconnect(\"pipe\", path)`. With `FALX_SOCKET` set, `:FalxView` attaches to that viewer. `:FalxView` in the linked buffer drops the link and leaves the viewer open.\n- falx-gui answers a socket editor from the loader thread, as it answers `--stdio` now. una runs no frame while the compositor hides the window (una-a928af), so an answer sent from the frame closure could wait forever.\n\n## Cost\n\n- falx-gui: a socket listener thread, a module that builds the terminal command line, and the command. Each command line gets a unit test.\n- The neovim plugin: `connect`, the `FALX_SOCKET` path in `:FalxView`, and a test against a fake viewer on a socket.\n- New entries in falx-gui's changelog and in `editors/nvim/README.md`.\n\n## Open\n\n- Whether the command also gets a button on the bar.\n- Whether falx-gui reads `$VISUAL` or `$EDITOR` instead of always starting `nvim`. The link needs the falx plugin, so only neovim can take part.\n- Whether the macOS branch acre-gui carries (`open -na Ghostty`) is worth keeping, given una runs only on Wayland.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/169352e5",
-  "lease_expires": "2026-11-26T22:19:11.955727299Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-26T22:03:48.77781388Z",
-  "updated_at": "2026-11-26T22:10:55.94095944Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-26T22:15:38.903363938Z",
+  "closed_at": "2026-11-26T22:15:38.903363938Z",
+  "close_reason": "Landed in 7025c0c. Jack ran it from the command palette under decade and it linked. The leans on the Open questions are in the notes.",
+  "resolution": "done",
   "notes": [
     {
       "id": "f843f2f1",
@@ -48,6 +48,9 @@
       "commit": "d093a3f",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "7025c0c",
+      "branch": "dev"
+    }
   }
 }

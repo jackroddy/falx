@@ -1,0 +1,28 @@
+{
+  "id": "falx-682696",
+  "title": "falx-gui runs on una",
+  "body": "falx-gui draws its window with eframe 0.37, which brings egui, winit and wgpu. It opens files with rfd 0.18. una is Jack's UI kit for his graphical apps, in the una repository beside this one, and falx-gui is the first app to move to it. In una's foam, una-4bd736 tracks the move and has a table of which una piece replaces each part of falx-gui's window.\n\nThe move is the five children of this milestone, landing on `dev` in order.\n\n## Decisions\n\n- falx-gui depends on una by path, at `../una`. una will publish a release before falx-gui does, and the dependency moves to that release then.\n- Files open through rfd until una has its own picker (una-e3fb01).\n- The thumbnail column stays a fixed column beside the pages.\n- Pinch zoom goes away in the move. una-1f72e7 would bring it back.\n\nFeatures falx-gui needs from una are under una's milestone una-da3e6c.",
+  "type": "milestone",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-26T20:07:41.575043353Z",
+  "updated_at": "2026-11-26T20:07:41.575043353Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

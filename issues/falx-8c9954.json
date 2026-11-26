@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T20:46:23.976075659Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.601668615Z",
-  "updated_at": "2026-11-26T20:46:17.893734643Z",
+  "updated_at": "2026-11-26T20:46:26.474852362Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -41,6 +41,14 @@
       "at": "2026-11-26T20:46:17.893733883Z",
       "author": "Jack Roddy/169352e5",
       "text": "Timings from `FALX_GUI_TIMING=1`, release build, `lay` lines, on the headless output at a scale of 1.25 while scrolling a 60-page document:\n\n| output | buffer | lay |\n|---|---|---|\n| 1920 by 1200 | 1905 by 1100 (reach 0, as in the tree) | 0.2 ms mean, 1.5 ms worst, over 363 lays |\n| 1920 by 1200 | 1905 by 3300 (reach 1.0) | 1.2 to 2.5 ms, 4.6 to 6.4 ms on the first lays |\n| 1920 by 1200 | 1905 by 17600 | 13 to 31 ms |\n| 3840 by 2400 | 3825 by 6900 (reach 1.0) | 10 ms while scrolling, 23 ms on the first two |\n| 3840 by 2400 | 4776 by 6900, zoomed past the pane's width | 29 to 42 ms |\n\nThe slower first lays come from new shared memory, before `Buffer::new` finds a released buffer of the same size to reuse. With the reach at 1.0 on a 4K window, each layout holds the UI thread for 10 to 40 ms, about once a view of scrolling and once for each raster that lands.\n\nI kept the fill on the UI thread. A worker could take the layout off it: `drawn` would hold `Arc<Raster>`, a job would carry the area, the zoom and each page's rectangle and raster, and `present` would show the last finished buffer and start at most one job at a time. With the reach at 1.0 the half-view slack would hide the worker's delay while scrolling. In the tree as it stands the reach is 0 and a layout takes under 2 ms at this size, so the worker buys nothing until una-68bbc3 lands. Whether to add it then is for Jack.\n\nOne more cost: after a zoom settles, `present` lays out at once with the old rasters stretched, then again as each new raster lands. The first of these shows the same picture the compositor was already stretching.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "9e896a69",
+      "at": "2026-11-26T20:46:26.474851592Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Smaller choices in `src/pages.rs`:\n\n- `zoomed_offset` now maps the anchor through `rezoomed`. Down the column, a point keeps its page and its distance below that page's top in page points, as before. Across, it keeps its distance from the column's middle in page points, since every page is centred. The old code scaled the x offset, which drifted when the pages were narrower than the pane. The test `zooming_keeps_the_anchored_point_on_the_same_spot_of_its_page` covers a zoom from a page narrower than the pane to one wider.\n- `column_width` takes the widest page and the pane width and is never narrower than the pane. `page_corner` gives a page's top left corner in the column, and the click and `lay` both subtract their own origin from it. `Pages::origin` is gone.\n- `pages_near` became `pages_between(from, to, ..)`. `show` asks for rasters for a view's height above and below the view, as before, and `lay` draws the pages that reach into its area.\n- The scroll offset stays fractional. `shown_area` and `reach_of` both round it, so a buffer laid out for the view lines up with it to the pixel.\n- The buffer reaches half a view across and a whole view down, at the reach meant for after una-68bbc3. Horizontal scrolling happens only when zoomed past the pane's width, and a buffer three views wide at 8x would cost a lot of memory for it.\n\nChecked by running a release build on a headless Hyprland output at a scale of 1.25, with the stock una:\n\n- `examples/paper.falx` opens at fit width, sharp.\n- Ctrl+= and Ctrl+- sent with Hyprland's `send_shortcut` zoom about the middle of the pane. A capture 50 ms into a zoom shows the stretched old buffer in the same place as the sharp one after the settle.\n- A 60-page document, scrolled by a temporary hook that added wheel steps for six seconds, showed every page drawn with no stale rows. The hook was removed.\n- In `--stdio` mode, two cursor messages moved the cursor rectangle from one word to another, and the end of stdin closed the window.\n\nThe wheel, Ctrl+wheel and a click that sends `goto` were not driven, as driving them would take Jack's pointer. The scroll path they use is the one the hook drove.",
       "commit": "c4749df",
       "branch": "dev"
     }

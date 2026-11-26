@@ -15,11 +15,20 @@
   "lease_expires": "2026-11-26T20:35:54.22204503Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.5934804Z",
-  "updated_at": "2026-11-26T20:20:54.22204503Z",
+  "updated_at": "2026-11-26T20:30:39.706721856Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "588df039",
+      "at": "2026-11-26T20:30:39.706721256Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "The page column is not empty in this step. A first version lives in the new `src/pages.rs`. Its type `Pages` owns the raster threads, one `Raster` per page near the view (RGBA bytes and the scale they were drawn at), the zoom, the scroll offset and a `una::Surface`. `Pages::show` puts the surface in the frame, scrolls on the wheel, zooms on Ctrl+wheel and maps a click to `layout::source_at`. `Pages::draw` fills a `Buffer` the size of the pane: grey, the pages near the view each stretched to its size by nearest pixel, and the cursor rectangle blended over. It redraws the buffer only when the offset, the zoom, the pane size, the highlight or a raster changed. It never sets `Surface::view`. falx-f4483e's issue body allowed empty placeholders. I filled the column anyway, because a viewer that shows no pages cannot be checked by eye or used from neovim between the steps. falx-8c9954 replaces `Pages::show` and `Pages::draw` with its taller buffer and `Surface::view`, and keeps the rest of `Pages`.",
+      "commit": "c4749df",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "c4749df",

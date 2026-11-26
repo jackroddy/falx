@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T21:02:00.814406597Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.609854301Z",
-  "updated_at": "2026-11-26T20:52:31.085978045Z",
+  "updated_at": "2026-11-26T20:52:43.438536704Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -32,9 +32,10 @@
       "id": "5f48c594",
       "at": "2026-11-26T20:52:31.069074594Z",
       "author": "Jack Roddy/169352e5",
-      "text": "Marking the current page: each thumbnail and its page number sit in a group with the chrome style's row radius and padding. The group of the page that fills most of the view takes `style.selected`, the look una gives a selected row or a toggle that is on. The others take `style.plain`. The egui sidebar drew a blue outline instead. A `Look` border without a radius draws one-pixel lines, and with a radius it outlines the rounded fill. I kept the fill alone so the mark matches una's other selected things. Adding `border: Some(palette.accent)` to the current look would bring back an outline.\n\nThe group is clickable, and so is the `Ui::image` inside it, so `App::sidebar` takes a click from either one. The page number is a centred leaf under the thumbnail.",
+      "text": "Marking the current page: each thumbnail and its page number sit in a group with the chrome style's row radius and padding. The group of the page that fills most of the view takes `style.selected`, the look una gives a selected row or a toggle that is on. The others take `style.plain`. The egui sidebar drew a blue outline instead. I kept the fill alone so the mark matches una's other selected things. Adding `border: Some(palette.accent)` to the current look would bring back an outline.\n\nThe group is clickable, and so is the `Ui::image` inside it, so `App::sidebar` takes a click from either one. The page number is a centred leaf under the thumbnail.",
       "commit": "c4749df",
-      "branch": "dev"
+      "branch": "dev",
+      "edited_at": "2026-11-26T20:52:43.438536404Z"
     },
     {
       "id": "ae48cdf0",

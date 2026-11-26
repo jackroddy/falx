@@ -1,0 +1,28 @@
+{
+  "id": "falx-e7dad3",
+  "title": "falx-gui's worker threads wake the window without egui",
+  "body": "Three of falx-gui's modules hold an `egui::Context` only to call `request_repaint` after they send a result: `Loader` in `loader.rs`, `Rasters` in `rasters.rs` and `Link` in `link.rs`. `rasters.rs` also returns each page as an `egui::ColorImage`. The geometry helpers in `app.rs`, such as `page_point`, `zoomed_offset` and `pages_near`, use egui's `Pos2`, `Vec2` and `Rect` as plain numbers. The tests in `loader.rs`, `rasters.rs` and `simulate.rs` build an `egui::Context::default()` to run.\n\n## Proposal\n\n- `Loader`, `Rasters` and `Link` take a function that wakes the window, and call it where they call `request_repaint` today. eframe's context and una's `Waker` each fit behind one.\n- A finished raster carries its width, height and RGBA bytes, with no egui type.\n- The geometry helpers use falx-gui's own point and rectangle types.\n\nfalx-gui still runs on eframe after this change, and its tests run without an egui type.",
+  "type": "task",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-682696",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-26T20:07:41.585284374Z",
+  "updated_at": "2026-11-26T20:07:41.585284374Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

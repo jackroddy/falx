@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T20:35:54.22204503Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.5934804Z",
-  "updated_at": "2026-11-26T20:30:45.917516463Z",
+  "updated_at": "2026-11-26T20:30:55.57643131Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -41,6 +41,14 @@
       "at": "2026-11-26T20:30:45.917515783Z",
       "author": "Jack Roddy/169352e5",
       "text": "The sidebar shows no thumbnails in this step. The Pages toggle shows a `Ui::scroll` box with one toggle per page, labelled `page N`. The toggle of the page that fills most of the view is on, and a click scrolls the column to that page through `Pages::scroll_to_page`. `Slot::Thumb` is gone from `src/rasters.rs`, since nothing asked for a thumbnail any more and the unused variant drew a dead-code warning. `Slot` keeps a single variant, `Page`, so falx-351f09 adds `Thumb` back beside it and replaces the toggles in `App::sidebar` with `Ui::image`s. The changelog's entry for the sidebar now says it lists pages by number, and falx-351f09 should change it back.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "d4f98c89",
+      "at": "2026-11-26T20:30:55.57643032Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Smaller choices in the bar and the dialogs:\n\n- The close dialog asks \"Close falx-gui?\" with no detail line. Its choices are Close on `c`, which is destructive, and Keep open on `k`. A `c` for Cancel would have clashed with Close. Escape dismisses it and keeps the window.\n- The bar's close control is `Ui::icon_button` with the glyph U+F0156. It is the glyph una's own close marks use, copied because una keeps its `CLOSE_ICON` private.\n- The error banner fills with the palette's `red` and writes in the palette's `background`, one line of `Failure::shown` to a box. A fixed red would ignore the theme.\n- One wheel notch scrolls three lines of the chrome font, as `Ui::scroll` does. One notch with Ctrl zooms by 1.25, the same step as the commands.\n- Ctrl+Shift+= no longer zooms in, because a chord cannot name the `+` key. That gap is filed in una as una-3fa415.\n- The window opens at whatever size the compositor gives it. eframe asked for 900 by 900, and una has no way to ask for a size. I did not file that in una, since Hyprland tiles the window anyway.",
       "commit": "c4749df",
       "branch": "dev"
     }

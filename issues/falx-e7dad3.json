@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-26T20:34:18.793662856Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.585284374Z",
-  "updated_at": "2026-11-26T20:19:18.793662856Z",
+  "updated_at": "2026-11-26T20:20:42.860056136Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "f7880b2d",
+      "at": "2026-11-26T20:20:42.860055516Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Judgment calls in the first step of moving falx-gui off egui.\n\n- The wake function is `type Wake = Arc<dyn Fn() + Send + Sync>`, in the new `wake.rs`. `Rasters` clones it into each thread, so it needs `Clone + Send + Sync`, and a boxed closure behind an `Arc` does that with no new trait. `Loader::start`, `Rasters::start` and `Link::start` take a `Wake`. `app::waker(&egui::Context)` builds the one that calls `request_repaint`, and `main.rs` and `App::new` use it.\n- The geometry types are `Point` and `Rect` in the new `geometry.rs`. `Point` serves as both a position and an offset, which is how `View::offset`, `scroll_to` and the anchor are used today, so there is no separate vector type. `Rect` is a corner plus `width` and `height`, the same shape as `layout::Rect`. `App` converts to and from egui types with a small `point` helper and inline `vec2`/`pos2` calls where it reads the scroll area and paints.\n- A finished raster is `Drawing { width: usize, height: usize, rgba: Vec<u8>, .. }`. `App::upload` builds the `ColorImage` from it.\n- `Drawing` keeps `usize` for the size, the type `ColorImage::from_rgba_unmultiplied` takes, so the later una step can decide on its own whether to narrow it.",
+      "commit": "c4749df",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "c4749df",

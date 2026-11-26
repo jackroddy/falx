@@ -1,0 +1,30 @@
+{
+  "id": "falx-1992aa",
+  "title": "The neovim viewer test passes against falx-gui on una",
+  "body": "`editors/nvim/tests/viewer.lua` runs `falx-gui --stdio` in a real window. It sends a broken document and expects an `error` message, then a fixed one and expects `ok`. It reads only the JSON lines falx-gui writes to stdout, which the move to una does not change.\n\n## Proposal\n\nRun the test against falx-gui on una once the page pane and the thumbnails have landed, and fix what it finds. The test should pass unchanged.",
+  "type": "task",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-682696",
+  "blocked_by": [
+    "falx-8c9954"
+  ],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-26T20:07:41.617917949Z",
+  "updated_at": "2026-11-26T20:07:41.617917949Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

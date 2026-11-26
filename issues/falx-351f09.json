@@ -15,11 +15,20 @@
   "lease_expires": "2026-11-26T21:02:00.814406597Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.609854301Z",
-  "updated_at": "2026-11-26T20:47:00.814406597Z",
+  "updated_at": "2026-11-26T20:52:31.060420186Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "0d502ba8",
+      "at": "2026-11-26T20:52:31.060419536Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Thumbnail width: `THUMB` in `app.rs` is 120, and `thumb_width` passes it through `Style::small(..).px`. That function scales a length given at the chrome style's mockup row of 18 pixels to the chrome font's cell height in the current frame. The cell height grows with the window's scale, so a thumbnail comes out about 120 logical points wide, as the egui sidebar's was. On the headless output at a scale of 1.25 the thumbnails drew 153 pixels wide. It also grows with una's font size setting. `Ui::image` shows one image pixel per screen pixel, so the raster threads draw each thumbnail at `thumb_width / page.width`, and it shows sharp.\n\nI chose this over the sidebar's `Signal.rect` from the last frame because `Style::px` gives the width in the frame that needs it. The rect lags a frame and is missing on the first one. Once una-f17e35 gives a window scale, `thumb_width` can be 120 times that scale if Jack wants the width tied to the display rather than the font.\n\nThe sidebar is `thumb_width + 4 * pad` wide, where `pad` is the chrome style's padding. That leaves one pad around the scroll box and one around each thumbnail. It replaces the old `SIDEBAR` width of 12 cells.",
+      "commit": "c4749df",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "c4749df",

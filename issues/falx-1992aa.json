@@ -16,7 +16,7 @@
   "lease_expires": "2026-11-26T21:08:05.455326968Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.617917949Z",
-  "updated_at": "2026-11-26T21:02:41.02599777Z",
+  "updated_at": "2026-11-26T21:02:50.489556456Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -26,6 +26,14 @@
       "at": "2026-11-26T21:02:41.02599704Z",
       "author": "Jack Roddy/169352e5",
       "text": "Cause. una's `App::run` builds a frame only after the compositor answers the last frame callback, and `Waker::wake` only asks for a frame. A compositor does not answer the callback of a window it does not show. falx-gui handled `--stdio` inside its frame closure: `App::talk` took each text and the end of stdin, and `App::receive_loads` wrote the `ok` or `error` reply. With the window hidden, the first frame ran and no other did. The first text got its `error` because its load finished inside that first frame, between `talk` and `receive_loads`. The second text was never read off the channel, and the end of stdin never reached `Ui::close`.\n\nThe failing run used the session's `WAYLAND_DISPLAY`, `wayland-2`, which is decade's server. decade put the window in a new pane of the `falx` workspace, and that pane was not on screen. `WAYLAND_DEBUG=1` showed one `wl_surface.frame` request and no `done` for it. On Hyprland 0.56.2 a window sent to a workspace no output shows got the first callback and not the second, and failed the same way. A window on a headless output passed. Filed in una as una-a928af under una-da3e6c.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "9b49a207",
+      "at": "2026-11-26T21:02:50.489555786Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "The fix, in the working tree on `dev`: the stdio protocol no longer runs on the window's thread.\n\n- `Link::start(wake, queue)` reads stdin on its own thread. A text becomes a `Job` handed to the loader through `Loader::queue`, a new `Queue` handle on the loader's waiting slot. A cursor goes to the window over a channel, and `Link::cursor` gives the newest.\n- `Loader::start(wake, answer)` takes a flag. With it, the loader thread writes `ok` or `error` through `link::send` after each load, unless a newer job is already waiting. That keeps one reply for the newest text.\n- `Job` and `Done` carry `file: Option<PathBuf>` in place of `dir`, and `App::apply` takes the file from `Done`. In `--stdio` mode the title changes when a load finishes, not when the text arrives.\n- At the end of stdin the stdin thread calls `libc::_exit(0)`. `libc` is a new direct dependency of falx-gui; it was already in the lock file through other crates.\n- `App::new` takes `stdio: bool` and starts the loader and the link itself, since the link needs the loader's queue.\n\nChecked: both nvim tests pass with `WAYLAND_DISPLAY` set to decade's server, where the window is hidden, and set to Hyprland's with the window on a headless output. On that output the page drew and a cursor message drew the highlight. `cargo clippy -p falx-gui --all-targets` is clean and `cargo test -p falx-gui` passes. The headless output and the window rule were removed afterwards.",
       "commit": "c4749df",
       "branch": "dev"
     }

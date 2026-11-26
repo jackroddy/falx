@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-26T21:02:00.814406597Z",
   "defer_until": null,
   "created_at": "2026-11-26T20:07:41.609854301Z",
-  "updated_at": "2026-11-26T20:52:31.069075174Z",
+  "updated_at": "2026-11-26T20:52:31.077475905Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -33,6 +33,14 @@
       "at": "2026-11-26T20:52:31.069074594Z",
       "author": "Jack Roddy/169352e5",
       "text": "Marking the current page: each thumbnail and its page number sit in a group with the chrome style's row radius and padding. The group of the page that fills most of the view takes `style.selected`, the look una gives a selected row or a toggle that is on. The others take `style.plain`. The egui sidebar drew a blue outline instead. A `Look` border without a radius draws one-pixel lines, and with a radius it outlines the rounded fill. I kept the fill alone so the mark matches una's other selected things. Adding `border: Some(palette.accent)` to the current look would bring back an outline.\n\nThe group is clickable, and so is the `Ui::image` inside it, so `App::sidebar` takes a click from either one. The page number is a centred leaf under the thumbnail.",
+      "commit": "c4749df",
+      "branch": "dev"
+    },
+    {
+      "id": "ae48cdf0",
+      "at": "2026-11-26T20:52:31.077475335Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "How the thumbnails are kept, in `src/pages.rs`. `Slot::Thumb` is back in `src/rasters.rs`. `Pages` holds `thumbs: Vec<Option<Thumb>>`, one slot for each page. A `Thumb` holds the `una::Image`, the scale it was drawn at and a `current` flag. `Pages::receive` now takes the `Ui`, and when a `Slot::Thumb` drawing arrives it calls `Ui::load_image` once for it. `Pages::adopt` marks a thumbnail not current when `page_unchanged` fails for its page, the same rule the page rasters follow. The old picture stays shown until the new one lands. `Pages::clear` drops them all for a new file.\n\n`App::frame` calls `Pages::keep_thumbs` after `Pages::show`, and only while the sidebar shows. It asks for every page's thumbnail that is missing, not current, or drawn at another width, as the egui sidebar did. It runs after `show`, so the pages near the view go into the raster queue ahead of the thumbnails. Hiding the sidebar keeps the thumbnails already loaded. A page without one shows a white box at the size from `thumb_size`, which uses the same rounding as `render::raster`. The test `a_thumbnail_is_drawn_at_the_size_its_placeholder_takes` checks that.\n\nThe sidebar does not scroll itself to keep the current page's thumbnail in view, and the egui one did not either. `Ui::scroll_to` works only on a `rows` box. I filed nothing for it, since nothing asked for it.",
       "commit": "c4749df",
       "branch": "dev"
     }

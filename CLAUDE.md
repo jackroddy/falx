@@ -29,6 +29,10 @@ in LaTeX, or render differently in each.
 The preamble names packages with `\usepackage`. falx accepts the packages
 whose commands it implements and rejects the rest.
 
+LaTeX is never installed on Jack's machine. Anything that runs `pdflatex`,
+such as a check of the examples, runs it in a container under rootless
+Podman.
+
 ## Layers
 
 - `lang` turns source text into a syntax tree. Every node carries its byte
@@ -63,6 +67,13 @@ stdout with `ok`, `error` or `goto`. A click on a page moves the cursor to
 the source of the text. The cursor shows on the page as a rectangle. The
 plugin finds `falx-gui` on the path. `editors/nvim/README.md` lists the
 commands that run its tests. `tests/link.lua` runs headless.
+
+`scripts/pdflatex` compiles `.falx` files with pdflatex in a Podman
+container. It checks that LaTeX accepts what falx accepts.
+`FALX_PDFLATEX=1 cargo test -p falx --test pdflatex` runs it on every
+example. Without that variable the test passes without starting Podman.
+The script builds its image from `scripts/latex/Containerfile` the first
+time. That build needs the network.
 
 ## Branches
 

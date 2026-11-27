@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-27T01:27:03.777621495Z",
   "defer_until": null,
   "created_at": "2026-11-27T00:58:16.349532591Z",
-  "updated_at": "2026-11-27T01:12:03.777621495Z",
+  "updated_at": "2026-11-27T01:12:21.366099914Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "de767b25",
+      "at": "2026-11-27T01:12:21.366099204Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Jack chose the first option under Open: falx rejects typed Unicode that pdflatex cannot set, and the rule in `CLAUDE.md` stands. The error names the command to write instead.",
+      "commit": "3789348",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "7025c0c",

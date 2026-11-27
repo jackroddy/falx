@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-27T01:00:47.170249759Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.718443188Z",
-  "updated_at": "2026-11-27T00:46:39.849362187Z",
+  "updated_at": "2026-11-27T00:58:37.867411702Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -23,6 +23,14 @@
       "at": "2026-11-27T00:46:39.849361427Z",
       "author": "Jack Roddy/169352e5",
       "text": "Tried `docker.io/texlive/texlive:latest-small` under rootless Podman 6.1.4 (digest `sha256:599dc1873d60026497881a1437a88d02a2eefcadf9e041ed2e0181e7537c15b5`, 1.58 GB). Each committed example ran as `pdflatex -halt-on-error -interaction=nonstopmode FILE.falx` in a scratch copy, with `--network=none --userns=keep-id` and only that copy mounted. One run takes about 0.4 s.\n\n| example | result |\n|---|---|\n| `citations.falx` | passes, with natbib warnings for undefined citations, since bibtex did not run |\n| `colour.falx` | fails, `upgreek.sty` not found |\n| `figures.falx` | passes |\n| `math.falx` | passes |\n| `paper.falx` | passes |\n| `tables.falx` | passes |\n\nThe small scheme lacks `upgreek`, which falx accepts. A bigger scheme, or a Containerfile that adds the package with `tlmgr` on top of the small image, would cover it. pdflatex alone leaves citations undefined without failing, so the check proves nothing about the bibliography unless it also runs bibtex.",
+      "commit": "7025c0c",
+      "branch": "dev"
+    },
+    {
+      "id": "9be42dc4",
+      "at": "2026-11-27T00:58:37.867411012Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Built the check. Nothing is committed yet.\n\n- `scripts/latex/Containerfile` starts from the small image by digest and runs `tlmgr install was`. TeX Live ships `upgreek.sty` in the `was` package, and no package is named `upgreek`. Every other package falx accepts in `doc::PACKAGES` is in the small scheme, and so are the four `.bst` styles `BibStyle` names. `tlmgr` installs from the current CTAN mirror, so the digest does not pin the version of `was`. The image is 1.6 GB.\n- `scripts/pdflatex FILE.falx...` tags the image with the first 12 hex digits of the Containerfile's SHA-256. An edit to the Containerfile makes the script build a new image. Each file is copied into a fresh `mktemp -d` directory along with the files its `\\includegraphics` and `\\bibliography` commands name. The script strips comments before it reads those names.\n- A file with a bibliography runs pdflatex, bibtex, pdflatex and pdflatex. The script fails when bibtex exits with 2 or more, which bibtex uses for errors. Exit 1 means warnings only, and the script lets it pass. A missing key gives only a bibtex warning. It still fails the check, because the script finds the undefined citation in the final log. Three broken copies of `citations.falx` failed as they should: a missing key, an undefined `\\ref` and a truncated `.bib`.\n- `crates/falx/tests/pdflatex.rs` runs the script once over every `examples/*.falx` when `FALX_PDFLATEX=1`. It reads the working tree, so it checks uncommitted edits too.\n- No changelog entry, since no crate's users see the change.\n- The check does not compare page counts. That question stays open.\n\nResults on the committed examples, one container run each, image already built:\n\n| example | result | time |\n|---|---|---|\n| `citations.falx` | passes, with bibtex | 0.58 s |\n| `colour.falx` | fails on typed Greek, see falx-fb022f | 0.43 s |\n| `figures.falx` | passes | 0.44 s |\n| `math.falx` | passes | 0.43 s |\n| `paper.falx` | passes | 0.54 s |\n| `tables.falx` | passes | 0.43 s |",
       "commit": "7025c0c",
       "branch": "dev"
     }

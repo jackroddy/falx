@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-27T01:27:03.777621495Z",
   "defer_until": null,
   "created_at": "2026-11-27T00:58:16.349532591Z",
-  "updated_at": "2026-11-27T01:20:04.039110567Z",
+  "updated_at": "2026-11-27T01:20:04.048046448Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -31,6 +31,14 @@
       "at": "2026-11-27T01:20:04.039109867Z",
       "author": "Jack Roddy/169352e5",
       "text": "The characters falx accepts in text come from compiling each one with pdflatex. The table is `sets_in_text` in `lang.rs`.\n\nEach code point from U+00A0 to U+04FF, U+1E00 to U+1EFF, U+2000 to U+2BFF and U+FB00 to U+FB06 went on its own line of an article, once in text and once in math. The image that `scripts/pdflatex` builds (TeX Live 2026) compiled them twice: with no packages, and with every package in `doc::PACKAGES`. `\\tracinglostchars=3` turns a missing glyph into an error. A character passed when its line had no error and no warning such as \"invalid in math mode\". The `.dfu` files in that TeX Live declare four more code points outside those ranges: U+0E3F, U+3008, U+3009 and U+FEFF. All four pass in text.\n\n- Text: 324 characters pass, the same with and without the packages. They cover the Latin-1 letters and symbols, most of Latin Extended-A, curly quotes, dashes, `→`, `×` and `·`. OT1 has no Ð, Þ, ð, þ, guillemets or ogonek letters such as ą, and those fail.\n- Math: 17 characters pass, such as the no-break space, the soft hyphen and the ff ligatures. falx's math parser read none of them before this change, so falx rejects every non-ASCII character in math.\n\npdflatex sets `→`, `×` and `·` in text, so falx accepts them there. They are errors only in math. A typed `α` or `≤` in text is an error whose message gives `$\\alpha$` or `$\\le$`, since `\\alpha` alone works only in math.",
+      "commit": "3789348",
+      "branch": "dev"
+    },
+    {
+      "id": "30c63428",
+      "at": "2026-11-27T01:20:04.048045578Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "falx rejects in `lang`, inside the scans that already read each character. `Parser::nodes` ends a text run at a character `sets_in_text` refuses and returns the error. `Parser::delimited_math` returns an error at the first non-ASCII character of a formula. `doc::build` does not parse formulas; `layout` does. A check in the math parser alone would report the error only at layout.\n\nThe math parser rejects the same characters with the same message, for programs that call `math::layout` directly. `math::typed_message` builds the message for both, and `math::command_for` gives the command for a character. `math::ascii_form` is gone, since a formula falx accepts is already ASCII. `latex::write` writes formulas as typed.\n\nLeans for review:\n\n- `\\text{café}` in math stays an error, as before, though pdflatex sets it. Accepting it would mean the math parser calling `sets_in_text`.\n- Raw arguments such as `\\label`, `\\url` and `\\includegraphics` paths are not checked, and neither are `.bib` files.\n- For `≤` the message names `\\le`, the first name in the math table. `\\leq` works as well.\n- Removing `math::ascii_form` takes a name out of the public API. It was added after 0.1.0 and never released.",
       "commit": "3789348",
       "branch": "dev"
     }

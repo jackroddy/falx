@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-27T01:00:47.170249759Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.718443188Z",
-  "updated_at": "2026-11-27T00:45:47.170249759Z",
+  "updated_at": "2026-11-27T00:46:39.849362187Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "a45d0aed",
+      "at": "2026-11-27T00:46:39.849361427Z",
+      "author": "Jack Roddy/169352e5",
+      "text": "Tried `docker.io/texlive/texlive:latest-small` under rootless Podman 6.1.4 (digest `sha256:599dc1873d60026497881a1437a88d02a2eefcadf9e041ed2e0181e7537c15b5`, 1.58 GB). Each committed example ran as `pdflatex -halt-on-error -interaction=nonstopmode FILE.falx` in a scratch copy, with `--network=none --userns=keep-id` and only that copy mounted. One run takes about 0.4 s.\n\n| example | result |\n|---|---|\n| `citations.falx` | passes, with natbib warnings for undefined citations, since bibtex did not run |\n| `colour.falx` | fails, `upgreek.sty` not found |\n| `figures.falx` | passes |\n| `math.falx` | passes |\n| `paper.falx` | passes |\n| `tables.falx` | passes |\n\nThe small scheme lacks `upgreek`, which falx accepts. A bigger scheme, or a Containerfile that adds the package with `tlmgr` on top of the small image, would cover it. pdflatex alone leaves citations undefined without failing, so the check proves nothing about the bibliography unless it also runs bibtex.",
+      "commit": "7025c0c",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "6b32781",

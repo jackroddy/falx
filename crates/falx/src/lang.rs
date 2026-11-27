@@ -475,6 +475,7 @@ impl<'a> Parser<'a> {
                         return Ok(nodes);
                     }
                 }
+                c if !sets_in_text(c) => return Err(untypeable(c, start)),
                 _ => {
                     let len = self
                         .rest()
@@ -484,6 +485,7 @@ impl<'a> Parser<'a> {
                                 '\\' | '{' | '}' | '%' | '~' | '$' | '&' | '#' | '^' | '_'
                             ) || c.is_whitespace()
                                 || (c == ']' && stop == Stop::Bracket)
+                                || !sets_in_text(c)
                         })
                         .unwrap_or(self.rest().len())
                         .max(c.len_utf8());
@@ -761,6 +763,11 @@ impl<'a> Parser<'a> {
                 }
                 Some('\\') if close == "$" && rest[i..].starts_with("\\$") => i += 2,
                 Some('\\') if rest[i..].starts_with("\\\\") => i += 2,
+                Some(c) if !c.is_ascii() => {
+                    let at = formula_start + i;
+                    let message = crate::math::typed_message(c);
+                    return Err(Error::new(message, at..at + c.len_utf8()));
+                }
                 Some(c) => i += c.len_utf8(),
             }
         };
@@ -782,6 +789,111 @@ impl<'a> Parser<'a> {
             labels,
             span: start..self.at,
         })
+    }
+}
+
+/// Whether pdflatex sets the typed character `c` in text.
+fn sets_in_text(c: char) -> bool {
+    // the characters that pdflatex reads without an error or a missing
+    // glyph, with utf8 input and the OT1 and TS1 encodings it loads by
+    // default: each code point TeX Live 2026 declares in a .dfu file,
+    // compiled in an article alone and with every package falx accepts
+    c.is_ascii()
+        || matches!(
+            c,
+            '\u{a0}'..='ª'
+                | '\u{ac}'..='º'
+                | '¼'..='Ï'
+                | 'Ñ'..='Ý'
+                | 'ß'..='ï'
+                | 'ñ'..='ý'
+                | 'ÿ'..='ă'
+                | 'Ć'..='ď'
+                | 'Ē'..='ė'
+                | 'Ě'..='ĥ'
+                | 'Ĩ'..='ĭ'
+                | 'İ'..='ķ'
+                | 'Ĺ'..='ľ'
+                | 'Ł'..='ň'
+                | 'Ō'..='ť'
+                | 'Ũ'..='ű'
+                | 'Ŵ'..='ž'
+                | 'ƒ'
+                | 'Ǆ'..='ǔ'
+                | 'Ǣ'..='ǣ'
+                | 'Ǧ'..='ǩ'
+                | 'ǰ'
+                | 'Ǵ'..='ǵ'
+                | 'Ș'..='ț'
+                | 'Ȳ'..='ȳ'
+                | 'ȷ'
+                | 'ˆ'..='ˇ'
+                | '˘'..='˙'
+                | '˜'..='˝'
+                | '฿'
+                | 'Ḃ'..='ḃ'
+                | 'ḍ'
+                | 'Ḟ'..='ḡ'
+                | 'ḥ'
+                | 'Ḱ'..='ḱ'
+                | 'ḷ'
+                | 'ṃ'
+                | 'ṅ'
+                | 'ṇ'
+                | 'ṛ'
+                | 'ṣ'
+                | 'ṭ'
+                | 'Ẏ'..='ẑ'
+                | 'ẞ'
+                | 'Ỳ'..='ỳ'
+                | '\u{200c}'
+                | '‐'..='‖'
+                | '‘'..='’'
+                | '“'..='”'
+                | '†'..='•'
+                | '…'
+                | '‰'..='‱'
+                | '※'
+                | '‽'
+                | '⁄'
+                | '⁎'
+                | '⁒'
+                | '₡'
+                | '₤'
+                | '₦'
+                | '₩'
+                | '₫'..='€'
+                | '₱'
+                | '℃'
+                | '№'..='℗'
+                | '℞'
+                | '℠'
+                | '™'
+                | '\u{2126}'..='℧'
+                | '℮'
+                | '←'..='↓'
+                | '\u{2329}'..='\u{232a}'
+                | '␢'..='␣'
+                | '◦'
+                | '◯'
+                | '♪'
+                | '⟨'..='⟩'
+                | '\u{3008}'..='\u{3009}'
+                | 'ﬀ'..='ﬆ'
+                | '\u{feff}'
+        )
+}
+
+/// The error for a typed character that pdflatex cannot set in text,
+/// which starts at byte `at`.
+fn untypeable(c: char, at: usize) -> Error {
+    let span = at..at + c.len_utf8();
+    match crate::math::command_for(c) {
+        Some(name) => Error::new(
+            format!("pdflatex cannot set a typed `{c}`; write `$\\{name}$`"),
+            span,
+        ),
+        None => Error::new(format!("pdflatex cannot set a typed `{c}`"), span),
     }
 }
 
@@ -1014,6 +1126,36 @@ mod tests {
             "1:7: `\\emph` takes an argument in `{...}` here"
         );
         assert_eq!(error("$x"), "1:1: this formula has no closing `$`");
+    }
+
+    #[test]
+    fn a_typed_greek_letter_in_text_is_an_error_that_names_its_command() {
+        assert_eq!(
+            error("caf\u{e9}\nab \u{3b1}\u{3b2}"),
+            "2:4: pdflatex cannot set a typed `\u{3b1}`; write `$\\alpha$`"
+        );
+    }
+
+    #[test]
+    fn a_typed_character_with_no_command_in_text_is_an_error() {
+        assert_eq!(
+            error("x\u{4e2d}"),
+            "1:2: pdflatex cannot set a typed `\u{4e2d}`"
+        );
+    }
+
+    #[test]
+    fn accented_latin_letters_and_typed_punctuation_in_text_are_read() {
+        let text = "na\u{ef}ve caf\u{e9} \u{201c}\u{141}\u{f3}d\u{17a}\u{201d}\u{2014}\u{2192}";
+        let nodes = parse_ok(text);
+        let words: Vec<&str> = nodes
+            .iter()
+            .filter_map(|n| match n {
+                Node::Text(t, _) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words.concat(), text.replace(' ', ""));
     }
 
     #[test]

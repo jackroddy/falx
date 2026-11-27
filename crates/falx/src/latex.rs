@@ -352,7 +352,7 @@ impl Writer<'_> {
     }
 
     fn equation(&self, numbered: bool, formula: &Formula, labels: &[String], out: &mut String) {
-        let source = math::ascii_form(formula.source.trim());
+        let source = formula.source.trim();
         if numbered {
             out.push_str(&format!("\\begin{{equation}}\n  {source}\n"));
             labels_on_lines(labels, out);
@@ -374,7 +374,7 @@ impl Writer<'_> {
         out.push_str(&format!("\\begin{{{name}{star}}}\n"));
         for (i, row) in rows.iter().enumerate() {
             out.push_str("  ");
-            out.push_str(&math::ascii_form(row.formula.source.trim()));
+            out.push_str(row.formula.source.trim());
             if !starred && row.number.is_none() {
                 out.push_str(" \\nonumber");
             }
@@ -523,7 +523,7 @@ impl Writer<'_> {
                 Inline::Kern(ems) => kern(*ems, out),
                 Inline::Skip(width) => out.push_str(&format!("\\hspace{{{}}}", length(*width))),
                 Inline::Math(formula, _) => {
-                    out.push_str(&format!("${}$", math::ascii_form(&formula.source)));
+                    out.push_str(&format!("${}$", formula.source));
                 }
                 Inline::Ref(r) => self.reference(&r.key, r.paren, r.style, out),
                 Inline::Cite(c) => self.citation(c, out),
@@ -1063,7 +1063,7 @@ mod tests {
 
     fn clean_formula(formula: &mut Formula) {
         formula.start = 0;
-        formula.source = math::ascii_form(formula.source.trim()).into_owned();
+        formula.source = formula.source.trim().to_string();
     }
 
     /// Write the document, build the result, and check that it is the
@@ -1247,9 +1247,12 @@ mod tests {
 
     #[test]
     fn non_ascii_text_is_written_as_is() {
-        let document = build(&source("{article}", "caf\u{e9} \u{3b1}\u{3b2} \u{4e2d}"));
+        let document = build(&source(
+            "{article}",
+            "caf\u{e9} \u{141}\u{f3}d\u{17a} \u{2192}",
+        ));
         let tex = round_trip(&document, Profile::plain());
-        assert!(tex.contains("caf\u{e9} \u{3b1}\u{3b2} \u{4e2d}"));
+        assert!(tex.contains("caf\u{e9} \u{141}\u{f3}d\u{17a} \u{2192}"));
         assert!(!tex.contains("inputenc"));
     }
 
@@ -1653,22 +1656,6 @@ mod tests {
         assert!(tex.contains("\\usepackage{xcolor}\n\n\\begin{document}"));
         assert!(tex.contains("\\textcolor{red}{x}x"));
         assert!(!tex.contains("\\definecolor"));
-    }
-
-    #[test]
-    fn typed_unicode_math_is_written_as_commands() {
-        let tex = check("Text $α ≤ β$, $x−y·z$ and $∑_i αx$.\n\\[ x → y ∈ S \\]");
-        assert!(tex.contains("$\\alpha \\le \\beta$"));
-        assert!(tex.contains("$x-y\\cdot z$"));
-        assert!(tex.contains("$\\sum_i \\alpha x$"));
-        assert!(tex.contains("\\[\n  x \\to y \\in S\n\\]"));
-        assert!(tex.is_ascii());
-    }
-
-    #[test]
-    fn unicode_greek_in_text_is_written_as_is() {
-        let tex = check("Greek \u{3b1}\u{3b2}\u{3b3} in text and $\u{3b1}$ in math.");
-        assert!(tex.contains("Greek \u{3b1}\u{3b2}\u{3b3} in text and $\\alpha$ in math."));
     }
 
     #[test]

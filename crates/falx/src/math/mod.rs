@@ -15,7 +15,9 @@ pub use font::MathFont;
 pub use layout::{Aligned, MathBox, Rule, baseline_skip, layout, layout_rows};
 #[cfg(test)]
 pub(crate) use parse::command_names;
-pub use parse::{ascii_form, environment_package, needs_amsmath, package, split_rows};
+pub use parse::{
+    command_for, environment_package, needs_amsmath, package, split_rows, typed_message,
+};
 
 /// Why a formula is not valid, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]

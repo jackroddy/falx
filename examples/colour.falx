@@ -29,10 +29,11 @@ $\sum_{i=1}^{n} x_i$}.
 
 \section{Greek and symbols}
 
-Greek typed in text is set as it is: αβγ.
-Typed Unicode in math is read as the command it stands for:
-$\alpha + \beta \le \gamma$ is $α + β ≤ γ$, and $x → y$, $a × b · c$,
-$z ∈ S$.
+Greek in running text is written in math, as in $\alpha\beta\gamma$.
+Symbols are written as commands: $\alpha + \beta \le \gamma$,
+$x \to y$, $a \times b \cdot c$ and $z \in S$.
+Accented letters and typed punctuation are set as typed: café, naïve
+and “quotes”.
 
 Upright Greek from \texttt{upgreek} sits beside the italic letters in
 $\alpha\,\upalpha$, $\mu\,\upmu$ and $\Gamma\,\Upgamma$.

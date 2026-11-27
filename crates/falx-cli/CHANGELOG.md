@@ -15,6 +15,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `falx check` and `falx render` print a warning to stderr for a table
   wider than the text.
 
+### Changed
+
+- `falx check` and `falx render` reject a typed character that pdflatex
+  cannot set, such as `α` in text or `→` in math. The message gives the
+  command to write instead.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

@@ -75,6 +75,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   closes the viewer after a dialog asks to confirm. Keep open or Escape
   cancels. A close request from the compositor, such as a keybinding,
   shows the same dialog.
+- The viewer shows an error for a typed character that pdflatex cannot
+  set, such as `α` in text or `→` in math. The message gives the command
+  to write instead.
 
 ### Added
 

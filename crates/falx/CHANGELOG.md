@@ -103,12 +103,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   xcolor only when a colour is used.
 - Upright Greek from upgreek, `\upalpha` to `\upomega` and `\Upalpha`
   to `\Upomega`. falx rejects them without `\usepackage{upgreek}`.
-- Typed Unicode Greek and symbols in math, such as `α`, `≤`, `×`, `→` and
-  `∈`, read as the command they stand for. `latex::write` writes the
-  command, so pdflatex reads the output.
 - Math commands `\mathsf`, `\mathtt`, `\boldsymbol`, `\textrm`, `\textbf`,
   `\textit` and `\texttt` in text faces, `\bmod`, `\mod` and `\pmod`.
-- `math::ascii_form` and `math::package`.
+- `math::package`, `math::command_for` and `math::typed_message`.
 - `examples/colour.falx` shows colour, Greek and the new math fonts.
 - Figures hold panels. `subfigure` from `\usepackage{subcaption}` and
   `minipage` take `[b]`, `[t]` or `[c]` and a width, and sit side by side
@@ -129,6 +126,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- falx rejects a typed character that pdflatex cannot set. In text,
+  falx reads the accented Latin letters, quotes, dashes and other
+  symbols that pdflatex sets with its default encodings. Any other
+  character in text is an error. Any non-ASCII character in math is an
+  error too. The error is at the character's line and column. Where a
+  command sets the character, the message gives it, such as `\alpha` for
+  `α` in math or `$\alpha$` in text.
 - `render::raster` draws each glyph once per size, colour and quarter
   pixel and copies it after, and an `image::Image` decodes its pixels on
   first use and keeps them. A text page draws about twice as fast, and a

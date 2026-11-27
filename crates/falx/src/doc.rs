@@ -3156,19 +3156,22 @@ mod tests {
     }
 
     #[test]
-    fn typed_unicode_math_is_read() {
-        let d = doc("Text $\\alpha$ and $α ≤ β$ and \\[ x → y \\]");
-        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
-            panic!()
-        };
-        let sources: Vec<&str> = inlines
-            .iter()
-            .filter_map(|i| match i {
-                Inline::Math(f, _) => Some(f.source.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(sources, ["\\alpha", "α ≤ β"]);
+    fn a_typed_greek_letter_in_math_is_an_error_with_its_line_column_and_command() {
+        let source =
+            "\\documentclass{article}\n\\begin{document}\nText $x + \u{3b1}$.\n\\end{document}\n";
+        assert_eq!(
+            error(source),
+            "3:11: pdflatex cannot set a typed `\u{3b1}` in math; write `\\alpha`"
+        );
+    }
+
+    #[test]
+    fn a_typed_arrow_in_display_math_is_an_error_with_its_line_column_and_command() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\[\n  x \u{2192} y\n\\]\n\\end{document}\n";
+        assert_eq!(
+            error(source),
+            "4:5: pdflatex cannot set a typed `\u{2192}` in math; write `\\to`"
+        );
     }
 
     #[test]

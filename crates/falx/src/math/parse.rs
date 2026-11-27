@@ -4,7 +4,6 @@
 //! The parser accepts only what pdflatex with amsmath accepts. A command it
 //! does not know is an error.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use super::Error;
@@ -735,7 +734,7 @@ impl Parser<'_> {
         }
         let (c, class) = match c {
             '+' => ('+', Class::Bin),
-            '-' | '\u{2212}' => ('\u{2212}', Class::Bin),
+            '-' => ('\u{2212}', Class::Bin),
             '*' => ('\u{2217}', Class::Bin),
             '=' | '<' | '>' | ':' => (c, Class::Rel),
             ',' | ';' => (c, Class::Punct),
@@ -747,15 +746,7 @@ impl Parser<'_> {
                 let message = format!("`{c}` is not valid in math; write `\\{c}`");
                 return Err(Error::new(message, span));
             }
-            c => {
-                return match unicode_command(c) {
-                    Some(name) => self.command(name, span),
-                    None => {
-                        let message = format!("`{c}` is not a character falx knows in math");
-                        Err(Error::new(message, span))
-                    }
-                };
-            }
+            c => return Err(Error::new(typed_message(c), span)),
         };
         Ok(Noad::Atom(Atom::new(class, Nucleus::Char(c))))
     }
@@ -1025,9 +1016,19 @@ pub(crate) fn command_names() -> impl Iterator<Item = &'static str> {
         .chain(ACCENTS.iter().map(|a| a.0))
 }
 
-/// The command that sets the non-ASCII character `c`, which LaTeX reads
-/// without a Unicode setup only in this form.
-fn unicode_command(c: char) -> Option<&'static str> {
+/// Why the typed non-ASCII character `c` is not valid in a formula.
+pub fn typed_message(c: char) -> String {
+    if c == '\u{2212}' {
+        return "pdflatex cannot set a typed `\u{2212}` in math; write `-`".to_string();
+    }
+    match command_for(c) {
+        Some(name) => format!("pdflatex cannot set a typed `{c}` in math; write `\\{name}`"),
+        None => format!("`{c}` is not a character falx knows in math"),
+    }
+}
+
+/// The command that sets the non-ASCII character `c` in math.
+pub fn command_for(c: char) -> Option<&'static str> {
     if c == '\u{b7}' {
         return Some("cdot");
     }
@@ -1035,33 +1036,6 @@ fn unicode_command(c: char) -> Option<&'static str> {
     let symbol = SYMBOLS.iter().find(|s| s.1 == c).map(|s| s.0);
     let operator = LARGE_OPS.iter().find(|op| op.1 == c).map(|op| op.0);
     greek.or(symbol).or(operator)
-}
-
-/// `src` with each non-ASCII character that falx reads written as its
-/// command, so that pdflatex reads it too.
-pub fn ascii_form(src: &str) -> Cow<'_, str> {
-    if src.is_ascii() {
-        return Cow::Borrowed(src);
-    }
-    let mut out = String::with_capacity(src.len());
-    let mut chars = src.chars().peekable();
-    while let Some(c) = chars.next() {
-        if c == '\u{2212}' {
-            out.push('-');
-        } else if !c.is_ascii()
-            && let Some(name) = unicode_command(c)
-        {
-            out.push('\\');
-            out.push_str(name);
-            // a letter after the name would read as part of it
-            if chars.peek().is_some_and(char::is_ascii_alphabetic) {
-                out.push(' ');
-            }
-        } else {
-            out.push(c);
-        }
-    }
-    Cow::Owned(out)
 }
 
 fn is_delimiter(c: char) -> bool {
@@ -1716,33 +1690,36 @@ mod tests {
     }
 
     #[test]
-    fn typed_unicode_is_the_command_it_stands_for() {
+    fn a_typed_greek_letter_is_an_error_that_names_its_command() {
+        let e = err("x + \u{3b1}");
+        assert_eq!(e.span, 4..6);
         assert_eq!(
-            chars("α β Γ ≤ ≥ × · → ∈"),
-            chars(r"\alpha \beta \Gamma \le \ge \times \cdot \to \in")
+            e.message,
+            "pdflatex cannot set a typed `\u{3b1}` in math; write `\\alpha`"
         );
-        assert_eq!(chars("x − y"), chars("x - y"));
-        assert_eq!(chars("a→b")[1], ('→', Class::Rel));
+    }
+
+    #[test]
+    fn a_typed_arrow_is_an_error_that_names_its_command() {
+        let e = err("x \u{2192} y");
+        assert_eq!(e.span, 2..5);
+        assert!(e.message.ends_with("write `\\to`"), "{}", e.message);
+    }
+
+    #[test]
+    fn a_typed_minus_sign_is_an_error_that_names_the_hyphen() {
+        assert!(err("x \u{2212} y").message.ends_with("write `-`"));
+    }
+
+    #[test]
+    fn a_typed_character_with_no_command_is_an_error() {
         let e = err("x \u{e9}");
         assert_eq!(e.span, 2..4);
         assert!(e.message.contains("not a character falx knows"));
     }
 
     #[test]
-    fn ascii_form_writes_commands_and_keeps_names_apart_from_letters() {
-        assert_eq!(ascii_form("x+y"), "x+y");
-        assert_eq!(ascii_form("αx+β"), r"\alpha x+\beta");
-        assert_eq!(ascii_form("a≤b"), r"a\le b");
-        assert_eq!(ascii_form("a ≤ 2"), r"a \le 2");
-        assert_eq!(ascii_form("a−b"), "a-b");
-        assert_eq!(ascii_form("∑_i"), r"\sum_i");
-        for src in ["αx+β", "a ≤ b·c → d ∈ S", "∑_{i}^n x_i ≥ −1"] {
-            assert_eq!(parse(&ascii_form(src)), parse(src), "{src}");
-        }
-    }
-
-    #[test]
-    fn every_non_ascii_character_of_the_tables_has_a_command() {
+    fn every_non_ascii_character_of_the_tables_has_a_command_that_parses() {
         let typed = GREEK
             .iter()
             .map(|g| g.1)
@@ -1750,9 +1727,9 @@ mod tests {
             .chain(LARGE_OPS.iter().map(|op| op.1))
             .filter(|c| !c.is_ascii());
         for c in typed {
-            let name = unicode_command(c).unwrap_or_else(|| panic!("{c} has no command"));
-            let typed = parse(&c.to_string()).unwrap_or_else(|e| panic!("{c}: {e}"));
-            assert_eq!(typed, parse(&format!(r"\{name}")).unwrap(), "{c}");
+            let name = command_for(c).unwrap_or_else(|| panic!("{c} has no command"));
+            assert!(parse(&c.to_string()).is_err(), "{c}");
+            parse(&format!(r"\{name}")).unwrap_or_else(|e| panic!("{name}: {e}"));
         }
     }
 

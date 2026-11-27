@@ -1,0 +1,10 @@
+{
+  "slug": "cargo-fmt-all-reaches-una",
+  "text": "`cargo fmt --all` in falx also formats ../una, since `--all` covers path dependencies and `crates/falx-gui/Cargo.toml` names una by path. It can rewrite another session's uncommitted una work. `cargo fmt -p falx -p falx-cli -p falx-gui` formats falx alone. For the same reason, falx-gui fails to build whenever ../una's working tree does not compile.",
+  "created_at": "2026-11-27T02:52:42.969968259Z",
+  "updated_at": "2026-11-27T02:52:42.969968259Z",
+  "stamp": {
+    "commit": "63f0873",
+    "branch": "dev"
+  }
+}

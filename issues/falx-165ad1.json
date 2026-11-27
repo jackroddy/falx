@@ -3,20 +3,20 @@
   "title": "Examples are checked against pdflatex",
   "body": "`CLAUDE.md` says every file falx accepts also compiles with pdflatex. No test checks this. `crates/falx/tests/examples.rs` builds and lays out each `examples/*.falx` file, and nothing runs LaTeX on them. LaTeX is never installed on Jack's machine (`CLAUDE.md`), so pdflatex runs only inside a Docker container.\n\n## Proposal\n\n- A script in `scripts/` runs `pdflatex -halt-on-error` inside a pinned TeX Live image. It mounts only a scratch directory holding the examples and the files they name, and runs the container with no network.\n- A test runs that script on each example. It runs only when an environment variable asks for it, so a plain `cargo test` never starts Docker.\n- The image holds the smallest TeX Live that covers the packages falx accepts, such as amsmath, amssymb, graphicx and url. A full TeX Live image is several GB.\n\n## Rejected\n\n- TeX Live installed into a git-ignored folder of the repository. It needs no Docker, but it puts TeX on Jack's disk with nothing around it.\n- tectonic. It is self-contained, but it runs XeTeX, so a pass there does not show that pdflatex accepts the file.\n\n## Open\n\n- Whether the test also compares page counts between the two outputs. That would catch layout far from LaTeX's, but small spacing differences would make it flaky.\n- Which image. A published slim TeX Live image, or one built from a Dockerfile in the repository.\n- The repository has no CI configuration, so nothing runs the check automatically yet.",
   "type": "task",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/169352e5",
-  "lease_expires": "2026-11-27T01:00:47.170249759Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.718443188Z",
-  "updated_at": "2026-11-27T00:58:37.867411702Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-27T01:12:21.35670532Z",
+  "closed_at": "2026-11-27T01:12:21.35670532Z",
+  "close_reason": "Landed in 3789348: scripts/pdflatex, scripts/latex/Containerfile and crates/falx/tests/pdflatex.rs. colour.falx fails the check until falx-fb022f lands. Comparing page counts stays unbuilt; see the notes.",
+  "resolution": "done",
   "notes": [
     {
       "id": "a45d0aed",
@@ -40,6 +40,9 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "3789348",
+      "branch": "dev"
+    }
   }
 }

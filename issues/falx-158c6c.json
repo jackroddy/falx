@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T06:28:10.02456118Z",
   "defer_until": null,
   "created_at": "2026-11-28T05:42:59.943457417Z",
-  "updated_at": "2026-11-28T06:13:10.02456118Z",
+  "updated_at": "2026-11-28T06:17:03.269911329Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "52bfe07a",
+      "at": "2026-11-28T06:17:03.269910749Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Two differences outside this issue's four remain, found while checking these fixes with pdflatex and `pdftotext`. Neither has an issue yet.\n\n- `plainnat` and `unsrtnat` call `format.url` in every entry function, not only `misc`. They print \"URL …\" for an `article` or a `book` with a `url` field, and falx prints none. Those styles also print `isbn`, `issn` and `doi`, which falx leaves out.\n- pdflatex sets \"Master's thesis\" with a curly apostrophe (U+2019). falx sets a straight one.",
+      "commit": "77aff2b",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "2797da8",

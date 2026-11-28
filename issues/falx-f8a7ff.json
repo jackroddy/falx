@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-28T03:08:24.994039283Z",
   "defer_until": null,
   "created_at": "2026-11-28T02:53:04.909239209Z",
-  "updated_at": "2026-11-28T02:55:03.998514456Z",
+  "updated_at": "2026-11-28T03:42:03.80912798Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -26,6 +26,14 @@
       "commit": "a5db9d7",
       "branch": "dev",
       "edited_at": "2026-11-28T02:55:03.998514166Z"
+    },
+    {
+      "id": "c633256e",
+      "at": "2026-11-28T03:42:03.80912721Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "The citation fold landed in commit 419b4c9. `CiteKind` is now `Paren` (read from `\\cite` and `\\citep`) and `Text` (read from `\\citet`). With natbib the LaTeX writer writes `\\citep` for `Paren`, even for a source `\\cite`, and loads natbib for every citation. Plain output is unchanged. One item remains, so the issue stays open.",
+      "commit": "419b4c9",
+      "branch": "dev"
     }
   ],
   "stamps": {

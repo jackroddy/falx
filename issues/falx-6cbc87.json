@@ -15,9 +15,9 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T02:24:17.031887889Z",
-  "updated_at": "2026-11-28T02:30:59.78810239Z",
+  "updated_at": "2026-11-28T02:31:08.439029505Z",
   "closed_at": "2026-11-28T02:30:59.78810239Z",
-  "close_reason": "Landed in d750c22. The math parser and the lexer accept a typed character that math::command_for maps to a command, and latex::write writes it as that command. The typed minus sign U+2212 has no entry in command_for and stays an error that says to write a hyphen.",
+  "close_reason": "Landed in 0d63749. The math parser and the lexer accept a typed character that math::command_for maps to a command, and latex::write writes it as that command. The typed minus sign U+2212 has no entry in command_for and stays an error that says to write a hyphen.",
   "resolution": "done",
   "notes": [],
   "stamps": {

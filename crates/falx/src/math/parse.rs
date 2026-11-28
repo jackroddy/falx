@@ -739,7 +739,12 @@ impl Parser<'_> {
                 let message = format!("`{c}` is not valid in math; write `\\{c}`");
                 return Err(Error::new(message, span));
             }
-            c => return Err(Error::new(typed_message(c), span)),
+            c => {
+                return match command_for(c) {
+                    Some(name) => self.command(name, span),
+                    None => Err(Error::new(typed_message(c), span)),
+                };
+            }
         };
         Ok(Noad::Atom(Atom::new(class, Nucleus::Char(c))))
     }
@@ -1014,15 +1019,13 @@ pub(crate) fn command_names() -> impl Iterator<Item = &'static str> {
         .chain(ACCENTS.iter().map(|a| a.0))
 }
 
-/// Why the typed non-ASCII character `c` is not valid in a formula.
+/// Why the typed non-ASCII character `c`, which has no command, is not
+/// valid in a formula.
 pub fn typed_message(c: char) -> String {
     if c == '\u{2212}' {
         return "pdflatex cannot set a typed `\u{2212}` in math; write `-`".to_string();
     }
-    match command_for(c) {
-        Some(name) => format!("pdflatex cannot set a typed `{c}` in math; write `\\{name}`"),
-        None => format!("`{c}` is not a character falx knows in math"),
-    }
+    format!("`{c}` is not a character falx knows in math")
 }
 
 /// The command that sets the non-ASCII character `c` in math.
@@ -1688,20 +1691,12 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_greek_letter_is_an_error_that_names_its_command() {
-        let e = err("x + \u{3b1}");
-        assert_eq!(e.span, 4..6);
+    fn a_typed_character_is_the_command_it_stands_for() {
         assert_eq!(
-            e.message,
-            "pdflatex cannot set a typed `\u{3b1}` in math; write `\\alpha`"
+            chars("\u{3b1} \u{3b2} \u{393} \u{2264} \u{2265} \u{d7} \u{b7} \u{2192} \u{2208}"),
+            chars(r"\alpha \beta \Gamma \le \ge \times \cdot \to \in")
         );
-    }
-
-    #[test]
-    fn a_typed_arrow_is_an_error_that_names_its_command() {
-        let e = err("x \u{2192} y");
-        assert_eq!(e.span, 2..5);
-        assert!(e.message.ends_with("write `\\to`"), "{}", e.message);
+        assert_eq!(chars("a\u{2192}b")[1], ('\u{2192}', Class::Rel));
     }
 
     #[test]
@@ -1717,7 +1712,7 @@ mod tests {
     }
 
     #[test]
-    fn every_non_ascii_character_of_the_tables_has_a_command_that_parses() {
+    fn every_non_ascii_character_of_the_tables_reads_as_its_command() {
         let typed = GREEK
             .iter()
             .map(|g| g.1)
@@ -1726,8 +1721,8 @@ mod tests {
             .filter(|c| !c.is_ascii());
         for c in typed {
             let name = command_for(c).unwrap_or_else(|| panic!("{c} has no command"));
-            assert!(parse(&c.to_string()).is_err(), "{c}");
-            parse(&format!(r"\{name}")).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let typed = parse(&c.to_string()).unwrap_or_else(|e| panic!("{c}: {e}"));
+            assert_eq!(typed, parse(&format!(r"\{name}")).unwrap(), "{c}");
         }
     }
 

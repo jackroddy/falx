@@ -1,5 +1,6 @@
 //! Writes a `Document` as a LaTeX source file.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
@@ -581,8 +582,9 @@ impl Writer<'_> {
     /// Write a formula's source, and record the package of each command
     /// and environment in it.
     fn formula(&self, source: &str, out: &mut String) {
-        out.push_str(source);
-        let mut rest = source;
+        let source = typed_as_commands(source);
+        out.push_str(&source);
+        let mut rest = &source[..];
         while let Some(at) = rest.find('\\') {
             rest = &rest[at + 1..];
             let end = rest
@@ -641,6 +643,29 @@ fn colour_name(colour: Colour) -> String {
         Some(name) => name.to_string(),
         None => format!("falx{}", colour.hex()),
     }
+}
+
+/// The formula with each typed character written as its command, since
+/// pdflatex reads math only in ASCII.
+fn typed_as_commands(source: &str) -> Cow<'_, str> {
+    if source.is_ascii() {
+        return Cow::Borrowed(source);
+    }
+    let mut out = String::with_capacity(source.len());
+    let mut chars = source.chars().peekable();
+    while let Some(c) = chars.next() {
+        let Some(name) = math::command_for(c).filter(|_| !c.is_ascii()) else {
+            out.push(c);
+            continue;
+        };
+        out.push('\\');
+        out.push_str(name);
+        // a letter after the name would read as part of it
+        if chars.peek().is_some_and(char::is_ascii_alphabetic) {
+            out.push(' ');
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Write a `\label` on its own line for each key.
@@ -990,7 +1015,7 @@ mod tests {
 
     fn clean_formula(formula: &mut Formula) {
         formula.start = 0;
-        formula.source = formula.source.trim().to_string();
+        formula.source = typed_as_commands(formula.source.trim()).into_owned();
     }
 
     /// Write the document, build the result, and check that it is the
@@ -1597,6 +1622,18 @@ mod tests {
         assert!(tex.contains("\\usepackage{xcolor}\n\n\\begin{document}"));
         assert!(tex.contains("\\textcolor{red}{x}x"));
         assert!(!tex.contains("\\definecolor"));
+    }
+
+    #[test]
+    fn typed_math_is_written_as_commands() {
+        let tex = check(
+            "Text $\u{3b1} \u{2264} \u{3b2}$, $x\u{b7}z$ and $\u{2211}_i \u{3b1}x$.\n\\[ x \u{2192} y \u{2208} S \\]",
+        );
+        assert!(tex.contains("$\\alpha \\le \\beta$"));
+        assert!(tex.contains("$x\\cdot z$"));
+        assert!(tex.contains("$\\sum_i \\alpha x$"));
+        assert!(tex.contains("\\[\n  x \\to y \\in S\n\\]"));
+        assert!(tex.is_ascii());
     }
 
     #[test]

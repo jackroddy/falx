@@ -125,13 +125,15 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
-- falx rejects a typed character that pdflatex cannot set. In text,
-  falx reads the accented Latin letters, quotes, dashes and other
+- falx rejects a typed character in text that pdflatex cannot set. In
+  text, falx reads the accented Latin letters, quotes, dashes and other
   symbols that pdflatex sets with its default encodings. Any other
-  character in text is an error. Any non-ASCII character in math is an
-  error too. The error is at the character's line and column. Where a
-  command sets the character, the message gives it, such as `\alpha` for
-  `α` in math or `$\alpha$` in text.
+  character in text is an error at its line and column. Where a command
+  sets the character, the message gives it, such as `$\alpha$` for `α`.
+- In math, falx reads a typed character that a command sets, such as
+  `α`, `≤` or `→`, as that command. `latex::write` writes the command,
+  so pdflatex reads the output. Any other non-ASCII character in math
+  is an error.
 - `render::raster` draws each glyph once per size, colour and quarter
   pixel and copies it after, and an `image::Image` decodes its pixels on
   first use and keeps them. A text page draws about twice as fast, and a

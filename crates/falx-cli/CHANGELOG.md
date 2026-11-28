@@ -17,9 +17,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
-- `falx check` and `falx render` reject a typed character that pdflatex
-  cannot set, such as `α` in text or `→` in math. The message gives the
-  command to write instead.
+- `falx check` and `falx render` reject a typed character in text that
+  pdflatex cannot set, such as `α`. The message gives the command to
+  write instead. In math, a typed character that a command sets, such
+  as `α` or `→`, reads as that command.
+- `falx latex` writes a typed character in math as its command.
 - `falx latex` loads the packages its output uses and no others. A
   package the source loads that the output does not use is left out.
 - `falx check` and `falx render` accept a command falx knows without

@@ -707,7 +707,7 @@ impl<'a> Parser<'a> {
                 }
                 Some('\\') if close == "$" && rest[i..].starts_with("\\$") => i += 2,
                 Some('\\') if rest[i..].starts_with("\\\\") => i += 2,
-                Some(c) if !c.is_ascii() => {
+                Some(c) if !c.is_ascii() && crate::math::command_for(c).is_none() => {
                     let at = formula_start + i;
                     let message = crate::math::typed_message(c);
                     return Err(Error::new(message, at..at + c.len_utf8()));

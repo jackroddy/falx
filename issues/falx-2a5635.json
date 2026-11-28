@@ -1,0 +1,28 @@
+{
+  "id": "falx-2a5635",
+  "title": "falx's reference list still differs from the .bst for book, booklet, inproceedings and authorless entries",
+  "body": "Commit 9e193dd made seven entry types follow their `.bst` functions step by step, through the `Output` type in `cite.rs`. The comparison behind it found these left.\n\n- Under `plain`, a `manual` or `proceedings` with no author sorts by an empty name in falx. `plain.bst` sorts it by its organization, so the entries get different numbers.\n- `article`, `inproceedings`, `booklet` and the theses fall back to the editors when there is no author. Their `.bst` functions print no names.\n- `inproceedings` does not name the editors in \"In …\", and omits volume, series and the `new.sentence` before organization and publisher.\n- `book` does not print volume, series or number.\n- `booklet` prints `publisher`, and a `journal` if present, where the `.bst` prints `address`.\n\nTwo TODO comments in `bibitem` mark the editor cases. They go once this issue holds them.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T06:35:50.659045571Z",
+  "updated_at": "2026-11-28T06:35:50.659045571Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "b8580ed",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

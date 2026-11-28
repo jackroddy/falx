@@ -3,20 +3,20 @@
   "title": "falx-gui builds on current una and uses the features falx asked for",
   "body": "`falx-gui` last changed its una code in 7025c0c. una has moved on to 51fb823, and `falx-gui` no longer builds. `Ui::command` takes an id since una 7bdf69a, and `Choice::key` is gone since una 976a269. una has also landed the six features falx asked for under una milestone una-da3e6c.\n\n## Proposal\n\nJack approved these on 2026-11-27, one commit each.\n\n- Build again. Commands get dotted ids (`view.zoom_in`, `view.zoom_out`, `view.fit_width`, `editor.open_neovim`), listed in the `falx-gui` changelog. The `key:` fields of the close dialog's choices go.\n- Zoom answers to Ctrl+= and Ctrl+- only, with no Shift and no keypad chords.\n- The page buffer reaches a screen below and half a screen across, now that una damages in buffer coordinates. This is falx-fd1463.\n- At the end of stdin the viewer closes through `ui.close()` now that una builds frames while hidden. The `libc::_exit` and the `libc` dependency go.\n- The pages pane shows una's scroll bars through `Ui::scrolled_surface`, and dragging a bar pans the view.\n- A touchpad pinch zooms around the pinch point through `Signal::pinched`.\n- Open… uses `Ui::pick_file`, and `rfd` goes. una's picker does not filter by extension.\n- A spinner in the bar shows while the loader typesets or the raster threads draw, through a pending query on `Loader` and `Rasters`.\n- Open… and Pages become commands with ids, so they appear in the command palette.\n\n## Out of scope\n\n`Ui::scale`, `Ui::draw`, `draw_text`, `tooltip_part` and the text-entry routing stay unused, since `falx-gui` has no need for them.",
   "type": "task",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-682696",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:10:25.896980234Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T05:55:06.848345881Z",
-  "updated_at": "2026-11-28T06:02:05.818178746Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T06:02:10.246866631Z",
+  "closed_at": "2026-11-28T06:02:10.246866631Z",
+  "close_reason": "Landed on dev, one commit each: 05fe626 builds on una's command ids, f866de1 widens the page buffer (falx-fd1463), 7a990ee closes the stdio viewer through una and drops libc, 3c568a0 adds scroll bars, 5e01caa zooms on a pinch, 537810f uses una's picker and drops rfd, 481cc51 adds the spinner, and 879e1a7 makes Open… and Pages commands. The zoom-chord item needed no change. A note here lists what was and was not checked by eye.",
+  "resolution": "done",
   "notes": [
     {
       "id": "0283c96f",
@@ -32,6 +32,9 @@
       "commit": "83c9987",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "879e1a7",
+      "branch": "dev"
+    }
   }
 }

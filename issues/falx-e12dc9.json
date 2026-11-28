@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:29:24.561372527Z",
-  "updated_at": "2026-11-28T21:29:24.561372527Z",
+  "updated_at": "2026-11-28T22:24:08.864495821Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "74dfa736",
+      "at": "2026-11-28T22:24:08.864495141Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Commit 5f87f0a, which places subscripts by TeX's rule 18 with cmsy's parameters, brings the inline `\\sum_i a_i`, `\\prod_k x_k` and `\\int_0^1 x\\,dx` within 0.002pt of pdflatex's height and depth at 10pt. The 1.5pt was the subscript. Display operators still differ: `\\sum_i a_i` in display style is 9.5pt high and 10.8pt deep in falx against 10.5pt and 12.8pt in pdflatex.",
+      "commit": "5f87f0a",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "8c452d1",

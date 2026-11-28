@@ -1,0 +1,28 @@
+{
+  "id": "falx-56124d",
+  "title": "At 12pt falx sets the 10pt design where pdflatex sets cmr12",
+  "body": "falx embeds one design of each text face, `NewCM10-Book.otf` and its siblings in `fonts.rs`, and scales it to every size. pdflatex sets a 12pt article's body in cmr12. Its letters are narrower for their size than cmr10's, and its quad is 11.75pt where a scaled 10pt design gives 12pt.\n\nAt 10pt and 11pt, two paragraphs that pdflatex sets without hyphens end each line on the same word in falx as in pdflatex. `lines_end_on_the_words_pdflatex_ends_them_on` in `tests/pages.rs` checks them. At 12pt on letter paper, the same paragraphs differ:\n\n| paragraph | pdflatex's line ends | falx's line ends |\n|---|---|---|\n| the river | small dry the spreads time. | small dry above lake at time. |\n| the notebook | evening, wrote visit was was girl. | evening, wrote visit was she girl. |\n\nsize12.clo's paragraph indent is 1.5em. pdflatex takes the em from cmr12 and indents by 17.62pt. falx indents by 18pt. `a_paragraph_is_indented_as_pdflatex_indents_it` in `tests/pages.rs` pins falx's 18pt.\n\n## Open\n\nShould falx embed a 12pt design and pick a design by size, as pdflatex picks cmr12 at 12pt and cmr9 for `\\small` at 10pt? Latin Modern has a 12pt design, `lmroman12`. Each design adds its weight to the library. This is Jack's choice.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T09:32:53.452525642Z",
+  "updated_at": "2026-11-28T09:32:53.452525642Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "3f3d25e",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

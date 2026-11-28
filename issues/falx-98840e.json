@@ -3,26 +3,29 @@
   "title": "Printed fields of cited bibliography entries follow the text rule",
   "body": "falx reads `.bib` files in `bib.rs` and sets the reference list from their fields in `cite.rs`. It checks no characters in them, so a field with a character the text faces lack renders with a missing glyph and no error. `bib::Entry` records no position for a field. `falx latex` leaves the `.bib` to bibtex, which copies a typed Greek letter into the `.bbl`. The writer declares only the Greek letters it writes itself, so pdflatex stops on one that comes from a field.\n\n## Proposal\n\n- The fields the reference list prints, in cited entries only, follow the text rule in `CLAUDE.md`. A character outside `lang::sets_in_text` is an error naming the `.bib` file, line and column. `url`, `doi`, `abstract` and other fields the list does not print stay unchecked, as do uncited entries.\n- The `.bib` reader records where each field's value starts, for those errors.\n- The LaTeX writer declares each Greek letter found in those fields, as it does for letters in the body.\n\nJack chose this on 2026-11-27 over checking every field of every entry, which refuses files that compile, and over leaving `.bib` unchecked.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T05:13:07.354783275Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T04:57:42.396703892Z",
-  "updated_at": "2026-11-28T04:58:07.354783275Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T05:03:34.912329798Z",
+  "closed_at": "2026-11-28T05:03:34.912329798Z",
+  "close_reason": "Landed in acb8541 on dev. `cite::resolve` checks the fields that `cite::printed` lists for each cited entry. The `.bib` reader records where each piece of a value came from, and the error names the `.bib` line and column. The LaTeX writer declares the Greek letters in those fields from `Bibitem::greek`, and `falx latex` resolves citations so that it sees them.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "4d6ec81",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "acb8541",
+      "branch": "dev"
+    }
   }
 }

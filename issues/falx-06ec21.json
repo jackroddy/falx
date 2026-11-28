@@ -1,7 +1,7 @@
 {
   "id": "falx-06ec21",
   "title": "Two-column journal layout",
-  "body": "Journals set papers in two columns through `\\documentclass[twocolumn]{article}` or their own class. falx sets one column. The children land in order, since each builds on the page code the one before it changes: the page geometry, hyphenation, a page builder with widow and orphan penalties, floats by placement, then two columns. Each is checked against pdflatex in the `scripts/pdflatex` container. Jack chose the scope on 2026-11-28: the `twocolumn` class option first, with `\\twocolumn[...]`, `\\onecolumn` and `multicol` later.",
+  "body": "Journals set papers in two columns. falx sets one column. The children add hyphenation, widows and orphans, floats by their placement argument, and two columns from the `twocolumn` class option, in that order, since each builds on the page code the one before it changes. `\\twocolumn[...]`, `\\onecolumn` and `multicol` come later.\n\nEach step renders in a way we pick as reasonable and judge by eye. Matching pdflatex is a non-goal, per `CLAUDE.md`. Numbers from LaTeX's class files in the children's notes, such as penalties or float fractions, are starting points, not targets.",
   "type": "milestone",
   "status": "open",
   "priority": 1,
@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.727334809Z",
-  "updated_at": "2026-11-28T23:45:01.27605322Z",
+  "updated_at": "2026-11-28T23:48:24.476022471Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,

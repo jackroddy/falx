@@ -77,12 +77,13 @@ the source of the text. The cursor shows on the page as a rectangle. The
 plugin finds `falx-gui` on the path. `editors/nvim/README.md` lists the
 commands that run its tests. `tests/link.lua` runs headless.
 
-`scripts/pdflatex` compiles `.falx` files with pdflatex in a Podman
-container. It checks that LaTeX accepts what falx accepts.
-`FALX_PDFLATEX=1 cargo test -p falx --test pdflatex` runs it on every
-example. Without that variable the test passes without starting Podman.
-The script builds its image from `scripts/latex/Containerfile` the first
-time. That build needs the network.
+`scripts/pdflatex` compiles LaTeX files with pdflatex in a Podman
+container. It checks that LaTeX accepts what `falx latex` writes.
+`FALX_PDFLATEX=1 cargo test -p falx --test pdflatex` writes every
+example with `latex::write` and runs the script on the output. Without
+that variable the test passes without starting Podman. The script
+builds its image from `scripts/latex/Containerfile` the first time.
+That build needs the network.
 
 ## Branches
 

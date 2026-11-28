@@ -1,6 +1,6 @@
 #!/bin/sh
-# Compile each .falx file given with pdflatex, to check that LaTeX accepts
-# what falx accepts. pdflatex runs in a Podman container built from
+# Compile each LaTeX file given with pdflatex, such as the output of
+# `falx latex`. pdflatex runs in a Podman container built from
 # scripts/latex/Containerfile, with no network, on a scratch copy of the
 # file and the images and .bib files it names. A file that names a
 # bibliography runs pdflatex, bibtex, pdflatex and pdflatex, and fails on
@@ -13,7 +13,7 @@ repo=$(dirname "$(dirname "$(readlink -f "$0")")")
 containerfile=$repo/scripts/latex/Containerfile
 
 if [ $# -eq 0 ]; then
-    echo "usage: $0 FILE.falx..." >&2
+    echo "usage: $0 FILE..." >&2
     exit 2
 fi
 
@@ -43,7 +43,7 @@ named_files() {
 passes='
 job=$1
 latex() {
-    pdflatex -halt-on-error -interaction=nonstopmode "$job.falx" >/dev/null 2>&1 && return
+    pdflatex -halt-on-error -interaction=nonstopmode "$job.tex" >/dev/null 2>&1 && return
     grep -A 12 "^!" "$job.log" || tail -n 20 "$job.log"
     exit 1
 }
@@ -65,9 +65,10 @@ fi
 failed=0
 for file in "$@"; do
     dir=$(dirname "$file")
-    job=$(basename "$file" .falx)
+    job=$(basename "$file")
+    job=${job%.*}
     scratch=$(mktemp -d)
-    cp "$file" "$scratch/$job.falx" || { failed=1; rm -rf "$scratch"; continue; }
+    cp "$file" "$scratch/$job.tex" || { failed=1; rm -rf "$scratch"; continue; }
     bib=
     out=
     missing=0

@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-28T21:44:38.329783776Z",
   "defer_until": null,
   "created_at": "2026-11-28T11:14:50.648219665Z",
-  "updated_at": "2026-11-28T21:29:38.329783776Z",
+  "updated_at": "2026-11-28T21:38:36.733952877Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -32,6 +32,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Jack chose on 2026-11-28 to match pdflatex: `Document` carries a caption style, set when the source loads `subcaption`, and layout sets captions by that style as the `caption` package does. Layout reads the style, never a package name.",
       "commit": "2e71940",
+      "branch": "dev"
+    },
+    {
+      "id": "1f8c03bb",
+      "at": "2026-11-28T21:38:36.733952097Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "The reader also sets `CaptionStyle::Strut` for a source that has a `subfigure` without loading `subcaption`. `latex::write` loads `subcaption` for any subfigure, so pdflatex sets that document's captions with the `caption` package, and falx now does too. Without this, falx and pdflatex would set such a document's captions differently, and the first trip through the writer would change the `Document`.\n\nThe two figures with subcaptions differed for two more reasons than the subcaption skip. `subcaption` sets a subcaption at `\\small`, 6pt below its panel, between struts of `\\small`'s `\\baselineskip`. A minipage or subfigure with `t` is a `\\vtop`, which stands on its first baseline: for a panel that starts with an image, that is the image's bottom, not its top. Commit 577ed0e sets both as pdflatex does.\n\nThe floats suite's saved pdflatex output for `ex-figures` was compiled without `falx-page.pdf`, so pdflatex set a placeholder there, and the suite counts Figure 4 as 25pt off. Compiled with the file, all four figures of `examples/figures.falx` sit where falx puts them.",
+      "commit": "577ed0e",
       "branch": "dev"
     }
   ],

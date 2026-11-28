@@ -3,7 +3,7 @@
   "title": "Documents set in two columns with the twocolumn class option",
   "body": "`\\documentclass[twocolumn]{article}` sets the body in two columns of 229.5pt with a 10pt gap on letter, 221pt on A4. The title block from `\\maketitle`, `figure*` and `table*` span both columns at the top of a page, and a spanning float never goes on the page where it stands. The abstract becomes a `\\section*{Abstract}` in the column. As in article.cls, the text is `\\sloppy` and `\\flushbottom`, so vertical space stretches to end both columns at the same height, and the last page is not balanced. `Document` gains the column count, and figures and tables a spanning flag that the LaTeX writer writes back as the starred environment.",
   "type": "feature",
-  "status": "closed",
+  "status": "open",
   "priority": 1,
   "labels": [],
   "parent": "falx-06ec21",
@@ -15,10 +15,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.841024714Z",
-  "updated_at": "2026-11-28T20:32:13.879724388Z",
-  "closed_at": "2026-11-28T20:32:13.879724388Z",
-  "close_reason": "Landed in 8e371a1, 1a5c357 and d5b5f27 on dev. The last note on this issue holds the comparison with pdflatex and the choices made.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.18928116Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "5d684320",
@@ -34,9 +34,6 @@
       "commit": "e882c31",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "d5b5f27",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

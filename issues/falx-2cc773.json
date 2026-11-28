@@ -1,0 +1,28 @@
+{
+  "id": "falx-2cc773",
+  "title": "plainnat and unsrtnat print url, isbn, issn and doi that falx leaves out",
+  "body": "Under `plainnat` and `unsrtnat`, every entry type calls `format.url`, and the styles print `isbn`, `issn` and `doi`. falx's reference list in `cite.rs` prints a `url` only for `misc` and leaves the other three out. pdflatex also sets \"Master's thesis\" with a curly apostrophe (U+2019) where falx sets a straight one. The comparison behind commit 77aff2b found these, recorded in a note on falx-158c6c.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T06:19:08.554966388Z",
+  "updated_at": "2026-11-28T06:19:08.554966388Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "730c9cf",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

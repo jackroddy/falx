@@ -3,7 +3,7 @@
   "title": "The bullet of an itemize sits 2.8bp left of pdflatex's",
   "body": "`Setter::list_with_margin` in `crates/falx/src/layout/mod.rs` sets an `itemize` label right-aligned `\\labelsep` left of the item's text, shaping the bullet with `text::shape` in the NewCM regular face. At 10pt on letter paper, pdfplumber reads pdflatex's bullet at x = 148.71bp and falx's at 145.94bp, 2.77bp further left. The text of the item starts at the same place in both.\n\npdflatex's `\\textbullet` comes from cmsy10, where the bullet is 5pt wide. falx's bullet lands where a glyph about 7.8pt wide would, which suggests NewCM's bullet advance. That cause has not been checked against `text::shape`.\n\n## Proposal\n\nMeasure the bullet with cmsy's width, as commit 1cb4baa does for the other text symbols LaTeX takes from cmsy.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,16 +13,19 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T22:11:54.937433955Z",
-  "updated_at": "2026-11-28T22:11:54.937433955Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.439362695Z",
+  "closed_at": "2026-11-28T23:48:19.439362695Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "88865e7",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

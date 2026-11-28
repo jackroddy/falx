@@ -3,7 +3,7 @@
   "title": "The LaTeX reader needs no usepackage for a command falx knows",
   "body": "`doc::Builder::needs` refuses a source that uses a command without loading its package, such as `\\textcolor` without `xcolor`. `Builder::check_math` does the same for the upright Greek letters and the amsmath environments in formulas. `Builder::citation` refuses a note before a citation without `natbib`. These checks enforced the old rule that every falx source compiles with pdflatex as written.\n\nUnder the model recorded on falx-a2a793, the LaTeX reader accepts `\\usepackage` for the packages falx knows and requires none of them. A package falx does not know stays an error.\n\n## Proposal\n\nRemove `Builder::needs`, `Builder::check_math` and the `natbib` check in `Builder::citation`, with their tests. The `package` field of `lang::Signature` stays only if the LaTeX writer reads it after falx-9d0a8f.\n\n## Out of scope\n\nRequiring packages as a courtesy to LaTeX users is falx-9f6a9b, deferred.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-a2a793",
@@ -12,19 +12,22 @@
   ],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T02:43:19.225608525Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T02:24:17.02287038Z",
-  "updated_at": "2026-11-28T02:28:19.225608525Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T02:29:43.982483909Z",
+  "closed_at": "2026-11-28T02:29:43.982483909Z",
+  "close_reason": "Landed in 2902fb1. Builder::needs, Builder::check_math and the natbib note check are removed with their tests. The package field of lang::Signature and lang::EnvironmentSignature had no reader and is removed too.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "63f0873",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "2902fb1",
+      "branch": "dev"
+    }
   }
 }

@@ -1,0 +1,28 @@
+{
+  "id": "falx-68f49e",
+  "title": "falx's reference list differs from the .bst for seven entry types",
+  "body": "Commit c7a13d9 compared all 14 entry types under the four styles with pdflatex. These still differ, as recorded in a note on falx-2cc773.\n\n- `inbook`: the styles print \", pages 5–9\" after the title, and falx prints no pages.\n- `incollection`: the styles set \"In Big Book. Pub, 2005.\", and falx sets \"In Big Book, 2005, Pub.\"\n- `manual`: the styles keep the title's case and print the organization. falx sentence-cases the title and drops the organization.\n- `proceedings`: the styles add \", editor\" and keep the title's case. Under the natbib styles they set \"Title, 2011. Pub.\", and falx sets \"Proceedings title. Pub, 2011.\"\n- `techreport`: the styles print \"Technical report\", and falx prints \"Technical Report\".\n- `unpublished`: the styles put the note before the date and the url, and falx puts it last.\n- `misc` with no `howpublished`, and unknown types: the styles set \"Title, 2014.\", and falx sets \"Title. 2014.\"",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T06:26:22.495043573Z",
+  "updated_at": "2026-11-28T06:26:22.495043573Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "c7a13d9",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

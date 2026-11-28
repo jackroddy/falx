@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use falx::layout::{self, Page};
-use una::{Buffer, Format, Image, Style, Surface, Ui};
+use una::{Buffer, Format, Image, Span, Style, Surface, Ui};
 
 use crate::geometry::{Point, Rect};
 use crate::load::Loaded;
@@ -278,19 +278,27 @@ impl Pages {
         self.view.offset.y = page_top(&heights(pages), k, self.shown_zoom) - GAP;
     }
 
-    /// Show the pane, scrolled and zoomed by the wheel. The answer is the
-    /// source offset under a click, if there was one.
+    /// Show the pane with its scroll bars, scrolled by the bars and the
+    /// wheel and zoomed by Ctrl+wheel. The answer is the source offset
+    /// under a click, if there was one.
     pub fn show(
         &mut self,
         ui: &mut Ui,
         loaded: Option<&Arc<Loaded>>,
         highlight: Option<(usize, layout::Rect)>,
     ) -> Option<usize> {
-        let pane = ui.surface(&mut self.surface);
-        let (width, height) = (pane.size.0 as f32, pane.size.1 as f32);
-        self.view.rect = Rect::new(Point::default(), width, height);
         let pages = loaded.map_or(&[][..], |l| &l.pages[..]);
         let (heights, widest) = (heights(pages), widest(pages));
+        let bars = self.bars(&heights, widest);
+        let pane = ui.scrolled_surface(&mut self.surface, bars.0, bars.1);
+        let (width, height) = (pane.size.0 as f32, pane.size.1 as f32);
+        self.view.rect = Rect::new(Point::default(), width, height);
+        if let Some(x) = pane.scrolled_to.0 {
+            self.view.offset.x = x as f32;
+        }
+        if let Some(y) = pane.scrolled_to.1 {
+            self.view.offset.y = y as f32;
+        }
 
         let signal = pane.signal;
         let (across, down) = (signal.scrolled.0 as f32, signal.scrolled.1 as f32);
@@ -312,6 +320,11 @@ impl Pages {
         let offset = &mut self.view.offset;
         offset.x = offset.x.clamp(0.0, size.x - width);
         offset.y = offset.y.clamp(0.0, size.y - height);
+
+        // the bars were built before the wheel moved the view
+        if self.bars(&heights, widest) != bars {
+            ui.wake_at(ui.now_ms());
+        }
 
         let loaded = loaded?;
         let top = self.view.offset.y;
@@ -335,6 +348,21 @@ impl Pages {
                 .flatten()
                 .map(|span| span.start)
         })
+    }
+
+    /// The scroll bars' spans across and down the column, in pixels. At
+    /// fit width the column never overflows across, so there is no bar.
+    fn bars(&self, heights: &[f32], widest: f32) -> (Option<Span>, Option<Span>) {
+        let size = column_size(heights, widest, self.shown_zoom, self.view.rect);
+        let span = |content: f32, start: f32, view: f32| Span {
+            content: content as f64,
+            start: start as f64,
+            view: view as f64,
+        };
+        let (offset, rect) = (self.view.offset, self.view.rect);
+        let across = self.zoom.map(|_| span(size.x, offset.x, rect.width));
+        let down = Some(span(size.y, offset.y, rect.height));
+        (across, down)
     }
 
     /// Ask for the pages in `near` that are missing, out of date, or drawn

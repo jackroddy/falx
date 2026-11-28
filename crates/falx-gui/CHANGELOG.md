@@ -28,6 +28,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- The pages have a scroll bar down their right edge, and one along the
+  bottom while the zoom makes them wider than the view. Dragging a bar
+  scrolls the pages.
 - A viewer started without `--stdio` listens on a socket at
   `$XDG_RUNTIME_DIR/falx/<pid>.sock`. An editor that connects speaks the
   same JSON lines as `--stdio`. While it is linked, the viewer draws the
@@ -76,8 +79,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   a display scaled by 1.25, 100% shows a page at 0.8 of its old size.
 - The window keeps drawing while the open dialog shows. It used to
   stop until the dialog closed.
-- The wheel scrolls the pages, and Ctrl+wheel zooms them. The view has
-  no scroll bar, and a pinch on a touchpad no longer zooms.
+- The wheel scrolls the pages, and Ctrl+wheel zooms them. A pinch on a
+  touchpad no longer zooms.
 - The window draws no title bar of its own. A × at the right end of the toolbar
   closes the viewer after a dialog asks to confirm. Keep open or Escape
   cancels. A close request from the compositor, such as a keybinding,

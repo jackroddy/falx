@@ -134,6 +134,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `α`, `≤` or `→`, as that command. `latex::write` writes the command,
   so pdflatex reads the output. Any other non-ASCII character in math
   is an error.
+- The error for a typed `−` in math says that falx has no command
+  for it. It no longer names pdflatex.
 - `render::raster` draws each glyph once per size, colour and quarter
   pixel and copies it after, and an `image::Image` decodes its pixels on
   first use and keeps them. A text page draws about twice as fast, and a

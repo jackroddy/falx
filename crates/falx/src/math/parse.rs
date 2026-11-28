@@ -1,8 +1,7 @@
 //! The subset of LaTeX math that falx reads, parsed into a list of
 //! atoms in the sense of *The TeXbook*, chapter 17.
 //!
-//! The parser accepts only what pdflatex with amsmath accepts. A command it
-//! does not know is an error.
+//! A command the parser does not know is an error.
 
 use std::ops::Range;
 
@@ -1023,7 +1022,7 @@ pub(crate) fn command_names() -> impl Iterator<Item = &'static str> {
 /// valid in a formula.
 pub fn typed_message(c: char) -> String {
     if c == '\u{2212}' {
-        return "pdflatex cannot set a typed `\u{2212}` in math; write `-`".to_string();
+        return "falx has no command for a typed `\u{2212}` in math; write `-`".to_string();
     }
     format!("`{c}` is not a character falx knows in math")
 }

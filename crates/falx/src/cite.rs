@@ -163,20 +163,25 @@ fn printed(entry: &Entry, style: BibStyle) -> Vec<&'static str> {
         ],
         _ => &["howpublished", "publisher"],
     });
-    if prints_url(entry, style) {
-        names.push("url");
-    }
+    names.extend_from_slice(identifiers(entry, style));
     names
 }
 
-/// Whether the reference list prints the `url` of `entry`.
-fn prints_url(entry: &Entry, style: BibStyle) -> bool {
-    // `plain` and `unsrt` have no `format.url`
-    matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat)
-        && matches!(
-            entry.kind.as_str(),
-            "misc" | "online" | "url" | "electronic"
-        )
+/// The fields among `isbn`, `issn`, `doi` and `url` that the reference
+/// list prints for `entry`, in the order it prints them.
+fn identifiers(entry: &Entry, style: BibStyle) -> &'static [&'static str] {
+    // `plain` and `unsrt` print none of them. the natbib styles set
+    // an entry type they do not know as `misc`
+    if !matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat) {
+        return &[];
+    }
+    match entry.kind.as_str() {
+        "article" => &["issn", "doi", "url"],
+        "book" | "inbook" | "booklet" | "incollection" | "inproceedings" | "conference"
+        | "proceedings" => &["isbn", "doi", "url"],
+        "manual" | "mastersthesis" | "phdthesis" | "techreport" | "unpublished" => &["url"],
+        _ => &["issn", "url"],
+    }
 }
 
 /// Check each typed character of the fields `entry` prints. `text` is
@@ -510,7 +515,7 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
                 if kind == "phdthesis" {
                     "PhD thesis"
                 } else {
-                    "Master's thesis"
+                    "Master\u{2019}s thesis"
                 }
                 .into(),
             )),
@@ -538,15 +543,19 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
         let style = if btitle { ITALIC } else { Style::default() };
         piece(&bib::text(title, !btitle), style)
     });
-    let address = prints_url(entry, style)
-        .then(|| field("url"))
-        .flatten()
-        .map(|url| {
-            let mut out = piece("URL", Style::default());
-            out.push(Inline::Space);
-            words(&mut out, &url, MONO);
-            out
-        });
+    let identifiers = identifiers(entry, style).iter().map(|&name| {
+        let value = field(name)?;
+        let (label, style) = match name {
+            "isbn" => ("ISBN", Style::default()),
+            "issn" => ("ISSN", Style::default()),
+            "doi" => ("doi:", Style::default()),
+            _ => ("URL", MONO),
+        };
+        let mut out = piece(label, Style::default());
+        out.push(Inline::Space);
+        words(&mut out, &value, style);
+        Some(out)
+    });
     let mut names = author_list(entry);
     if book && entry.field("author").is_none() && !names.is_empty() {
         // `num.names$` counts `others` as a name
@@ -560,11 +569,12 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
         plain(Some(names).filter(|a| !a.is_empty())),
         title,
         join(venue.into_iter().flatten().collect()),
-        address,
-        plain(field("note")),
-    ];
+    ]
+    .into_iter()
+    .chain(identifiers)
+    .chain([plain(field("note"))]);
     let mut out = Vec::new();
-    for mut section in sections.into_iter().flatten() {
+    for mut section in sections.flatten() {
         if section.is_empty() {
             continue;
         }
@@ -829,6 +839,67 @@ mod tests {
     }
 
     #[test]
+    fn the_natbib_styles_print_isbn_issn_doi_and_url() {
+        let ids = "isbn={I1}, issn={I2}, doi={10.1/d}, url={http://x.org/u}, note={N}";
+        let bib = format!(
+            "@article{{art, author={{A B}}, title={{T}}, journal={{J}}, year={{2001}}, {ids}}}
+@book{{boo, author={{A B}}, title={{T}}, publisher={{P}}, year={{2002}}, {ids}}}
+@misc{{mis, author={{A B}}, title={{T}}, howpublished={{H}}, year={{2003}}, {ids}}}
+@techreport{{tec, author={{A B}}, title={{T}}, institution={{S}}, year={{2004}}, {ids}}}"
+        );
+        let natbib = [
+            (
+                "art",
+                "A B. T. J, 2001. ISSN I2. doi: 10.1/d. URL http://x.org/u. N.",
+            ),
+            (
+                "boo",
+                "A B. T. P, 2002. ISBN I1. doi: 10.1/d. URL http://x.org/u. N.",
+            ),
+            ("mis", "A B. T. H, 2003. ISSN I2. URL http://x.org/u. N."),
+            (
+                "tec",
+                "A B. T. Technical Report, S, 2004. URL http://x.org/u. N.",
+            ),
+        ];
+        let plain = [
+            ("art", "A B. T. J, 2001. N."),
+            ("boo", "A B. T. P, 2002. N."),
+            ("mis", "A B. T. H, 2003. N."),
+            ("tec", "A B. T. Technical Report, S, 2004. N."),
+        ];
+        for (style, expected) in [
+            ("plainnat", natbib),
+            ("unsrtnat", natbib),
+            ("plain", plain),
+            ("unsrt", plain),
+        ] {
+            let d = cite_from(style, &bib, "art,boo,mis,tec").unwrap();
+            for (key, text) in expected {
+                assert_eq!(rendered(&d, key), text, "{style} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_url_and_a_doi_are_monospace_and_roman() {
+        let bib = "@article{a, title={T}, doi={10.1/d}, url={http://x.org/u}}";
+        let d = cite_from("plainnat", bib, "a").unwrap();
+        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+            panic!()
+        };
+        let mono: Vec<_> = items[0]
+            .inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, s, _) if s.mono => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(mono, ["http://x.org/u."]);
+    }
+
+    #[test]
     fn every_style_lists_given_names_in_full_with_von_and_jr() {
         let bib = "@book{king, title={A}, publisher={P}, year={1960},
   author={King, Jr., Martin Luther and von Neumann, John and Ann {de la} Mare}}";
@@ -887,7 +958,7 @@ mod tests {
         );
         assert_eq!(
             rendered(&d, "ms"),
-            "H I. Shallow thoughts. Master's thesis, S, 2011."
+            "H I. Shallow thoughts. Master\u{2019}s thesis, S, 2011."
         );
         let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
             panic!()
@@ -1009,6 +1080,31 @@ mod tests {
             cite_from("plain", macro_bib, "a").unwrap_err(),
             "4:1: refs.bib:1:16: falx does not accept a typed `\u{436}` in text"
         );
+    }
+
+    #[test]
+    fn the_natbib_styles_check_isbn_issn_and_doi() {
+        for (field, entry) in [("isbn", "book"), ("issn", "article"), ("doi", "article")] {
+            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{\u{436}\u{3b3}}}}}");
+            assert!(cite_from("plain", &bib, "a").is_ok(), "{field}");
+            assert!(
+                cite_from("plainnat", &bib, "a")
+                    .unwrap_err()
+                    .ends_with("falx does not accept a typed `\u{436}` in text"),
+                "{field}"
+            );
+            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{\u{3b3}}}}}");
+            let d = cite_from("plainnat", &bib, "a").unwrap();
+            let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+                panic!()
+            };
+            assert_eq!(items[0].greek, ['\u{3b3}'], "{field}");
+            let d = cite_from("plain", &bib, "a").unwrap();
+            let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+                panic!()
+            };
+            assert!(items[0].greek.is_empty(), "{field}");
+        }
     }
 
     #[test]

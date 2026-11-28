@@ -245,6 +245,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `misc` entry, as those styles do. `plainnat` and `unsrtnat` still
   print it. `cite::resolve` checks the `url` of a cited `misc` entry
   only under the styles that print it.
+- Under `plainnat` and `unsrtnat` the reference list prints an entry's
+  `isbn`, `issn`, `doi` and `url` in the entry types where those styles
+  print them, as "ISBN …", "ISSN …", "doi: …" and "URL …". It used to
+  print only a `misc` entry's `url`. `cite::resolve` checks these
+  fields, and the LaTeX writer declares the Greek letters typed in them.
+- The reference list sets "Master’s thesis" with a curly apostrophe, as
+  pdflatex does.
 - Images in a figure are separated by an interword space, as in LaTeX,
   where they were an em apart.
 - The date that `\today` sets breaks across lines between its words, as

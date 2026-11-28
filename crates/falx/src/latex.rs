@@ -20,8 +20,8 @@ pub struct Profile {
     /// Write `\url{...}` for a monospace web address and load url,
     /// instead of `\texttt{...}`.
     pub url: bool,
-    /// Write `\citep` and `\citet` and load natbib. Plain LaTeX writes
-    /// `\cite`, and `Author et al.~\cite{key}` for `\citet`.
+    /// Write `\citep` and `\citet` and load natbib, even for a source
+    /// `\cite`. Plain LaTeX writes `\cite`, and `Author et al.~\cite{key}` for `\citet`.
     pub natbib: bool,
 }
 
@@ -527,12 +527,12 @@ impl Writer<'_> {
         let keys = c.keys.join(",");
         styled(c.style, out, |out| {
             let natbib = self.profile.natbib;
-            if natbib && needs_natbib(c) {
+            if natbib {
                 self.uses("natbib");
             }
             let command = match (c.kind, natbib) {
-                (CiteKind::Citep, true) => "citep",
-                (CiteKind::Citet, true) => "citet",
+                (CiteKind::Paren, true) => "citep",
+                (CiteKind::Text, true) => "citet",
                 _ => "cite",
             };
             let notes = |out: &mut String, before: Option<&String>, after: Option<&String>| match (
@@ -544,7 +544,7 @@ impl Writer<'_> {
                     out.push_str(&format!("[{before}][{}]", after.map_or("", |a| a)));
                 }
             };
-            if natbib || c.kind == CiteKind::Cite && c.before.is_none() {
+            if natbib || c.kind == CiteKind::Paren && c.before.is_none() {
                 out.push('\\');
                 out.push_str(command);
                 notes(out, c.before.as_ref(), c.after.as_ref());
@@ -556,7 +556,7 @@ impl Writer<'_> {
             if let Some(before) = &c.before {
                 out.push_str(&format!("{before} "));
             }
-            if c.kind != CiteKind::Citet {
+            if c.kind == CiteKind::Paren {
                 out.push_str("\\cite");
                 notes(out, None, c.after.as_ref());
                 out.push_str(&format!("{{{keys}}}"));
@@ -666,11 +666,6 @@ fn typed_as_commands(source: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
-}
-
-/// Whether LaTeX needs natbib to read the citation.
-fn needs_natbib(c: &Citation) -> bool {
-    c.kind != CiteKind::Cite || c.before.is_some()
 }
 
 /// Write a `\label` on its own line for each key.
@@ -1365,7 +1360,7 @@ mod tests {
         both.insert("two".into(), String::new());
         cite::resolve(&mut document, &both).unwrap();
         let tex = write(&document, Profile::packages());
-        assert!(tex.contains("\\cite{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c}"));
+        assert!(tex.contains("\\citep{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c}"));
         assert!(tex.contains("\\textbf{\\citep[x][y]{b}}"));
         assert!(tex.contains("\\bibliographystyle{unsrt}\n\\bibliography{one,two}\n"));
         let mut again = build(&tex);
@@ -1385,7 +1380,7 @@ mod tests {
         let mut document = doc::build(source, TODAY).unwrap();
         cite::resolve(&mut document, &bibs()).unwrap();
         let tex = write(&document, Profile::packages());
-        assert!(tex.contains("\\textcolor{red}{\\cite{a} and \\citep{b}} and \\cite{c}"));
+        assert!(tex.contains("\\textcolor{red}{\\citep{a} and \\citep{b}} and \\citep{c}"));
         let mut again = build(&tex);
         cite::resolve(&mut again, &bibs()).unwrap();
         let (mut original, mut rebuilt) = (document.clone(), again);
@@ -1419,19 +1414,13 @@ mod tests {
     }
 
     #[test]
-    fn natbib_is_loaded_only_when_a_citation_needs_it() {
-        let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a}\n\\bibliography{one}\n\\end{document}\n";
+    fn natbib_citations_write_citep_and_citet() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliography{one}\n\\end{document}\n";
         let tex = write(&build(source), Profile::packages());
+        assert!(tex.contains("\\citep{a} \\citet{a}"));
+        assert!(tex.contains("\\usepackage{natbib}\n"));
+        let tex = write(&build(source), Profile::plain());
         assert!(!tex.contains("natbib"));
-        let mut document = build(source);
-        let Block::Paragraph { inlines, .. } = &mut document.blocks[0] else {
-            panic!()
-        };
-        let Inline::Cite(c) = &mut inlines[0] else {
-            panic!()
-        };
-        c.kind = doc::CiteKind::Citep;
-        assert!(write(&document, Profile::packages()).contains("\\usepackage{natbib}\n"));
     }
 
     #[test]

@@ -497,12 +497,10 @@ pub struct Bibitem {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CiteKind {
-    /// `\cite`.
-    Cite,
-    /// natbib's `\citep`.
-    Citep,
+    /// `\cite` or natbib's `\citep`, which set the same text.
+    Paren,
     /// natbib's `\citet`.
-    Citet,
+    Text,
 }
 
 /// A `\cite`, `\citep` or `\citet`.
@@ -1694,9 +1692,8 @@ impl Builder {
 
     fn citation(&self, c: &Command<'_>, style: Style) -> Result<Citation, Error> {
         let kind = match c.name {
-            "cite" => CiteKind::Cite,
-            "citep" => CiteKind::Citep,
-            _ => CiteKind::Citet,
+            "cite" | "citep" => CiteKind::Paren,
+            _ => CiteKind::Text,
         };
         let keys: Vec<String> = required(c, 2)
             .raw()
@@ -2614,12 +2611,13 @@ mod tests {
             })
             .collect();
         assert_eq!(cites[0].keys, ["a", "b"]);
-        assert_eq!(cites[0].kind, CiteKind::Citep);
+        assert_eq!(cites[0].kind, CiteKind::Paren);
         assert_eq!(cites[0].before.as_deref(), Some("see"));
         assert_eq!(cites[0].after.as_deref(), Some("p.~3"));
         assert!(cites[0].style.bold);
         assert_eq!(&source[cites[0].span.clone()], "\\citep[see][p.~3]{a, b}");
-        assert_eq!(cites[1].kind, CiteKind::Cite);
+        assert_eq!(cites[1].kind, CiteKind::Paren);
+        assert_eq!(cites[2].kind, CiteKind::Text);
         assert_eq!(
             (cites[2].before.as_deref(), cites[2].after.as_deref()),
             (None, Some("x"))

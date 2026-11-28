@@ -125,6 +125,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `CiteKind` has two variants, `Paren` and `Text`, in place of `Cite`,
+  `Citep` and `Citet`. `Paren` is read from `\cite` and `\citep`, which
+  set the same text. `Text` is read from `\citet`. The LaTeX writer with
+  natbib writes `\citep` for a `\cite` and always loads natbib when the
+  document has a citation.
 - The crate description says falx reads a LaTeX inspired syntax, not a
   strict subset of LaTeX. The reader accepts files that pdflatex rejects.
 - falx rejects a typed character in text that pdflatex cannot set. In

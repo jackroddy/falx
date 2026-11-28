@@ -71,7 +71,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     for_each_cite(&mut document.blocks, &mut |c| {
         let numbers: Vec<usize> = c.keys.iter().map(|key| numbers[key.as_str()]).collect();
         c.authors = match c.kind {
-            CiteKind::Citet => c
+            CiteKind::Text => c
                 .keys
                 .iter()
                 .map(|k| author_names(entries[k.as_str()]))
@@ -142,7 +142,7 @@ fn sort_key(entry: &Entry) -> (String, String, String) {
 fn cite_text(c: &Citation, numbers: &[usize]) -> String {
     let note = |note: &Option<String>| note.as_deref().map(note_text);
     let numbers: Vec<String> = numbers.iter().map(usize::to_string).collect();
-    if c.kind != CiteKind::Citet {
+    if c.kind == CiteKind::Paren {
         let mut inside = String::new();
         if let Some(before) = note(&c.before) {
             inside = format!("{before} ");

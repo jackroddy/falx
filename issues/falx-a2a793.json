@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T23:42:46.876241099Z",
-  "updated_at": "2026-11-28T02:24:32.603436878Z",
+  "updated_at": "2026-11-28T02:24:32.617898455Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "7288b23e",
+      "at": "2026-11-28T02:24:32.617897725Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack settled the model on 2026-11-27, and the Decided list now records it. It replaces one-way transpiling and the rule that every falx source compiles with pdflatex as written. `CLAUDE.md` carries the new core rule. LaTeX output compiles in Podman through `scripts/pdflatex`, which settles the open item about where to compile it.\n\nThe work it starts is falx-9d0a8f, then falx-576b3b, falx-6cbc87, falx-f7b71d and falx-16b67b. falx-9f6a9b holds the deferred idea of requiring packages as a courtesy.",
+      "commit": "63f0873",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "b8757c7",

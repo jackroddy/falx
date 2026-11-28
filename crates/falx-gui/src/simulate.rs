@@ -80,7 +80,7 @@ fn simulate_edits() {
         .filter(|&i| i > body + 200 && text[i..].starts_with(|c: char| c.is_ascii_uppercase()))
         .collect();
 
-    let loader = Loader::start(Arc::new(|| {}), Editor::default());
+    let mut loader = Loader::start(Arc::new(|| {}), Editor::default());
     let mut rasters = Rasters::start(Arc::new(|| {}), 3);
     let mut shown: Option<Arc<Loaded>> = None;
     let mut drawn: HashSet<usize> = HashSet::new();

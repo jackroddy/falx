@@ -28,6 +28,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- A spinner in the toolbar turns while the document typesets or a page
+  draws.
 - A pinch on a touchpad zooms the pages about the middle of the pinch.
 - The pages have a scroll bar down their right edge, and one along the
   bottom while the zoom makes them wider than the view. Dragging a bar

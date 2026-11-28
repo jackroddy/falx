@@ -106,6 +106,10 @@ impl Asked {
         self.scales.remove(&slot);
     }
 
+    fn is_empty(&self) -> bool {
+        self.scales.is_empty()
+    }
+
     /// Whether a drawing is still the one asked for. If so, it is no
     /// longer outstanding.
     fn accept(&mut self, generation: u64, slot: Slot, scale: f32) -> bool {
@@ -202,6 +206,11 @@ impl Rasters {
         self.asked.forget(slot);
     }
 
+    /// Whether a page asked for is not yet drawn.
+    pub fn pending(&self) -> bool {
+        !self.asked.is_empty()
+    }
+
     /// The pages drawn since the last call that are still wanted.
     pub fn finished(&mut self) -> Vec<Drawing> {
         let drawings: Vec<Drawing> = self.done.try_iter().collect();
@@ -292,6 +301,7 @@ mod tests {
         rasters.ask(&loaded, Slot::Page(0), 1.0);
         rasters.ask(&loaded, Slot::Page(0), 1.0);
         rasters.ask(&loaded, Slot::Thumb(0), 0.5);
+        assert!(rasters.pending());
         let mut drawings = Vec::new();
         while drawings.len() < 2 {
             thread::sleep(Duration::from_millis(5));
@@ -299,6 +309,7 @@ mod tests {
         }
         let page = drawings.iter().find(|d| d.slot == Slot::Page(0)).unwrap();
         assert_eq!(page.width, (loaded.pages[0].width).ceil() as usize);
+        assert!(!rasters.pending());
         thread::sleep(Duration::from_millis(50));
         assert!(rasters.finished().is_empty());
     }

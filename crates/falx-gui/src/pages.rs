@@ -185,6 +185,11 @@ impl Pages {
         self.stale = true;
     }
 
+    /// Whether the raster threads have pages to draw.
+    pub fn drawing(&self) -> bool {
+        self.rasters.pending()
+    }
+
     /// Keep the pages the threads finished drawing, and load each
     /// thumbnail into una.
     pub fn receive(&mut self, ui: &mut Ui) {

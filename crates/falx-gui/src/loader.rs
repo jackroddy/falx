@@ -82,6 +82,11 @@ impl Waiting {
         }
     }
 
+    /// The `id` of the last job put.
+    fn last(&self) -> u64 {
+        self.state.lock().unwrap().last
+    }
+
     fn is_empty(&self) -> bool {
         self.state.lock().unwrap().job.is_none()
     }
@@ -95,6 +100,9 @@ impl Waiting {
 pub struct Loader {
     waiting: Arc<Waiting>,
     done: Receiver<Done>,
+
+    /// The `id` of the newest load that finished.
+    newest_done: u64,
 }
 
 impl Loader {
@@ -136,7 +144,11 @@ impl Loader {
                 wake();
             }
         });
-        Loader { waiting, done }
+        Loader {
+            waiting,
+            done,
+            newest_done: 0,
+        }
     }
 
     /// Queue `source` of `file`, replacing a job that has not started,
@@ -156,8 +168,19 @@ impl Loader {
     }
 
     /// The loads that finished since the last call, oldest first.
-    pub fn finished(&self) -> Vec<Done> {
-        self.done.try_iter().collect()
+    pub fn finished(&mut self) -> Vec<Done> {
+        let done: Vec<Done> = self.done.try_iter().collect();
+        if let Some(newest) = done.last() {
+            self.newest_done = newest.id;
+        }
+        done
+    }
+
+    /// Whether a job waits or loads now.
+    pub fn pending(&self) -> bool {
+        // a job that a newer one replaced never finishes, so the
+        // newest job's finishing is what ends the work
+        self.waiting.last() > self.newest_done
     }
 }
 
@@ -198,8 +221,9 @@ mod tests {
 
     #[test]
     fn the_thread_answers_a_job_with_its_outcome() {
-        let loader = Loader::start(Arc::new(|| {}), Editor::default());
+        let mut loader = Loader::start(Arc::new(|| {}), Editor::default());
         let id = loader.submit("\\nope".into(), None);
+        assert!(loader.pending());
         let mut done = Vec::new();
         while done.is_empty() {
             thread::sleep(Duration::from_millis(5));
@@ -208,5 +232,6 @@ mod tests {
         assert_eq!(done[0].id, id);
         assert_eq!(done[0].source, "\\nope");
         assert!(done[0].outcome.is_err());
+        assert!(!loader.pending());
     }
 }

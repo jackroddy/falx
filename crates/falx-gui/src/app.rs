@@ -424,6 +424,10 @@ impl App {
             ui.label(&self.name());
             ui.space(Length::Cells(2));
             ui.label(&self.pages.zoom_label());
+            if self.loader.pending() || self.pages.drawing() {
+                ui.space(Length::Cells(2));
+                ui.spinner();
+            }
             if let Some(notice) = &self.notice {
                 ui.space(Length::Cells(2));
                 ui.label(notice);

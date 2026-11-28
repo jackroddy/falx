@@ -3,26 +3,29 @@
   "title": "Package options that falx already matches are accepted",
   "body": "`doc::Builder::packages` refuses every package option with \"falx takes no package options yet\", so `\\usepackage[numbers]{natbib}` is an error. Packages no longer change the IR, but an option can change what LaTeX sets. `natbib` with `plainnat` sets author-year citations unless the document passes `numbers`, and falx always sets numbers.\n\n## Proposal\n\nEach package falx knows gets a list of the options whose pdflatex output agrees with what falx sets, checked by compiling in the `scripts/pdflatex` container. The reader accepts an option on that list and refuses any other with a line and column. An option adds nothing to the `Document`, and the writer never writes options back. Jack chose this on 2026-11-27 over accepting and ignoring every option, which would drop `[authoryear]` without a word.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T04:50:51.726596796Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T04:35:38.657725585Z",
-  "updated_at": "2026-11-28T04:35:51.726596796Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T04:41:09.772519877Z",
+  "closed_at": "2026-11-28T04:41:09.772519877Z",
+  "close_reason": "Landed in 4462425 on dev. `PACKAGES` in `doc.rs` lists the options each package takes: `numbers` for natbib, `reqno` for amsmath, `rgb` for xcolor, and `hidelinks`, `pdfusetitle`, `unicode` and `breaklinks` for hyperref. The commit message records the pdflatex check and verdict for every candidate option.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "834c62d",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "4462425",
+      "branch": "dev"
+    }
   }
 }

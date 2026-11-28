@@ -3,20 +3,20 @@
   "title": "falx's plainnat reference list gives initials where pdflatex gives first names",
   "body": "With `\\bibliographystyle{plainnat}`, the reference list pdflatex sets from the LaTeX writer's output gives authors' full first names. falx's own list gives initials. Commit 4462425 found this while comparing pages in the `scripts/pdflatex` container. Either falx's plainnat list follows the `.bst`, or the difference is a choice to record.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T05:54:15.709211134Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T04:41:37.498418941Z",
-  "updated_at": "2026-11-28T05:40:58.261638907Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T05:40:58.270768796Z",
+  "closed_at": "2026-11-28T05:40:58.270768796Z",
+  "close_reason": "Fixed in a3985c8. Jack chose to follow the .bst: the reference list prints given names in full, and a Jr part after the last name, under all four styles. The other differences found while comparing are in the note above and were left alone.",
+  "resolution": "done",
   "notes": [
     {
       "id": "02d732bd",
@@ -32,6 +32,9 @@
       "commit": "4462425",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "a3985c8",
+      "branch": "dev"
+    }
   }
 }

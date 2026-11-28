@@ -123,6 +123,21 @@ Each crate keeps a `CHANGELOG.md` in its own directory, following
 what a user of that crate sees goes under `[Unreleased]` in the commit that
 changes it.
 
+Entries go under the Keep a Changelog headings. Within a release or
+`[Unreleased]`, the headings come in this order.
+
+- `### Added`
+- `### Changed`
+- `### Deprecated`
+- `### Removed`
+- `### Fixed`
+- `### Security`
+
+Each heading appears at most once. A heading with no entry is left out.
+A bug fix goes under `### Fixed`, never under `### Changed`. An entry
+that holds both a design change and a fix becomes two entries. The fix
+goes under `### Fixed`.
+
 ## Temporary files
 
 Scratch goes in `tmp-claude/` at the root, one directory per task, and never

@@ -148,13 +148,48 @@ fn printed(entry: &Entry, style: BibStyle) -> Vec<&'static str> {
     let kind = entry.kind.as_str();
     names.extend_from_slice(match kind {
         "article" => &["journal", "volume", "number", "pages"],
-        "inproceedings" | "conference" | "incollection" => {
+        "inproceedings" | "conference" => {
             &["booktitle", "pages", "address", "organization", "publisher"]
         }
-        "book" | "inbook" => &["publisher", "address", "edition"],
-        "techreport" => &["number", "institution", "address"],
+        "incollection" => &[
+            "booktitle",
+            "editor",
+            "volume",
+            "series",
+            "number",
+            "chapter",
+            "type",
+            "pages",
+            "publisher",
+            "address",
+            "edition",
+        ],
+        "book" => &["publisher", "address", "edition"],
+        "inbook" => &[
+            "volume",
+            "series",
+            "number",
+            "chapter",
+            "type",
+            "pages",
+            "publisher",
+            "address",
+            "edition",
+        ],
+        "manual" => &["organization", "address", "edition"],
+        "proceedings" => &[
+            "editor",
+            "volume",
+            "series",
+            "number",
+            "address",
+            "organization",
+            "publisher",
+        ],
+        "techreport" => &["type", "number", "institution", "address"],
         "phdthesis" | "mastersthesis" => &["school", "address"],
-        _ if entry.field("journal").is_some() => &[
+        "unpublished" => &[],
+        "booklet" if entry.field("journal").is_some() => &[
             "howpublished",
             "journal",
             "volume",
@@ -162,7 +197,8 @@ fn printed(entry: &Entry, style: BibStyle) -> Vec<&'static str> {
             "pages",
             "publisher",
         ],
-        _ => &["howpublished", "publisher"],
+        "booklet" => &["howpublished", "publisher"],
+        _ => &["howpublished"],
     });
     names.extend_from_slice(identifiers(entry, style));
     names
@@ -299,10 +335,12 @@ struct Person {
 /// The names in an entry's `author` field, or its `editor` when it has
 /// none, and whether the list ends with `and others`.
 fn people(entry: &Entry) -> (Vec<Person>, bool) {
-    let raw = entry
-        .field("author")
-        .or_else(|| entry.field("editor"))
-        .unwrap_or("");
+    let raw = entry.field("author").or_else(|| entry.field("editor"));
+    names_in(raw.unwrap_or(""))
+}
+
+/// The names in a field of names, and whether it ends with `and others`.
+fn names_in(raw: &str) -> (Vec<Person>, bool) {
     let mut names: Vec<Vec<&str>> = vec![Vec::new()];
     for word in name_words(raw) {
         if word.eq_ignore_ascii_case("and") {
@@ -411,10 +449,11 @@ fn author_names(entry: &Entry) -> String {
     }
 }
 
-/// The names as the bibliography lists them, as `{ff~}{vv~}{ll}{, jj}`
-/// in each `.bst` falx accepts: `Ann Smith, Bo Jones, and Cy Lee, Jr.`.
-fn author_list(entry: &Entry) -> String {
-    let (people, others) = people(entry);
+/// The names in a field of names as the bibliography lists them, as
+/// `{ff~}{vv~}{ll}{, jj}` in each `.bst` falx accepts:
+/// `Ann Smith, Bo Jones, and Cy Lee, Jr.`.
+fn name_list(raw: &str) -> String {
+    let (people, others) = names_in(raw);
     let mut names: Vec<String> = people
         .iter()
         .map(|p| {
@@ -449,8 +488,7 @@ const MONO: Style = Style {
     colour: Colour::BLACK,
 };
 
-/// The entry as BibTeX's `plain` style sets it: authors, title, where it
-/// appeared and when, each ending with a period.
+/// The entry as the `.bst` file of `style` sets it, function by function.
 fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
     let field = |name: &str| {
         entry
@@ -458,8 +496,10 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
             .map(|value| bib::text(value, false))
             .filter(|value| !value.is_empty())
     };
+    let has = |name: &str| field(name).is_some();
     let plain = |text: Option<String>| text.map(|t| piece(&t, Style::default()));
     let italic = |text: Option<String>| text.map(|t| piece(&t, ITALIC));
+    let natbib = matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat);
 
     let year = field("year").or_else(|| field("date").map(|d| d.chars().take(4).collect()));
     let date = match (field("month"), year) {
@@ -476,140 +516,390 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
         }
         volume.push_str(&pages);
     }
-    let volume = Some(volume).filter(|v| !v.is_empty());
+    let vol_num_pages = Some(volume).filter(|v| !v.is_empty());
     let pages = field("pages").map(|p| match p.contains('\u{2013}') {
         true => format!("pages {p}"),
         false => format!("page {p}"),
     });
-
-    let kind = entry.kind.as_str();
-    let book = matches!(kind, "book" | "inbook");
-    let venue = match kind {
-        "article" => vec![italic(field("journal")), plain(volume), plain(date)],
-        "inproceedings" | "conference" | "incollection" => {
-            let booktitle = field("booktitle").map(|title| {
-                let mut out = piece("In", Style::default());
-                out.push(Inline::Space);
-                words(&mut out, &title, ITALIC);
-                out
-            });
-            vec![
-                booktitle,
-                plain(pages),
-                plain(field("address")),
-                plain(date),
-                plain(field("organization")),
-                plain(field("publisher")),
-            ]
+    let chapter_pages = match field("chapter") {
+        None => pages.clone(),
+        Some(chapter) => {
+            let kind = field("type").map_or("chapter".into(), |t| t.to_lowercase());
+            let mut out = format!("{kind} {chapter}");
+            if let Some(pages) = &pages {
+                out.push_str(&format!(", {pages}"));
+            }
+            Some(out)
         }
-        "book" | "inbook" => vec![
-            plain(field("publisher")),
-            plain(field("address")),
-            plain(edition(entry)),
-            plain(date),
-        ],
-        "techreport" => vec![
-            plain(Some(match field("number") {
-                Some(number) => format!("Technical Report {number}"),
-                None => "Technical Report".to_string(),
-            })),
-            plain(field("institution")),
-            plain(field("address")),
-            plain(date),
-        ],
-        "phdthesis" | "mastersthesis" => vec![
-            plain(Some(
+    };
+    // format.title sets the title in sentence case, and format.btitle
+    // emphasizes it and keeps its case
+    let title = plain(entry.field("title").map(|t| bib::text(t, true)));
+    let btitle = italic(field("title"));
+    let authors = plain(entry.field("author").map(name_list));
+    let editors = plain(editors(entry));
+    // TODO: article, inproceedings, booklet and the theses fall back
+    // to the editors when there is no author, where their `.bst`
+    // functions print no names
+    let names = plain(Some(name_list(
+        entry
+            .field("author")
+            .or_else(|| entry.field("editor"))
+            .unwrap_or(""),
+    )));
+
+    let mut out = Output::default();
+    let kind = entry.kind.as_str();
+    match kind {
+        "article" => {
+            out.output(names);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            out.output(italic(field("journal")));
+            out.output(plain(vol_num_pages));
+            out.output(plain(date));
+        }
+        "book" | "inbook" => {
+            out.output(if has("author") { authors } else { editors });
+            out.new_block();
+            out.output(btitle);
+            if kind == "inbook" {
+                out.output(bvolume(entry));
+                out.output(plain(chapter_pages));
+            }
+            out.new_block();
+            if kind == "inbook" {
+                out.output(plain(number_series(entry, out.mid_sentence())));
+            }
+            out.new_sentence();
+            out.output(plain(field("publisher")));
+            out.output(plain(field("address")));
+            out.output(plain(edition(entry, out.mid_sentence())));
+            out.output(plain(date));
+        }
+        "incollection" => {
+            out.output(authors);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            out.output(in_booktitle(entry, true));
+            out.output(bvolume(entry));
+            out.output(plain(number_series(entry, out.mid_sentence())));
+            out.output(plain(chapter_pages));
+            out.new_sentence();
+            out.output(plain(field("publisher")));
+            out.output(plain(field("address")));
+            out.output(plain(edition(entry, out.mid_sentence())));
+            out.output(plain(date));
+        }
+        "inproceedings" | "conference" => {
+            out.output(names);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            // TODO: `inproceedings` in the `.bst` files names the
+            // editors here too
+            out.output(in_booktitle(entry, false));
+            out.output(plain(pages));
+            out.output(plain(field("address")));
+            out.output(plain(date));
+            out.output(plain(field("organization")));
+            out.output(plain(field("publisher")));
+        }
+        "manual" if !natbib && !has("author") => {
+            if has("organization") {
+                out.output(plain(field("organization")));
+                out.output(plain(field("address")));
+            }
+            out.new_block();
+            out.output(btitle);
+            if !has("organization") {
+                if has("address") {
+                    out.new_block();
+                }
+                out.output(plain(field("address")));
+            }
+            out.output(plain(edition(entry, out.mid_sentence())));
+            out.output(plain(date));
+        }
+        "manual" => {
+            out.output(authors);
+            out.new_block();
+            out.output(btitle);
+            if has("organization") || has("address") {
+                out.new_block();
+            }
+            out.output(plain(field("organization")));
+            out.output(plain(field("address")));
+            out.output(plain(edition(entry, out.mid_sentence())));
+            out.output(plain(date));
+        }
+        "proceedings" => {
+            if natbib || has("editor") {
+                out.output(editors);
+            } else {
+                out.output(plain(field("organization")));
+            }
+            out.new_block();
+            out.output(btitle);
+            out.output(bvolume(entry));
+            out.output(plain(number_series(entry, out.mid_sentence())));
+            if natbib || has("address") {
+                out.output(plain(field("address")));
+                out.output(plain(date));
+                out.new_sentence();
+                if natbib || has("editor") {
+                    out.output(plain(field("organization")));
+                }
+                out.output(plain(field("publisher")));
+            } else {
+                if has("editor") {
+                    if has("organization") || has("publisher") {
+                        out.new_sentence();
+                    }
+                    out.output(plain(field("organization")));
+                } else if has("publisher") {
+                    out.new_sentence();
+                }
+                out.output(plain(field("publisher")));
+                out.output(plain(date));
+            }
+        }
+        "techreport" => {
+            out.output(authors);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            let kind = entry.field("type").filter(|_| has("type"));
+            let number = field("number");
+            let report = match (kind, &number) {
+                (Some(kind), Some(_)) => bib::text(kind, false),
+                (Some(kind), None) => bib::text(kind, true),
+                (None, Some(_)) => "Technical Report".into(),
+                (None, None) => "Technical report".into(),
+            };
+            out.output(plain(Some(match number {
+                Some(number) => format!("{report} {number}"),
+                None => report,
+            })));
+            out.output(plain(field("institution")));
+            out.output(plain(field("address")));
+            out.output(plain(date));
+        }
+        "phdthesis" | "mastersthesis" => {
+            out.output(names);
+            out.new_block();
+            out.output(if kind == "phdthesis" { btitle } else { title });
+            out.new_block();
+            out.output(plain(Some(
                 if kind == "phdthesis" {
                     "PhD thesis"
                 } else {
                     "Master\u{2019}s thesis"
                 }
                 .into(),
-            )),
-            plain(field("school")),
-            plain(field("address")),
-            plain(date),
-        ],
-        _ => {
-            let journal = field("journal");
-            let volume = journal.as_ref().and(volume);
-            vec![
-                plain(field("howpublished")),
-                italic(journal),
-                plain(volume),
-                plain(field("publisher")),
-                plain(date),
-            ]
+            )));
+            out.output(plain(field("school")));
+            out.output(plain(field("address")));
+            out.output(plain(date));
         }
-    };
+        "unpublished" => {
+            out.output(authors);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            out.output(plain(field("note")));
+            out.output(plain(date));
+        }
+        "booklet" => {
+            out.output(names);
+            out.new_block();
+            out.output(title);
+            out.new_block();
+            let journal = field("journal");
+            let volume = journal.as_ref().and(vol_num_pages);
+            out.output(plain(field("howpublished")));
+            out.output(italic(journal));
+            out.output(plain(volume));
+            out.output(plain(field("publisher")));
+            out.output(plain(date));
+        }
+        _ => {
+            out.output(authors);
+            if has("title") || has("howpublished") {
+                out.new_block();
+            }
+            out.output(title);
+            if has("howpublished") {
+                out.new_block();
+            }
+            out.output(plain(field("howpublished")));
+            out.output(plain(date));
+        }
+    }
 
-    // these kinds set the title with `format.btitle`, which emphasizes
-    // it and keeps its case
-    let btitle = book || kind == "phdthesis";
-    let title = entry.field("title").map(|title| {
-        let style = if btitle { ITALIC } else { Style::default() };
-        piece(&bib::text(title, !btitle), style)
-    });
-    let identifiers = identifiers(entry, style).iter().map(|&name| {
-        let value = field(name)?;
+    for &name in identifiers(entry, style) {
+        let Some(value) = field(name) else { continue };
         let (label, style) = match name {
             "isbn" => ("ISBN", Style::default()),
             "issn" => ("ISSN", Style::default()),
             "doi" => ("doi:", Style::default()),
             _ => ("URL", MONO),
         };
-        let mut out = piece(label, Style::default());
-        out.push(Inline::Space);
-        words(&mut out, &value, style);
-        Some(out)
-    });
-    let mut names = author_list(entry);
-    if book && entry.field("author").is_none() && !names.is_empty() {
-        // `num.names$` counts `others` as a name
-        let (people, others) = people(entry);
-        match people.len() + others as usize {
-            1 => names.push_str(", editor"),
-            _ => names.push_str(", editors"),
-        }
+        let mut piece = piece(label, Style::default());
+        piece.push(Inline::Space);
+        words(&mut piece, &value, style);
+        out.new_block();
+        out.output(Some(piece));
     }
-    let sections = [
-        plain(Some(names).filter(|a| !a.is_empty())),
-        title,
-        join(venue.into_iter().flatten().collect()),
-    ]
-    .into_iter()
-    .chain(identifiers)
-    .chain([plain(field("note"))]);
-    let mut out = Vec::new();
-    for mut section in sections.flatten() {
-        if section.is_empty() {
-            continue;
-        }
-        end_sentence(&mut section);
-        if !out.is_empty() {
-            out.push(Inline::Space);
-        }
-        out.extend(section);
+    if kind != "unpublished" {
+        out.new_block();
+        out.output(plain(field("note")));
     }
-    out
+    out.finish()
 }
 
-/// A book's edition as `format.edition` sets it: "second edition".
-fn edition(entry: &Entry) -> Option<String> {
+/// Where the next piece of an entry goes, as `output.state` in the
+/// `.bst` files.
+#[derive(Default, PartialEq)]
+enum State {
+    #[default]
+    BeforeAll,
+    MidSentence,
+    AfterSentence,
+    AfterBlock,
+}
+
+/// An entry set a piece at a time, as the `.bst` files' `output`,
+/// `new.block` and `new.sentence` set it.
+#[derive(Default)]
+struct Output {
+    inlines: Vec<Inline>,
+    state: State,
+}
+
+impl Output {
+    /// Add `piece` after a comma, or after a period at the end of a
+    /// sentence or a block. An empty piece adds nothing.
+    fn output(&mut self, piece: Option<Vec<Inline>>) {
+        let Some(piece) = piece.filter(|p| !p.is_empty()) else {
+            return;
+        };
+        match self.state {
+            State::BeforeAll => {}
+            State::MidSentence => {
+                self.inlines
+                    .push(Inline::Text(",".into(), Style::default(), 0..0));
+                self.inlines.push(Inline::Space);
+            }
+            State::AfterSentence | State::AfterBlock => {
+                end_sentence(&mut self.inlines);
+                self.inlines.push(Inline::Space);
+            }
+        }
+        self.inlines.extend(piece);
+        self.state = State::MidSentence;
+    }
+
+    fn new_block(&mut self) {
+        if self.state != State::BeforeAll {
+            self.state = State::AfterBlock;
+        }
+    }
+
+    fn new_sentence(&mut self) {
+        if self.state == State::MidSentence {
+            self.state = State::AfterSentence;
+        }
+    }
+
+    fn mid_sentence(&self) -> bool {
+        self.state == State::MidSentence
+    }
+
+    fn finish(mut self) -> Vec<Inline> {
+        if !self.inlines.is_empty() {
+            end_sentence(&mut self.inlines);
+        }
+        self.inlines
+    }
+}
+
+/// The editors as `format.editors` sets them: `Ann Smith, editor`.
+fn editors(entry: &Entry) -> Option<String> {
+    let raw = entry.field("editor")?;
+    let (people, others) = names_in(raw);
+    // `num.names$` counts `others` as a name
+    match people.len() + others as usize {
+        0 => None,
+        1 => Some(format!("{}, editor", name_list(raw))),
+        _ => Some(format!("{}, editors", name_list(raw))),
+    }
+}
+
+/// The book an entry is part of, as `format.in.ed.booktitle` sets it:
+/// "In Ann Smith, editor, *Big Book*".
+fn in_booktitle(entry: &Entry, with_editors: bool) -> Option<Vec<Inline>> {
+    let title = bib::text(entry.field("booktitle")?, false);
+    if title.is_empty() {
+        return None;
+    }
+    let mut out = piece("In", Style::default());
+    if let Some(editors) = editors(entry).filter(|_| with_editors) {
+        out.push(Inline::Space);
+        words(&mut out, &format!("{editors},"), Style::default());
+    }
+    out.push(Inline::Space);
+    words(&mut out, &title, ITALIC);
+    Some(out)
+}
+
+/// The volume as `format.bvolume` sets it: "volume 3 of *Series*".
+fn bvolume(entry: &Entry) -> Option<Vec<Inline>> {
+    let volume = bib::text(entry.field("volume")?, false);
+    if volume.is_empty() {
+        return None;
+    }
+    let mut out = piece(&format!("volume {volume}"), Style::default());
+    let series = bib::text(entry.field("series").unwrap_or(""), false);
+    if !series.is_empty() {
+        out.push(Inline::Space);
+        out.push(Inline::Text("of".into(), Style::default(), 0..0));
+        out.push(Inline::Space);
+        words(&mut out, &series, ITALIC);
+    }
+    Some(out)
+}
+
+/// The number and series as `format.number.series` sets them: "number 4
+/// in Series", or the series alone. A volume takes their place.
+fn number_series(entry: &Entry, mid_sentence: bool) -> Option<String> {
+    let field =
+        |name: &str| Some(bib::text(entry.field(name)?, false)).filter(|value| !value.is_empty());
+    if field("volume").is_some() {
+        return None;
+    }
+    let Some(number) = field("number") else {
+        return field("series");
+    };
+    let word = if mid_sentence { "number" } else { "Number" };
+    Some(match field("series") {
+        Some(series) => format!("{word} {number} in {series}"),
+        None => format!("{word} {number}"),
+    })
+}
+
+/// The edition as `format.edition` sets it: "second edition".
+fn edition(entry: &Entry, mid_sentence: bool) -> Option<String> {
     let raw = entry.field("edition")?;
     let mut edition = bib::text(raw, true);
     if edition.is_empty() {
         return None;
     }
 
-    // after the publisher or the address the edition is mid-sentence,
-    // where `change.case$` takes "l" and lowercases the first letter
-    // too, unless it is in braces or an escape
-    let mid_sentence = ["publisher", "address"].iter().any(|name| {
-        entry
-            .field(name)
-            .is_some_and(|v| !bib::text(v, false).is_empty())
-    });
+    // mid-sentence `change.case$` takes "l" and lowercases the first
+    // letter too, unless it is in braces or an escape
     if mid_sentence
         && raw
             .trim_start()
@@ -634,19 +924,6 @@ fn words(out: &mut Vec<Inline>, text: &str, style: Style) {
         }
         out.push(Inline::Text(word.to_string(), style, 0..0));
     }
-}
-
-/// The pieces with a comma and a space between each.
-fn join(pieces: Vec<Vec<Inline>>) -> Option<Vec<Inline>> {
-    let mut out: Vec<Inline> = Vec::new();
-    for piece in pieces.into_iter().filter(|p| !p.is_empty()) {
-        if !out.is_empty() {
-            out.push(Inline::Text(",".into(), Style::default(), 0..0));
-            out.push(Inline::Space);
-        }
-        out.extend(piece);
-    }
-    Some(out).filter(|out| !out.is_empty())
 }
 
 fn end_sentence(section: &mut Vec<Inline>) {
@@ -866,14 +1143,14 @@ mod tests {
             ("mis", "A B. T. H, 2003. ISSN I2. URL http://x.org/u. N."),
             (
                 "tec",
-                "A B. T. Technical Report, S, 2004. URL http://x.org/u. N.",
+                "A B. T. Technical report, S, 2004. URL http://x.org/u. N.",
             ),
         ];
         let plain = [
             ("art", "A B. T. J, 2001. N."),
             ("boo", "A B. T. P, 2002. N."),
             ("mis", "A B. T. H, 2003. N."),
-            ("tec", "A B. T. Technical Report, S, 2004. N."),
+            ("tec", "A B. T. Technical report, S, 2004. N."),
         ];
         for (style, expected) in [
             ("plainnat", natbib),
@@ -1133,5 +1410,98 @@ mod tests {
             panic!()
         };
         assert_eq!(items[0].greek, ['\u{3a9}', '\u{3b1}']);
+    }
+
+    #[test]
+    fn each_type_follows_its_bst_function() {
+        let bib = "\
+@inbook{inb, author={A B}, title={Inbook Title}, publisher={P}, year={2004}, pages={5--9}}
+@inbook{inb2, editor={C D and E F}, title={Edited}, chapter={3}, volume={2}, series={Notes},
+  publisher={P}, edition={Second}, year={2015}}
+@inbook{inb3, author={A B}, title={T}, chapter={7}, type={Part}, number={12}, series={S},
+  publisher={P}, year={2015}}
+@incollection{inc, author={A B}, title={Incollection Title}, booktitle={Big Book},
+  publisher={P}, year={2005}}
+@incollection{inc2, author={A B}, title={T}, booktitle={Big}, editor={G H}, number={4},
+  series={S}, chapter={2}, pages={7--8}, publisher={P}, address={City}, edition={third},
+  year={2016}}
+@manual{man, author={A B}, title={Manual Title}, organization={Org}, year={2007}}
+@manual{man2, title={Manual Title}, organization={The Org}, address={Place}, year={2017}}
+@proceedings{pro, editor={K L}, title={Proceedings Title}, publisher={P}, year={2011}}
+@proceedings{pro2, title={Org Proc}, organization={Soc}, publisher={P}, year={2018}}
+@techreport{tec, author={A B}, title={T}, institution={I}, year={2012}}
+@techreport{tec2, author={A B}, title={T}, type={Research Note}, number={RN-7},
+  institution={I}, year={2019}}
+@techreport{tec3, author={A B}, title={T}, type={white PAPER}, institution={I}, year={2019}}
+@unpublished{unp, author={A B}, title={T}, note={Draft}, year={2013}}
+@misc{mis, author={A B}, title={Misc title}, year={2014}}
+@online{onl, author={A B}, title={Online title}, year={2014}}";
+        let keys = "inb,inb2,inb3,inc,inc2,man,man2,pro,pro2,tec,tec2,tec3,unp,mis,onl";
+        let both = [
+            ("inb", "A B. Inbook Title, pages 5\u{2013}9. P, 2004."),
+            (
+                "inb2",
+                "C D and E F, editors. Edited, volume 2 of Notes, chapter 3. P, second \
+                 edition, 2015.",
+            ),
+            ("inb3", "A B. T, part 7. Number 12 in S. P, 2015."),
+            ("inc", "A B. Incollection title. In Big Book. P, 2005."),
+            (
+                "inc2",
+                "A B. T. In G H, editor, Big, number 4 in S, chapter 2, pages 7\u{2013}8. \
+                 P, City, third edition, 2016.",
+            ),
+            ("man", "A B. Manual Title. Org, 2007."),
+            ("tec", "A B. T. Technical report, I, 2012."),
+            ("tec2", "A B. T. Research Note RN-7, I, 2019."),
+            ("tec3", "A B. T. white paper, I, 2019."),
+            ("unp", "A B. T. Draft, 2013."),
+            ("mis", "A B. Misc title, 2014."),
+            ("onl", "A B. Online title, 2014."),
+        ];
+        let plain = [
+            ("man2", "The Org, Place. Manual Title, 2017."),
+            ("pro", "K L, editor. Proceedings Title. P, 2011."),
+            ("pro2", "Soc. Org Proc. P, 2018."),
+        ];
+        let natbib = [
+            ("man2", "Manual Title. The Org, Place, 2017."),
+            ("pro", "K L, editor. Proceedings Title, 2011. P."),
+            ("pro2", "Org Proc, 2018. Soc, P."),
+        ];
+        for (style, own) in [
+            ("plain", plain),
+            ("unsrt", plain),
+            ("plainnat", natbib),
+            ("unsrtnat", natbib),
+        ] {
+            let d = cite_from(style, bib, keys).unwrap();
+            for (key, text) in both.iter().chain(&own) {
+                assert_eq!(rendered(&d, key), *text, "{style} {key}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_misc_entry_prints_no_journal() {
+        let bib = "@misc{a, title={T}, journal={J}, volume={1}, publisher={P}, year={2000}}";
+        let d = cite_from("plain", bib, "a").unwrap();
+        assert_eq!(rendered(&d, "a"), "T, 2000.");
+    }
+
+    #[test]
+    fn the_fields_a_type_prints_are_checked() {
+        let bad = "\u{436}";
+        for (entry, field) in [
+            ("inbook", "series"),
+            ("incollection", "editor"),
+            ("techreport", "type"),
+            ("proceedings", "organization"),
+        ] {
+            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{{bad}}}}}");
+            assert!(cite_from("plain", &bib, "a").is_err(), "{entry} {field}");
+        }
+        let bib = format!("@misc{{a, title = {{T}}, publisher = {{{bad}}}}}");
+        assert!(cite_from("plain", &bib, "a").is_ok());
     }
 }

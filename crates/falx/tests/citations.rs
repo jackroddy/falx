@@ -54,5 +54,5 @@ fn a_citation_in_a_table_cell_is_set() {
 #[test]
 fn a_greek_letter_in_a_cited_title_is_set() {
     let pages = typeset("See \\cite{c}.");
-    assert!(words(&pages).contains(&"\u{3b1}-helices.".to_string()));
+    assert!(words(&pages).contains(&"\u{3b1}-helices".to_string()));
 }

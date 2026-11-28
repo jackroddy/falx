@@ -261,6 +261,16 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `doi`. pdflatex used to stop at an `_` in either with "Missing $
   inserted". A new field of `doc::Bibitem`, `url`, records whether the
   entry prints one.
+- The reference list sets `inbook`, `incollection`, `manual`,
+  `proceedings`, `techreport`, `unpublished`, `misc` and unknown entry
+  types as the four styles set them. falx now prints an `inbook`'s
+  pages and chapter, the `volume`, `series` and `number` of a book an
+  entry is part of, a `manual`'s organization, and the editors of a
+  `proceedings` or of an `incollection`'s book. A `techreport` reads
+  "Technical report" or its `type`. Each piece follows the styles'
+  order and punctuation, as in "In Big Book. Pub, 2005." and "Title,
+  2014.". A `misc` entry no longer prints a `journal` or a `publisher`,
+  which the styles leave out.
 
 ## [0.1.0] - 2026-11-24
 

@@ -1,7 +1,7 @@
 {
   "id": "falx-57db39",
   "title": "LaTeX features past v0",
-  "body": "falx v0 reads the commands and environments in `lang::COMMANDS` and `lang::ENVIRONMENTS`. A paper needs more. Each item below is a piece of LaTeX that real documents use, and each can land on its own.\n\n- `align` and `align*` from amsmath, which need `&` alignment in `math::layout`\n- `tabular`, with `l`, `c`, `r` and `p{}` columns and `\\hline`\n- `\\footnote`, which needs space reserved at the foot of a page in `layout::pages::cut`\n- `\\cite` and `thebibliography`, then BibTeX files\n- `geometry` package options for margins, since `doc` rejects every package option today\n- fonts supplied by the user or the system, in place of the embedded New Computer Modern",
+  "body": "falx v0 read the commands and environments in `lang::COMMANDS` and `lang::ENVIRONMENTS`. A paper needs more. Each item below is a piece of LaTeX that real documents use, and each can land on its own.\n\n## Landed\n\n- `align`, `align*`, `gather` and `gather*`, with `&` alignment in `math::layout`\n- `tabular` and `table`\n- `\\cite`, `\\citep` and `\\citet` with BibTeX files, set as the four `.bst` styles set them\n- package options that falx already matches, per package in `doc::PACKAGES`\n\n## Open\n\n- `\\footnote`, which needs space reserved at the foot of a page in `layout::pages::cut`\n- `thebibliography` written out in the source\n- the `geometry` package and its margin options\n- fonts supplied by the user or the system, in place of the embedded New Computer Modern",
   "type": "milestone",
   "status": "open",
   "priority": 2,
@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:48.885636923Z",
-  "updated_at": "2026-11-24T21:17:48.885636923Z",
+  "updated_at": "2026-11-28T09:02:35.441357613Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,

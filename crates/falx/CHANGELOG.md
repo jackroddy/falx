@@ -159,6 +159,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Removed
 
+- `doc::Document::packages` and `doc::Citation::needs_natbib`. A
+  document no longer records the `\usepackage` names of its source, so
+  two sources that differ only in their preamble build equal documents.
+  `doc::build` still rejects a package falx does not implement.
 - The `package` field of `lang::Signature` and
   `lang::EnvironmentSignature`.
 

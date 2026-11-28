@@ -527,7 +527,7 @@ impl Writer<'_> {
         let keys = c.keys.join(",");
         styled(c.style, out, |out| {
             let natbib = self.profile.natbib;
-            if natbib && c.needs_natbib() {
+            if natbib && needs_natbib(c) {
                 self.uses("natbib");
             }
             let command = match (c.kind, natbib) {
@@ -666,6 +666,11 @@ fn typed_as_commands(source: &str) -> Cow<'_, str> {
         }
     }
     Cow::Owned(out)
+}
+
+/// Whether LaTeX needs natbib to read the citation.
+fn needs_natbib(c: &Citation) -> bool {
+    c.kind != CiteKind::Cite || c.before.is_some()
 }
 
 /// Write a `\label` on its own line for each key.
@@ -879,11 +884,9 @@ mod tests {
         doc::build(source, TODAY).unwrap_or_else(|e| panic!("{}\n{source}", e.display(source)))
     }
 
-    /// Drop what the LaTeX cannot keep: the packages the source loads,
-    /// byte offsets into the source, the whitespace around a formula, and
-    /// the last bits of a width.
+    /// Drop what the LaTeX cannot keep: byte offsets into the source, the
+    /// whitespace around a formula, and the last bits of a width.
     fn clean(document: &mut Document) {
-        document.packages.clear();
         clean_blocks(&mut document.blocks);
     }
 

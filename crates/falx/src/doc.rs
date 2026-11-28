@@ -14,8 +14,6 @@ pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
     pub size: f32,
-    /// The packages the source loads, in order.
-    pub packages: Vec<String>,
     pub blocks: Vec<Block>,
 }
 
@@ -541,11 +539,6 @@ impl Citation {
         }
         out
     }
-
-    /// Whether LaTeX needs natbib to read the citation.
-    pub fn needs_natbib(&self) -> bool {
-        self.kind != CiteKind::Cite || self.before.is_some()
-    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -615,7 +608,6 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let mut document = Document {
         paper: Paper::Letter,
         size: 10.0,
-        packages: Vec::new(),
         blocks: Vec::new(),
     };
     let mut body = None;
@@ -664,14 +656,12 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
-    document.packages = builder.packages;
     Ok(document)
 }
 
 #[derive(Default)]
 struct Builder {
     today: String,
-    packages: Vec<String>,
     /// The colours `\definecolor` has defined, by name.
     colours: HashMap<String, Colour>,
     title: Option<Vec<Inline>>,
@@ -744,7 +734,7 @@ impl Builder {
         Ok(())
     }
 
-    fn packages(&mut self, c: &Command<'_>) -> Result<(), Error> {
+    fn packages(&self, c: &Command<'_>) -> Result<(), Error> {
         if let Some(options) = &c.args[0] {
             return Err(Error::new(
                 "falx takes no package options yet",
@@ -764,7 +754,6 @@ impl Builder {
                     names.span(),
                 ));
             }
-            self.packages.push(name.to_string());
         }
         Ok(())
     }

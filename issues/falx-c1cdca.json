@@ -1,0 +1,28 @@
+{
+  "id": "falx-c1cdca",
+  "title": "Release falx, falx-cli and falx-gui 0.2.0 once una is released",
+  "body": "Jack approved a 0.2.0 release of all three crates on 2026-11-28 and asked that it wait for una's first release. `falx-gui` names una by path only, and una has nothing released yet.\n\n## Proposal\n\n- Each crate goes from 0.1.0 to 0.2.0. The `falx` dependency in `falx-cli` and `falx-gui` moves to 0.2.0. `falx-gui` names una's released version beside its path.\n- Each changelog's `[Unreleased]` becomes a dated `[0.2.0]` section under an empty `[Unreleased]`.\n- `dev` merges into `main` with a merge commit, made in a separate git worktree so the working tree on `dev` stays as it is.\n- Annotated tags `falx-v0.2.0`, `falx-cli-v0.2.0` and `falx-gui-v0.2.0` go on the merge commit. Jack pushes.",
+  "type": "task",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T07:35:32.238193312Z",
+  "updated_at": "2026-11-28T07:35:32.238193312Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "3154ac0",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

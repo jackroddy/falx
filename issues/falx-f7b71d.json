@@ -1,0 +1,30 @@
+{
+  "id": "falx-f7b71d",
+  "title": "The pdflatex test compiles the output of falx latex",
+  "body": "`crates/falx/tests/pdflatex.rs` runs `scripts/pdflatex` on each example's source when `FALX_PDFLATEX=1` is set. That test checked the old rule that every source compiles with pdflatex as written. Once falx-576b3b lands, an example can be valid falx and not valid LaTeX.\n\n## Proposal\n\nThe test builds each example, writes it with `latex::write` and the profile `falx latex` uses, and compiles that output with `scripts/pdflatex`. The line in `CLAUDE.md` that says the script checks that LaTeX accepts what falx accepts changes to match.",
+  "type": "task",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [
+    "falx-9d0a8f"
+  ],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T02:24:23.333675154Z",
+  "updated_at": "2026-11-28T02:24:23.333675154Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "63f0873",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

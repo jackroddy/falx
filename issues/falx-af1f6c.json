@@ -3,20 +3,20 @@
   "title": "Figures with panels or a PDF page set taller than pdflatex's",
   "body": "`layout::figure` sets a figure's panels and subcaptions. For `examples/figures.falx`, pdflatex's height of each float box, printed with `\\typeout{\\the\\ht\\@currbox}` from `\\@endfloatbox`, differs from falx's:\n\n| figure | pdflatex | falx | difference |\n|---|---|---|---|\n| two subfigures with subcaptions | 160.40pt | 179.40pt | 19.00pt |\n| three panels on their tops | 194.26pt | 200.25pt | 5.99pt |\n| a minipage beside an image | 151.38pt | 154.38pt | 3.00pt |\n| a PDF page | 194.51pt | 248.24pt | 53.73pt |\n\nAbout 1pt of each comes from falx-5a6759, the depth of a line. The rest is the panels: the subcaptions wrap differently, and falx sets the PDF page larger than pdflatex does. The extra height moves Figure 3 of that example from pdflatex's page of floats to the next page in falx.\n\n## Open\n\n- Whether falx takes the PDF's crop box where pdflatex takes another box, or scales it differently.\n- How the `subcaption` package spaces a subcaption below its panel.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T21:44:38.329783776Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T11:14:50.648219665Z",
-  "updated_at": "2026-11-28T21:38:36.733952877Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T21:38:36.743879025Z",
+  "closed_at": "2026-11-28T21:38:36.743879025Z",
+  "close_reason": "Commit 577ed0e adds doc::CaptionStyle, sets captions between struts when the source loads subcaption or has a subfigure, sets subcaptions at \\small 6pt below their panels, and stands panels on the baselines LaTeX gives t, b and c. Seven figures pinned in tests/figures.rs land where pdflatex's do. See the last note for the subfigure case and the suite's missing PDF.",
+  "resolution": "done",
   "notes": [
     {
       "id": "b031e84c",
@@ -48,6 +48,9 @@
       "commit": "5ff08e2",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "577ed0e",
+      "branch": "dev"
+    }
   }
 }

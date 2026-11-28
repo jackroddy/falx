@@ -4,12 +4,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
 use falx::layout;
-use una::{Align, Answer, Choice, Face, Flow, Length, Look, Spec, Style, Ui};
+use una::{
+    Align, Answer, Choice, Face, Flow, Length, Look, PickFile, PickMode, Picked, Spec, Style, Ui,
+};
 
 use crate::link::{Editor, Link, Outgoing};
 use crate::load::{Failure, Loaded, read};
@@ -94,11 +94,8 @@ pub struct App {
     /// Whether the sidebar of pages shows.
     sidebar: bool,
 
-    wake: Wake,
-
-    /// The file the open dialog's thread answers with, while the dialog
-    /// shows.
-    choosing: Option<Receiver<Option<PathBuf>>>,
+    /// Whether the file picker shows.
+    picking: bool,
 }
 
 impl App {
@@ -134,47 +131,40 @@ impl App {
             title: String::new(),
             closing: false,
             sidebar: false,
-            wake,
-            choosing: None,
+            picking: false,
         };
         match file {
             _ if stdio => {}
             Some(file) => app.open(file),
-            None => app.choose(),
+            None => app.picking = true,
         }
         app
     }
 
-    /// Show the open dialog on a thread of its own, so the window keeps
-    /// drawing while it shows.
-    fn choose(&mut self) {
-        if self.choosing.is_some() {
+    /// Show the file picker while `picking`, and open the file it
+    /// answers with.
+    fn pick(&mut self, ui: &mut Ui) {
+        if !self.picking {
             return;
         }
-        let (tx, rx) = channel();
-        let wake = self.wake.clone();
-        thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().add_filter("falx document", &["falx", "tex"]);
-            let _ = tx.send(dialog.pick_file());
-            wake();
-        });
-        self.choosing = Some(rx);
-    }
-
-    /// Open the file the open dialog answered with, once it has.
-    fn receive_choice(&mut self) {
-        let Some(choosing) = &self.choosing else {
+        let folder = (self.file.as_deref().and_then(Path::parent))
+            .filter(|folder| !folder.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let start = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        let request = PickFile {
+            title: "Open a falx document",
+            mode: PickMode::Open,
+            start: &start,
+            line: "",
+        };
+        let Some(picked) = ui.pick_file(ui.id("open"), &request) else {
             return;
         };
-        match choosing.try_recv() {
-            Err(TryRecvError::Empty) => {}
-            Ok(chosen) => {
-                self.choosing = None;
-                if let Some(file) = chosen {
-                    self.open(file);
-                }
-            }
-            Err(TryRecvError::Disconnected) => self.choosing = None,
+        self.picking = false;
+        if let Picked::Chosen(files) = picked
+            && let Some(file) = files.into_iter().next()
+        {
+            self.open(file);
         }
     }
 
@@ -322,7 +312,6 @@ impl App {
         }
         self.follow_cursor();
         self.receive_loads();
-        self.receive_choice();
         self.check_disk(ui);
         self.pages.receive(ui);
         let pages = self.loaded.as_ref().map_or(&[][..], |l| &l.pages[..]);
@@ -369,6 +358,7 @@ impl App {
         if let Some(offset) = clicked {
             self.go_to(offset);
         }
+        self.pick(ui);
         if self.closing {
             self.confirm_close(ui);
         }
@@ -427,7 +417,7 @@ impl App {
             ui.space(Length::Cells(1));
             if !self.editor.is_linked() {
                 if ui.button("Open…").clicked {
-                    self.choose();
+                    self.picking = true;
                 }
                 ui.space(Length::Cells(1));
             }

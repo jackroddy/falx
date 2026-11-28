@@ -78,8 +78,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   longer zooms in.
 - The zoom in the toolbar counts screen pixels for each page point. On
   a display scaled by 1.25, 100% shows a page at 0.8 of its old size.
-- The window keeps drawing while the open dialog shows. It used to
-  stop until the dialog closed.
+- Open… shows una's file picker inside the window, in place of the
+  desktop's file dialog. The window keeps drawing while the picker
+  shows. The picker lists every file, where the dialog listed only
+  `.falx` and `.tex` files.
 - The wheel scrolls the pages, and Ctrl+wheel zooms them.
 - The window draws no title bar of its own. A × at the right end of the toolbar
   closes the viewer after a dialog asks to confirm. Keep open or Escape
@@ -97,6 +99,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Removed
 
+- The dependency on `rfd`, which drew the open dialog.
 - The dependency on `libc`. At the end of stdin, `falx-gui --stdio`
   closes its window through una. It used to end its process at once,
   because una ran no frame while the compositor hid the window.

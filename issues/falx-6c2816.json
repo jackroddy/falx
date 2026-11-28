@@ -1,0 +1,28 @@
+{
+  "id": "falx-6c2816",
+  "title": "Displays after a short line take the full display skips",
+  "body": "TeX uses `\\abovedisplayshortskip` and `\\belowdisplayshortskip` when the line before a display ends left of the formula. falx always uses the full skips, so pages with such displays break in other places than pdflatex's. One test document, sd-11pt-2, misses six page breaks this way, in the comparison behind commit a0aca31.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T10:40:21.850457309Z",
+  "updated_at": "2026-11-28T10:40:21.850457309Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "a0aca31",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

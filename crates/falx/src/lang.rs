@@ -188,6 +188,11 @@ use Param::{Optional, OptionalParenRaw, OptionalRaw, Required, RequiredRaw};
 pub const COMMANDS: &[Signature] = &[
     sig("documentclass", &[OptionalRaw, RequiredRaw], false),
     sig("usepackage", &[OptionalRaw, RequiredRaw], false),
+    sig(
+        "DeclareUnicodeCharacter",
+        &[RequiredRaw, RequiredRaw],
+        false,
+    ),
     sig("title", &[Required], false),
     sig("author", &[Required], false),
     sig("date", &[Required], false),
@@ -766,7 +771,7 @@ impl<'a> Parser<'a> {
     }
 }
 
-/// Whether pdflatex sets the typed character `c` in text.
+/// Whether falx accepts the typed character `c` in text.
 pub(crate) fn sets_in_text(c: char) -> bool {
     // the characters that pdflatex reads without an error or a missing
     // glyph, with utf8 input and the OT1 and TS1 encodings it loads by
@@ -856,6 +861,9 @@ pub(crate) fn sets_in_text(c: char) -> bool {
                 | 'ﬀ'..='ﬆ'
                 | '\u{feff}'
         )
+        // the LaTeX writer declares each Greek letter it writes as
+        // its upgreek command with `\DeclareUnicodeCharacter`
+        || crate::math::upgreek(c).is_some()
 }
 
 /// The error for a typed character that falx does not accept in text,
@@ -1107,10 +1115,22 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_greek_letter_in_text_is_an_error_that_names_its_command() {
+    fn a_typed_greek_letter_is_text() {
+        assert!(matches!(
+            parse_ok("ab \u{3b1}\u{3d1}\u{3a9}")[..],
+            [
+                Node::Text("ab", _),
+                Node::Space(_),
+                Node::Text("\u{3b1}\u{3d1}\u{3a9}", _)
+            ]
+        ));
+    }
+
+    #[test]
+    fn a_typed_symbol_in_text_is_an_error_that_names_its_command() {
         assert_eq!(
-            error("caf\u{e9}\nab \u{3b1}\u{3b2}"),
-            "2:4: falx does not accept a typed `\u{3b1}` in text; write `$\\alpha$`"
+            error("caf\u{e9}\nab \u{2264}"),
+            "2:4: falx does not accept a typed `\u{2264}` in text; write `$\\le$`"
         );
     }
 
@@ -1135,9 +1155,12 @@ mod tests {
             "1:14: falx does not accept a typed `\u{4e2d}` in text"
         );
         assert_eq!(
-            error("$\\text {\u{3b1}}$"),
-            "1:9: falx does not accept a typed `\u{3b1}` in text; write `\\alpha` outside the text"
+            error("$\\text {\u{2264}}$"),
+            "1:9: falx does not accept a typed `\u{2264}` in text; write `\\le` outside the text"
         );
+        let nodes = parse_ok("$\\text{\u{3b1}} \\textbf{\u{3a9}} \u{3b1}$");
+        let Node::Math(m) = &nodes[0] else { panic!() };
+        assert_eq!(m.formula, "\\text{\u{3b1}} \\textbf{\u{3a9}} \u{3b1}");
         assert_eq!(
             error("$\\mathrm{\u{e9}}$"),
             "1:10: `\u{e9}` is not a character falx knows in math"

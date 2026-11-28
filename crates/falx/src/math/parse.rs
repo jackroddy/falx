@@ -1056,6 +1056,15 @@ pub fn typed_message(c: char) -> String {
     format!("`{c}` is not a character falx knows in math")
 }
 
+/// The upgreek command for `c`, when `c` is a Greek letter that
+/// [`command_for`] writes as a Greek letter command.
+pub fn upgreek(c: char) -> Option<&'static str> {
+    if !GREEK.iter().any(|g| g.1 == c) {
+        return None;
+    }
+    UPGREEK.iter().find(|g| g.1 == c).map(|g| g.0)
+}
+
 /// The command that sets the non-ASCII character `c` in math.
 pub fn command_for(c: char) -> Option<&'static str> {
     if c == '\u{b7}' {

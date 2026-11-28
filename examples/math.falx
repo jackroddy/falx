@@ -1,5 +1,8 @@
 \documentclass[11pt]{article}
 \usepackage{amsmath}
+\usepackage{upgreek}
+\DeclareUnicodeCharacter{03B1}{\ensuremath{\upalpha}}
+\DeclareUnicodeCharacter{03B2}{\ensuremath{\upbeta}}
 
 \title{Arrays and alignments}
 \author{A. Author}
@@ -37,6 +40,8 @@ The brace grows to the cases, whose cells are in text style.
 Equation~\eqref{eq:abs} is the absolute value.
 Text in a formula takes the characters a paragraph takes, as in
 $T_{\text{café}} \ge 0$.
+Greek letters typed in text are set upright, as in an α-helix or a
+$\text{β-sheet}$.
 
 \section{Alignments}
 Inside a formula, \texttt{aligned} and \texttt{gathered} lay out rows, and

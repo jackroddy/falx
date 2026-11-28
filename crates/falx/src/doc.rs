@@ -623,6 +623,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
             Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
             Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
             Node::Command(c) if c.name == "definecolor" => builder.define_colour(c)?,
+            Node::Command(c) if c.name == "DeclareUnicodeCharacter" => declared_character(c)?,
             Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
                 builder.meta(c)?;
             }
@@ -630,7 +631,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
             node => {
                 return Err(Error::new(
                     "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\definecolor`, \
-                     `\\title`, \
+                     `\\DeclareUnicodeCharacter`, `\\title`, \
                      `\\author` and `\\date` may come before `\\begin{document}`",
                     node.span(),
                 ));
@@ -930,7 +931,12 @@ impl Builder {
             }
             "newpage" | "clearpage" => return Ok(Some(Block::PageBreak)),
             "bibliography" => return self.bibliography(c).map(Some),
-            "documentclass" | "usepackage" | "title" | "author" | "date" => {
+            "documentclass"
+            | "usepackage"
+            | "DeclareUnicodeCharacter"
+            | "title"
+            | "author"
+            | "date" => {
                 return Err(Error::new(
                     format!("`\\{}` belongs before `\\begin{{document}}`", c.name),
                     c.span.clone(),
@@ -1864,6 +1870,32 @@ impl Builder {
     }
 }
 
+/// Check a `\DeclareUnicodeCharacter`, which falx reads only in the
+/// form the LaTeX writer writes for a Greek letter.
+fn declared_character(c: &Command<'_>) -> Result<(), Error> {
+    let (code, meaning) = (required(c, 0), required(c, 1));
+    let hex = code.raw();
+    let upper_hex = hex.len() == 4 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'));
+    let letter = u32::from_str_radix(hex, 16)
+        .ok()
+        .and_then(char::from_u32)
+        .filter(|_| upper_hex);
+    let (Some(letter), Some(command)) = (letter, letter.and_then(math::upgreek)) else {
+        return Err(Error::new(
+            "falx reads `\\DeclareUnicodeCharacter` only for a Greek letter, \
+             as in `\\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}`",
+            code.span(),
+        ));
+    };
+    if meaning.raw() != format!("\\ensuremath{{\\{command}}}") {
+        return Err(Error::new(
+            format!("falx declares `{letter}` only as `\\ensuremath{{\\{command}}}`"),
+            meaning.span(),
+        ));
+    }
+    Ok(())
+}
+
 fn required<'n, 'a>(c: &'n Command<'a>, index: usize) -> &'n Arg<'a> {
     c.args[index]
         .as_ref()
@@ -2653,13 +2685,85 @@ mod tests {
     }
 
     #[test]
+    fn typed_greek_is_text_in_every_place_that_takes_text() {
+        let d = doc(
+            "\u{3b1}-helix \\cite[\u{3b2}]{a} $\\text{\u{3b3}} \u{3b4}$\n\n\
+                     \\begin{figure}\\includegraphics{a.png}\\caption{\u{3a9}}\\end{figure}",
+        );
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert!(text(inlines).starts_with("\u{3b1}-helix"));
+        assert!(
+            inlines
+                .iter()
+                .any(|i| matches!(i, Inline::Cite(c) if c.after.as_deref() == Some("\u{3b2}")))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|i| matches!(i, Inline::Math(f, _) if f.source == "\\text{\u{3b3}} \u{3b4}"))
+        );
+        let Block::Figure {
+            caption: Some(caption),
+            ..
+        } = &d.blocks[1]
+        else {
+            panic!()
+        };
+        assert_eq!(text(caption), "\u{3a9}");
+    }
+
+    #[test]
+    fn a_greek_letter_is_declared_in_the_one_form_the_writer_writes() {
+        let source = "\\documentclass{article}\n\\usepackage{upgreek}\n\
+                      \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
+                      \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
+                      \\begin{document}\n\u{3b1}\u{3a9}\n\\end{document}\n";
+        build(source, "today").unwrap_or_else(|e| panic!("{}", e.display(source)));
+        let declared = |line: &str| {
+            error(&format!(
+                "\\documentclass{{article}}\n{line}\n\\begin{{document}}\\end{{document}}"
+            ))
+        };
+        let not_greek = "falx reads `\\DeclareUnicodeCharacter` only for a Greek letter, \
+                         as in `\\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}`";
+        for code in ["03b1", "3B1", "003B1", "00E9", "0391", "x"] {
+            assert_eq!(
+                declared(&format!(
+                    "\\DeclareUnicodeCharacter{{{code}}}{{\\ensuremath{{\\upalpha}}}}"
+                )),
+                format!("2:25: {not_greek}")
+            );
+        }
+        for meaning in [
+            "\\ensuremath{\\alpha}",
+            "$\\upalpha$",
+            "\\ensuremath{\\upalpha} ",
+            "\\upalpha",
+        ] {
+            assert_eq!(
+                declared(&format!("\\DeclareUnicodeCharacter{{03B1}}{{{meaning}}}")),
+                "2:31: falx declares `\u{3b1}` only as `\\ensuremath{\\upalpha}`"
+            );
+        }
+        assert_eq!(
+            error(
+                "\\documentclass{article}\\begin{document}\n\
+                 \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\\end{document}"
+            ),
+            "2:1: `\\DeclareUnicodeCharacter` belongs before `\\begin{document}`"
+        );
+    }
+
+    #[test]
     fn citation_errors() {
         let body = |body: &str| {
             format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
         };
         assert_eq!(
-            error(&body("\\citep[\u{3b1}]{a}")),
-            "1:47: falx does not accept a typed `\u{3b1}` in text; write `$\\alpha$`"
+            error(&body("\\citep[\u{2264}]{a}")),
+            "1:47: falx does not accept a typed `\u{2264}` in text; write `$\\le$`"
         );
         assert_eq!(
             error(&body("\\citep[50%]{a}")),

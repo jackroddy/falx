@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::colour::Colour;
 use crate::doc::{
@@ -43,12 +43,7 @@ impl Profile {
 
 /// Write a complete `.tex` file for the document.
 pub fn write(document: &Document, profile: Profile) -> String {
-    let writer = Writer {
-        document,
-        profile,
-        packages: RefCell::new(BTreeSet::new()),
-        colours: RefCell::new(BTreeSet::new()),
-    };
+    let writer = Writer::new(document, profile);
     let mut body = String::new();
     writer.blocks(&document.blocks, true, &mut body);
     let mut title = String::new();
@@ -69,18 +64,46 @@ struct Writer<'d> {
     packages: RefCell<BTreeSet<&'static str>>,
     /// The colours `\textcolor` has named so far.
     colours: RefCell<BTreeSet<Colour>>,
+    /// The Greek letters written as text so far, and the upgreek
+    /// command of each.
+    greek: RefCell<BTreeMap<char, &'static str>>,
 }
 
 /// A line longer than this ends at its next space.
 const LINE: usize = 72;
 
-impl Writer<'_> {
+impl<'d> Writer<'d> {
+    fn new(document: &'d Document, profile: Profile) -> Writer<'d> {
+        Writer {
+            document,
+            profile,
+            packages: RefCell::new(BTreeSet::new()),
+            colours: RefCell::new(BTreeSet::new()),
+            greek: RefCell::new(BTreeMap::new()),
+        }
+    }
+
     fn uses(&self, package: &'static str) {
         self.packages.borrow_mut().insert(package);
     }
 
-    /// Write the class, the packages and the colour definitions that the
-    /// body and the title use.
+    /// Record the character `c`, written as text, when it is a Greek
+    /// letter that the preamble declares.
+    fn uses_letter(&self, c: char) {
+        if let Some(command) = math::upgreek(c) {
+            self.uses("upgreek");
+            self.greek.borrow_mut().insert(c, command);
+        }
+    }
+
+    /// Write text that needs no escaping, and record its Greek letters.
+    fn typed(&self, text: &str, out: &mut String) {
+        out.push_str(text);
+        text.chars().for_each(|c| self.uses_letter(c));
+    }
+
+    /// Write the class, the packages, the Greek letters and the colour
+    /// definitions that the body and the title use.
     fn preamble(&self, out: &mut String) {
         let document = self.document;
         let paper = match document.paper {
@@ -93,6 +116,12 @@ impl Writer<'_> {
         ));
         for package in self.packages.borrow().iter() {
             out.push_str(&format!("\\usepackage{{{package}}}\n"));
+        }
+        for (letter, command) in self.greek.borrow().iter() {
+            out.push_str(&format!(
+                "\\DeclareUnicodeCharacter{{{:04X}}}{{\\ensuremath{{\\{command}}}}}\n",
+                *letter as u32
+            ));
         }
         for colour in self.colours.borrow().iter().filter(|c| c.name().is_none()) {
             out.push_str(&format!(
@@ -137,7 +166,10 @@ impl Writer<'_> {
         };
         let address = text.starts_with("http://") || text.starts_with("https://");
         let plain = style.mono && !style.bold && !style.italic;
-        let holds = !text.contains(['{', '}', '\\', ' ']);
+        // pdflatex prints nothing for a declared Greek letter in
+        // `\url`, and reports no error
+        let holds = !text.contains(['{', '}', '\\', ' '])
+            && !text.chars().any(|c| math::upgreek(c).is_some());
         (self.profile.url && address && plain && holds).then_some(text.as_str())
     }
 
@@ -498,7 +530,7 @@ impl Writer<'_> {
                         self.uses("url");
                         out.push_str(&format!("\\url{{{address}}}"));
                     }
-                    None => styled(*style, out, |out| escape(text, out)),
+                    None => styled(*style, out, |out| self.escape(text, out)),
                 },
                 Inline::Space => {
                     let line_start = out.rfind('\n').map_or(0, |i| i + 1);
@@ -539,9 +571,17 @@ impl Writer<'_> {
                 before, after,
             ) {
                 (None, None) => {}
-                (None, Some(after)) => out.push_str(&format!("[{after}]")),
+                (None, Some(after)) => {
+                    out.push('[');
+                    self.typed(after, out);
+                    out.push(']');
+                }
                 (Some(before), after) => {
-                    out.push_str(&format!("[{before}][{}]", after.map_or("", |a| a)));
+                    out.push('[');
+                    self.typed(before, out);
+                    out.push_str("][");
+                    self.typed(after.map_or("", |a| a), out);
+                    out.push(']');
                 }
             };
             if natbib || c.kind == CiteKind::Paren && c.before.is_none() {
@@ -554,7 +594,8 @@ impl Writer<'_> {
             // plain LaTeX has one note, and `\citet` is the authors and
             // the number: `\cite[after]{key}` after the text of `before`
             if let Some(before) = &c.before {
-                out.push_str(&format!("{before} "));
+                self.typed(before, out);
+                out.push(' ');
             }
             if c.kind == CiteKind::Paren {
                 out.push_str("\\cite");
@@ -567,7 +608,7 @@ impl Writer<'_> {
                     out.push_str(", ");
                 }
                 if let Some(authors) = c.authors.get(i) {
-                    escape(authors, out);
+                    self.escape(authors, out);
                     out.push('~');
                 }
                 out.push_str("\\cite");
@@ -583,7 +624,8 @@ impl Writer<'_> {
     /// and environment in it.
     fn formula(&self, source: &str, out: &mut String) {
         let source = typed_as_commands(source);
-        out.push_str(&source);
+        // what is left outside ASCII is the text of `\text` and its kin
+        self.typed(&source, out);
         let mut rest = &source[..];
         while let Some(at) = rest.find('\\') {
             rest = &rest[at + 1..];
@@ -605,6 +647,45 @@ impl Writer<'_> {
             {
                 self.uses(package);
             }
+        }
+    }
+
+    /// Write text so LaTeX reads it back as the same characters.
+    fn escape(&self, text: &str, out: &mut String) {
+        for c in text.chars() {
+            let token = match c {
+                '#' | '$' | '%' | '&' | '_' | '{' | '}' => {
+                    out.push('\\');
+                    out.push(c);
+                    continue;
+                }
+                '\\' => "\\textbackslash{}",
+                '~' => "\\textasciitilde{}",
+                '^' => "\\textasciicircum{}",
+                '<' => "\\textless{}",
+                '>' => "\\textgreater{}",
+                '|' => "\\textbar{}",
+                '\u{201c}' => "``",
+                '\u{201d}' => "''",
+                '\u{2018}' => "`",
+                '\u{2019}' => "'",
+                '\u{2013}' => "--",
+                '\u{2014}' => "---",
+                '\u{2026}' => "\\ldots{}",
+                c => {
+                    // a `[` or `*` right after `\\` would be read as its
+                    // argument
+                    if matches!(c, '[' | '*') && out.ends_with("\\\\\n") {
+                        out.push_str("{}");
+                    }
+                    join_apart(out, c);
+                    out.push(c);
+                    self.uses_letter(c);
+                    continue;
+                }
+            };
+            join_apart(out, token.chars().next().unwrap_or(' '));
+            out.push_str(token);
         }
     }
 
@@ -836,44 +917,6 @@ fn kern(ems: f32, out: &mut String) {
         out.push_str("\\qquad{}");
     } else {
         out.push_str(&format!("\\hspace{{{ems}em}}"));
-    }
-}
-
-/// Write text so LaTeX reads it back as the same characters.
-fn escape(text: &str, out: &mut String) {
-    for c in text.chars() {
-        let token = match c {
-            '#' | '$' | '%' | '&' | '_' | '{' | '}' => {
-                out.push('\\');
-                out.push(c);
-                continue;
-            }
-            '\\' => "\\textbackslash{}",
-            '~' => "\\textasciitilde{}",
-            '^' => "\\textasciicircum{}",
-            '<' => "\\textless{}",
-            '>' => "\\textgreater{}",
-            '|' => "\\textbar{}",
-            '\u{201c}' => "``",
-            '\u{201d}' => "''",
-            '\u{2018}' => "`",
-            '\u{2019}' => "'",
-            '\u{2013}' => "--",
-            '\u{2014}' => "---",
-            '\u{2026}' => "\\ldots{}",
-            c => {
-                // a `[` or `*` right after `\\` would be read as its
-                // argument
-                if matches!(c, '[' | '*') && out.ends_with("\\\\\n") {
-                    out.push_str("{}");
-                }
-                join_apart(out, c);
-                out.push(c);
-                continue;
-            }
-        };
-        join_apart(out, token.chars().next().unwrap_or(' '));
-        out.push_str(token);
     }
 }
 
@@ -1538,8 +1581,9 @@ mod tests {
     #[test]
     fn escaping() {
         let escaped = |text: &str| {
+            let document = build(&source("{article}", ""));
             let mut out = String::new();
-            escape(text, &mut out);
+            Writer::new(&document, Profile::plain()).escape(text, &mut out);
             out
         };
         assert_eq!(escaped("# $ % & _ { }"), "\\# \\$ \\% \\& \\_ \\{ \\}");
@@ -1670,6 +1714,30 @@ mod tests {
     fn text_in_math_keeps_its_typed_characters() {
         let tex = check("$\\text{a\u{b7}b caf\u{e9}} \u{b7} \\textit{\\{\u{b7}\\}}\u{3b1}$");
         assert!(tex.contains("$\\text{a\u{b7}b caf\u{e9}} \\cdot \\textit{\\{\u{b7}\\}}\\alpha$"));
+    }
+
+    #[test]
+    fn typed_greek_in_text_stays_typed_and_is_declared() {
+        let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\title{\u{3a9}}\n\
+                      \\begin{document}\n\\maketitle\n\
+                      \u{3c9} \\textbf{\u{3b2}} \\cite[\u{3b3}]{a} $\\text{\u{3b1}} \u{3b4}$ \u{3b2} \\texttt{https://x.org/\u{3b2}}\n\
+                      \\end{document}\n";
+        let document = build(source);
+        let declared = "\\usepackage{upgreek}\n\
+                        \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
+                        \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
+                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\
+                        \\DeclareUnicodeCharacter{03B3}{\\ensuremath{\\upgamma}}\n\
+                        \\DeclareUnicodeCharacter{03C9}{\\ensuremath{\\upomega}}\n\
+                        \\title{\u{3a9}}\n";
+        for profile in [Profile::plain(), Profile::packages()] {
+            let tex = round_trip(&document, profile);
+            assert!(tex.contains(declared), "{tex}");
+            assert!(tex.contains("\u{3c9} \\textbf{\u{3b2}}"));
+            assert!(tex.contains("[\u{3b3}]{a}"));
+            assert!(tex.contains("$\\text{\u{3b1}} \\delta$ \u{3b2}"));
+            assert!(tex.contains("\\texttt{https://x.org/\u{3b2}}"));
+        }
     }
 
     #[test]

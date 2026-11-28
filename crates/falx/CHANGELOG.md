@@ -22,6 +22,15 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- The reader accepts in text the typed Greek letters that it reads in a
+  formula as commands, such as `α` for `\alpha`. This holds in a
+  paragraph, a caption, `\text` in math and a citation note. falx sets
+  them in the text faces. The LaTeX writer leaves each letter as typed.
+  It loads `upgreek` and declares each letter it writes in text, as in
+  `\DeclareUnicodeCharacter{03B1}{\ensuremath{\upalpha}}`. The
+  reader accepts a `\DeclareUnicodeCharacter` in the preamble only in
+  that form, for one of these letters. `math::upgreek` gives a letter's
+  upgreek command.
 - `layout::Page::draws_like` tells whether two pages draw the same,
   ignoring the source spans of their marks. `layout::Kind` implements
   `PartialEq`.

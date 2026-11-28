@@ -16,7 +16,7 @@ pub use layout::{Aligned, MathBox, Rule, baseline_skip, layout, layout_rows};
 #[cfg(test)]
 pub(crate) use parse::command_names;
 pub(crate) use parse::text_argument_start;
-pub use parse::{command_for, environment_package, package, split_rows, typed_message};
+pub use parse::{command_for, environment_package, package, split_rows, typed_message, upgreek};
 
 /// Why a formula is not valid, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]

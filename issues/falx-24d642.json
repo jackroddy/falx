@@ -16,7 +16,7 @@
   "lease_expires": "2026-11-28T09:48:48.266234314Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-28T09:33:48.266234314Z",
+  "updated_at": "2026-11-28T10:09:36.691646911Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -27,6 +27,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Jack chose on 2026-11-28: Knuth's `hyphen.tex` patterns with its 14 exceptions, embedded unchanged, which its licence allows. pdflatex's default `\\language=0` loads `hyphen.tex`, not `hyph-en-us`. The work also adds `\\-` and a document's own `\\hyphenation{...}` exceptions, lefthyphenmin 2 and righthyphenmin 3, hyphenpenalty and exhyphenpenalty 50, doublehyphendemerits 10000 and finalhyphendemerits 5000. TeX tries hyphens only after pretolerance fails, and never in a paragraph's first word.",
       "commit": "e882c31",
+      "branch": "dev"
+    },
+    {
+      "id": "3705d28c",
+      "at": "2026-11-28T10:09:36.691646041Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Landed on `dev` in 7a4ceb1, d2c6960 and 2481b24.\n\n## Choices made without Jack\n\n- Only `Align::Justify` paragraphs hyphenate. Headings, centred lines and `l` cells are set with rigid glue, and TeX's ragged lines stretch by fil, so its first pass never fails on them.\n- `\\hyphenation` is read in the preamble only. In the body it is an error that says it belongs before `\\begin{document}`. LaTeX accepts it anywhere.\n- `\\hyphenation` words are stored in lowercase, since TeX matches them through `\\lccode`. A word with anything but ASCII letters and hyphens is an error, as TeX's \"Not a letter\" is.\n- A `\\-` takes the font of the text before it. The writer puts it inside that text's style group, as in `\\textit{hy\\-}phen`.\n- `\\,` is a kern to the word search and `\\quad` and `\\hspace` are glue, as in LaTeX.\n- Two fixes outside the hyphen work were needed before paragraphs matched pdflatex. 7a4ceb1 gives commas, semicolons and colons TeX's space factors (1250, 1500, 2000). Before it, a colon counted as a full stop. d2c6960 replaces falx's third pass with unlimited tolerance by TeX's final-pass rule: the last active node breaks at the first place the line overflows, so the line is overfull.\n\n## Gaps against TeX\n\n- Only ASCII letters make a word. A word that ends in an accented letter stops there, which matches pdflatex's OT1 `\\accent` for lowercase letters. pdflatex puts an accented capital in a box, which stops hyphenation of the word before it. falx does not model that.\n- The ligature rule in `hyphen::first_in_each_ligature` covers only Computer Modern's letter ligatures ff, fi, fl, ffi and ffl.\n\n## Verification\n\n- `\\showhyphens` in the TeX Live container and `hyphen::points` agree on all 51085 words of a list built from the examples, the bibliography test output and `/usr/share/dict/cracklib-small`, including the 14 exceptions. The one difference before the ligature rule was raffish, where TeX gives raf-fish.\n- Of 72 paragraphs at 10pt and 11pt on letter, 69 end every line on the same word or hyphen as pdflatex. The other three come from metrics. At 10pt the abstract is `\\small`, and pdflatex sets it in cmr9 where falx scales the 10pt design. Two body paragraphs flip on margins of about 100 demerits, because NewCM's advances and kerns differ from cmr10's. Examples: \"remarkably\" is 0.57pt wider in falx (no k-a kern) and \"Authors\" 0.27pt narrower (an A-u kern cmr10 lacks).\n- At 12pt all three test sets differ, as falx-56124d explains.\n- The bibliography breaks differently from pdflatex's. `thebibliography` sets `\\sloppy` and `\\sfcode`\\.=1000`, and falx does neither. Nobody has filed that as an issue yet.\n\n## Performance\n\nLaying out a 150 KB document of plain paragraphs went from 133 ms to 345 ms in a release build. A paragraph that fails the first pass is built twice, and each hyphen point costs at least one more shaping. Nobody has optimised it past shaping only the cluster before a point.",
+      "commit": "2481b24",
       "branch": "dev"
     }
   ],

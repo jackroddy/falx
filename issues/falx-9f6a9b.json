@@ -1,0 +1,28 @@
+{
+  "id": "falx-9f6a9b",
+  "title": "The LaTeX reader could require the packages pdflatex needs",
+  "body": "The LaTeX reader needs no `\\usepackage` for a command falx knows. A file falx accepts can then fail in pdflatex for a missing package. That may surprise someone who writes LaTeX for falx and also compiles it with pdflatex.\n\n## Proposal\n\nThe LaTeX reader refuses a command whose package the source does not load, as `doc::Builder::needs` did before the reader stopped requiring packages.\n\nJack deferred this on 2026-11-27. It is one more system while the design is still being proven, and he judged that it buys the project nothing.",
+  "type": "feature",
+  "status": "open",
+  "priority": 4,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T02:24:17.013773191Z",
+  "updated_at": "2026-11-28T02:24:17.013773191Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "63f0873",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

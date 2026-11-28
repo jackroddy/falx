@@ -317,6 +317,9 @@ impl App {
         if ui.close_requested() {
             self.closing = true;
         }
+        if self.link.as_ref().is_some_and(Link::ended) {
+            ui.close();
+        }
         self.follow_cursor();
         self.receive_loads();
         self.receive_choice();

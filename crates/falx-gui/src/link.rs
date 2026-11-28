@@ -11,7 +11,7 @@
 //! out  {"type":"ok"}
 //! ```
 //!
-//! Offsets count bytes from the start of the text. falx-gui exits when
+//! Offsets count bytes from the start of the text. falx-gui closes when
 //! stdin closes. When a socket's editor goes, falx-gui follows its file
 //! on disk again and waits for the next editor.
 
@@ -21,6 +21,7 @@ use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -93,6 +94,9 @@ fn write_line(out: &mut impl Write, line: &str) -> io::Result<()> {
 pub struct Link {
     cursors: Receiver<usize>,
 
+    /// Whether stdin has ended.
+    ended: Arc<AtomicBool>,
+
     /// The socket's path, removed when the link is dropped.
     socket: Option<PathBuf>,
 }
@@ -100,24 +104,21 @@ pub struct Link {
 impl Link {
     /// Read stdin on a thread of its own, with `editor` linked to stdout.
     /// A text goes to `queue`, and the loader answers it. A cursor goes
-    /// to the window, with a call to `wake`. The end of stdin ends the
-    /// process with status 0.
+    /// to the window, with a call to `wake`. At the end of stdin, `ended`
+    /// turns true and `wake` is called.
     pub fn stdio(wake: Wake, queue: Queue, editor: Editor) -> Self {
         editor.set(Some(Out::Stdout));
         let (tx, cursors) = channel();
+        let ended = Arc::new(AtomicBool::new(false));
+        let ended_by_thread = ended.clone();
         thread::spawn(move || {
             read(io::stdin().lock(), &queue, &tx, &wake);
-
-            // una runs no frame while the compositor hides the
-            // window (una-a928af), so the window cannot close itself.
-            // _exit, as process::exit can tear down EGL under a frame
-            // in progress, and the window's thread then panics
-            //
-            // SAFETY: _exit takes no pointers and does not return
-            unsafe { libc::_exit(0) }
+            ended_by_thread.store(true, Ordering::Release);
+            wake();
         });
         Link {
             cursors,
+            ended,
             socket: None,
         }
     }
@@ -151,6 +152,7 @@ impl Link {
         });
         Ok(Link {
             cursors,
+            ended: Arc::new(AtomicBool::new(false)),
             socket: Some(path),
         })
     }
@@ -158,6 +160,11 @@ impl Link {
     /// The newest cursor that arrived since the last call.
     pub fn cursor(&self) -> Option<usize> {
         self.cursors.try_iter().last()
+    }
+
+    /// Whether stdin has ended. Always false for a socket.
+    pub fn ended(&self) -> bool {
+        self.ended.load(Ordering::Acquire)
     }
 
     /// The path of the socket an editor connects to.

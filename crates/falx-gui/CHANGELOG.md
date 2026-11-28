@@ -92,6 +92,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   the document, and sets citations and the reference list. A missing
   file is an error at the `\bibliography`.
 
+### Removed
+
+- The dependency on `libc`. At the end of stdin, `falx-gui --stdio`
+  closes its window through una. It used to end its process at once,
+  because una ran no frame while the compositor hid the window.
+
 ## [0.1.0] - 2026-11-24
 
 ### Added

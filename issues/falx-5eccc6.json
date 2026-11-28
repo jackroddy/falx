@@ -1,0 +1,28 @@
+{
+  "id": "falx-5eccc6",
+  "title": "A heading right after another heading adds both skips",
+  "body": "LaTeX's `\\addvspace` keeps the larger of two adjacent skips. falx adds the skip after one heading and the skip before the next. No measured document hit this. Found by reading the page builder in commit a0aca31.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T10:40:21.860196707Z",
+  "updated_at": "2026-11-28T10:40:21.860196707Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "a0aca31",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T03:08:24.994039283Z",
   "defer_until": null,
   "created_at": "2026-11-28T02:53:04.909239209Z",
-  "updated_at": "2026-11-28T02:53:24.994039283Z",
+  "updated_at": "2026-11-28T02:54:56.494001562Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "266b9102",
+      "at": "2026-11-28T02:54:56.494000872Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Done in a4cd0d0 (drop \\`Document::packages\\`, move \\`needs_natbib\\` into \\`latex.rs\\`), a7835e9 (the \\`typed_message\\` text and the \\`math/parse.rs\\` module doc) and a5db9d7 (README and the abstract of \\`examples/paper.falx\\`). falx-8d2fb7 no longer cites the LaTeX rule.\n\nTwo items are skipped because each needs a design choice.\n\nFolding \\`CiteKind::Cite\\` and \\`Citep\\`: with the kinds folded, the natbib profile has one kind and two commands. \\`examples/citations.falx\\` uses both \\`\\\\cite\\` and \\`\\\\citep\\`, and the natbib profile writes each as typed today. Writing the folded kind as \\`\\\\citep\\` changes the output for \\`\\\\cite\\`, which breaks \"output unchanged for the examples\". Keeping the output means the IR keeps the difference, which is the thing the item removes. The choice is which command the natbib profile writes, or whether the IR keeps a flag for the typed command.\n\nThe non-ASCII characters in \\`\\\\text{...}\\` in math: \\`lang.rs\\` scans every formula before the math parser runs and rejects any non-ASCII character that has no command, so \\`math/parse.rs\\` never sees \\`é\\` in \\`\\\\text\\`. Using \\`sets_in_text\\` in the parser alone changes nothing a user sees. The scanner would have to track \\`\\\\text\\` arguments. \\`latex::typed_as_commands\\` would also rewrite \\`·\\` inside \\`\\\\text\\` as \\`\\\\cdot\\`, which breaks the output. Both need a decision on where the scanner and the writer know about \\`\\\\text\\`.\n\nThe issue stays open for these two.",
+      "commit": "a5db9d7",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "3e6878d",

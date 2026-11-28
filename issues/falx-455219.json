@@ -3,7 +3,7 @@
   "title": "The text height ignores the paper and is wrong for 11pt, 12pt and A4",
   "body": "`Sizes::new` in `layout/mod.rs` takes the text width and height from a table by font size alone: 345 by 550 at 10pt, 360 by 568 at 11pt, 390 by 563 at 12pt. pdflatex gives the same widths, but its heights on letter are 550, 541.4 and 548.5, and on A4 598 at 10pt and 595.8 at 11pt, as measured in the `scripts/pdflatex` container. The fix computes width and height from paper and size as `size10.clo` and its siblings do. Two columns need the same computation for their 469pt and 452pt text widths.",
   "type": "bug",
-  "status": "closed",
+  "status": "open",
   "priority": 1,
   "labels": [],
   "parent": "falx-06ec21",
@@ -15,10 +15,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.747391695Z",
-  "updated_at": "2026-11-28T09:24:19.97043445Z",
-  "closed_at": "2026-11-28T09:24:19.97043445Z",
-  "close_reason": "Landed in 37f9070. `layout/geometry.rs` computes the text block as article.cls and size10.clo to size12.clo do, and `tests/pages.rs` checks pdflatex's line counts and page number positions for letter and A4 at 10pt, 11pt and 12pt. The note on units records the open question.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.246650549Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "c42eff96",
@@ -34,9 +34,6 @@
       "commit": "e882c31",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "37f9070",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

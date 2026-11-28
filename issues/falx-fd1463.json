@@ -3,26 +3,29 @@
   "title": "The page buffer reaches past the view",
   "body": "`Pages` in `pages.rs` lays the pages near the view into one `Buffer` and pans across it with `Surface::view`. `REACH_DOWN` and `REACH_ACROSS` set how far the buffer reaches past the view. Both are zero today, so every scroll lays out the buffer again. una damages a pane's surface and not its buffer, and Hyprland 0.56.2 then takes in only the part of a new buffer the pane shows. A buffer bigger than the view showed stale rows as the view moved across it.\n\n## Proposal\n\nOnce una-68bbc3 lands, set `REACH_DOWN` to 1.0 and `REACH_ACROSS` to 0.5. falx-8c9954's notes have the timings at those values.",
   "type": "task",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-682696",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:10:25.9056248Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-26T20:47:05.496073419Z",
-  "updated_at": "2026-11-28T05:55:25.9056248Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T06:02:10.236707269Z",
+  "closed_at": "2026-11-28T06:02:10.236707269Z",
+  "close_reason": "f866de1 sets REACH_DOWN to 1.0 and REACH_ACROSS to 0.5 in pages.rs and drops the comment that explained the zeros. Panning across the larger buffer was not watched for stale pixels; a note on falx-3d6f59 says why.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "c4749df",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "879e1a7",
+      "branch": "dev"
+    }
   }
 }

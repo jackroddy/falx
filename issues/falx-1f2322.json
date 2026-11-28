@@ -1,0 +1,28 @@
+{
+  "id": "falx-1f2322",
+  "title": "The LaTeX writer has one form and no profile",
+  "body": "`latex::Profile` chooses between a package form of the LaTeX output (`Profile::packages`, with `\\eqref`, `\\url`, `\\citep` and `\\citet`) and a plain form (`Profile::plain`, with `(\\ref{...})`, `\\texttt` and `\\cite`, plus a hand-built `\\citet`). `falx latex` uses only `Profile::packages`. Only tests use `Profile::plain`, which still writes booktabs rules and so is not free of packages.\n\n## Proposal\n\nRemove `Profile`. `latex::write` takes the document alone and writes the package form. The plain branches, the `\\citet` fallback and their tests go.",
+  "type": "task",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T04:49:12.569614431Z",
+  "updated_at": "2026-11-28T04:49:12.569614431Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "4462425",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

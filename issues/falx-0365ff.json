@@ -3,20 +3,20 @@
   "title": "A cited entry with crossref is an error until falx reads it",
   "body": "The four `.bst` files falx follows read `crossref`. An entry that names another inherits its missing fields, the named entry joins the list once enough entries cite it, and the entry prints \"In \\cite{key}\". Commit 3154ac0 ported every entry type, and each port takes the branch for an entry with no `crossref`. So falx ignores the field and prints the entry as if it stood alone, where pdflatex prints something else.\n\n## Options\n\n- Read `crossref` as bibtex does: inherit fields, add the named entry by bibtex's count rule, print the \"In\" form. This makes the list match pdflatex for such entries.\n- Refuse `crossref` in a cited entry with an error at its `.bib` line and column, until falx reads it.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T09:22:53.149073787Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T07:02:47.372348869Z",
-  "updated_at": "2026-11-28T09:07:53.149073787Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T09:08:20.270353193Z",
+  "closed_at": "2026-11-28T09:08:20.270353193Z",
+  "close_reason": "Refused in dba00b1: a cited entry with crossref is an error at the field, until falx reads it as bibtex does.",
+  "resolution": "done",
   "notes": [
     {
       "id": "35f800ec",
@@ -40,6 +40,9 @@
       "commit": "3154ac0",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "dba00b1",
+      "branch": "dev"
+    }
   }
 }

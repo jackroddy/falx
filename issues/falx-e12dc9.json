@@ -1,0 +1,28 @@
+{
+  "id": "falx-e12dc9",
+  "title": "An inline sum or integral sets deeper than pdflatex's",
+  "body": "Measured at 10pt with `\\hbox{$...$}` in the `scripts/pdflatex` container, against `math::layout` at 10pt after commit 8c452d1:\n\n| formula | pdflatex height | pdflatex depth | falx height | falx depth |\n|---|---|---|---|---|\n| `\\sum_i a_i` | 7.50006 | 3.00005 | 7.5 | 4.5 |\n| `\\int_0^1 x\\,dx` | 10.09451 | 3.5556 | 10.06611 | 5.055 |\n\npdflatex takes these operators from cmex10, and `crates/falx/src/tfm/table.rs` has no cmex table, so falx measures the NewCM Math outline. The subscript's place adds to the depth as well. Which of the two accounts for the 1.5pt is not yet measured.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T21:29:24.561372527Z",
+  "updated_at": "2026-11-28T21:29:24.561372527Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "8c452d1",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

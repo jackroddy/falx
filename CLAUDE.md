@@ -40,6 +40,9 @@ LaTeX spellings that falx sets the same way collapse into one value in
 asking. Ask first when the spellings differ in a mode falx may support later,
 such as `\cite` in natbib's author-year mode.
 
+A character typed as text is accepted in every place that takes text: a
+paragraph, a caption, `\text` inside math, and the rest.
+
 In math, falx accepts typed Unicode that it has a command for, such as Greek
 letters. The LaTeX writer writes each one as its command.
 

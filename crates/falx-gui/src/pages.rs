@@ -38,17 +38,10 @@ const MAX_SIDE: f32 = 8192.0;
 const GAP: f32 = 12.0;
 
 /// How far the buffer reaches above and below the view, in pane heights.
-//
-// zero, since una damages the pane's surface and not its
-// buffer, and Hyprland 0.56.2 then takes in only the part
-// of a new buffer the pane shows. A buffer bigger than the
-// view would show stale rows as the view moves across it
-const REACH_DOWN: f32 = 0.0;
+const REACH_DOWN: f32 = 1.0;
 
 /// How far the buffer reaches left and right of the view, in pane widths.
-//
-// zero for the same reason as `REACH_DOWN`
-const REACH_ACROSS: f32 = 0.0;
+const REACH_ACROSS: f32 = 0.5;
 
 /// Lines of the chrome font that one wheel notch scrolls.
 const NOTCH: f32 = 3.0;

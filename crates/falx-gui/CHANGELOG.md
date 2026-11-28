@@ -57,6 +57,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The image of the pages reaches a view above and below the view, and
+  half a view to each side. A scroll pans across it, and lays the pages
+  out again only when the view nears its edge. Before, every scroll laid
+  out the pages again.
 - A zoom keeps the part of the page under the pointer in place, or the
   middle of the view for Ctrl+= and Ctrl+-. Before, the pages grew or
   shrank under a fixed scroll offset, so Ctrl+wheel seemed to scroll as

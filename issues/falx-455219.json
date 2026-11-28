@@ -15,11 +15,20 @@
   "lease_expires": "2026-11-28T09:32:04.201047888Z",
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.747391695Z",
-  "updated_at": "2026-11-28T09:17:04.201047888Z",
+  "updated_at": "2026-11-28T09:24:19.951805359Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "c42eff96",
+      "at": "2026-11-28T09:24:19.951804579Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Design question for Jack, about units. falx sets the type of a 10pt document at 10 PDF points. pdflatex sets it at 10 TeX points, which is 9.963 PDF points.\n\n37f9070 keeps the text block at the scale of the type. `Geometry::new` in `layout/geometry.rs` puts the block's top left corner and the page number at pdflatex's positions in PDF points. It gives `text_width`, `text_height` and `top_skip` as the numbers the .clo files give in TeX points, and falx draws them as PDF points. Lines break and pages fill as in pdflatex. The right edge lands up to 1.5pt past pdflatex's, and the last baseline up to 2.3pt.\n\nThe other choice converts the block's lengths to PDF points as well. The edges then match, but each page holds one line fewer than pdflatex's page. At 10pt on letter, 46 baselines 12 PDF points apart do not fit in 547.9 PDF points.\n\nThe full fix sets all type and skips in TeX points and scales them by 72/72.27 when drawn. That touches every length in `layout` and the `pt` conversion in `doc.rs`, so it wants its own issue. A `TODO` on `Geometry::text_width` marks the place.",
+      "commit": "37f9070",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "e882c31",

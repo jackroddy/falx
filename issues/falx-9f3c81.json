@@ -1,0 +1,28 @@
+{
+  "id": "falx-9f3c81",
+  "title": "Paragraph text accepts typed Greek letters",
+  "body": "`lang::sets_in_text` lists the 324 characters that text accepts, the ones pdflatex sets with its default encodings. Typed Greek is not among them, so `α` in a paragraph is an error. In math, falx reads a typed `α` as `\\alpha` since falx-6cbc87.\n\n## Proposal\n\nText accepts typed Greek letters as well as the 324. falx sets them upright in the text font. The LaTeX writer writes each one as `\\ensuremath{\\upalpha}` and the like, and loads `upgreek`. Jack chose this on 2026-11-27 over keeping text to the 324 and over accepting every glyph the fonts have.\n\n## Cost\n\n`upgreek` takes its letters from the Euler font, so pdflatex's Greek differs a little in shape from falx's. `textgreek` was set aside because nobody has checked that its Greek text fonts are in the `scripts/pdflatex` container.",
+  "type": "feature",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T03:46:20.82395361Z",
+  "updated_at": "2026-11-28T03:46:20.82395361Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "76dd01c",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.727334809Z",
-  "updated_at": "2026-11-28T09:16:16.727334809Z",
+  "updated_at": "2026-11-28T23:45:01.27605322Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "a52ee0ab",
+      "at": "2026-11-28T23:45:01.27605275Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "On 2026-11-28 Jack stopped this milestone and moved `dev` back to the 0.2.0 release, 0854c60. The 38 commits after it, about 11,500 lines, went past the features he asked for into matching pdflatex's output to the hundredth of a point, which no rule in `CLAUDE.md` asks for. Every one of them, plus an unfinished switch to Latin Modern, is kept on the local branch `archive/latex-fidelity`, which was never pushed. The feature issues are reopened to be rebuilt simply, and Jack is reviewing what else to remove.",
+      "commit": "0854c60",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "e882c31",

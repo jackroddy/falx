@@ -3,7 +3,7 @@ use std::fs;
 use std::path::Path;
 use std::process::Command;
 
-use falx::latex::{self, Profile};
+use falx::latex;
 
 #[test]
 fn the_latex_of_every_example_compiles_with_pdflatex() {
@@ -29,7 +29,7 @@ fn the_latex_of_every_example_compiles_with_pdflatex() {
         let document = falx::doc::build(&source, "today")
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), e.display(&source)));
         let tex = out.join(name).with_extension("tex");
-        fs::write(&tex, latex::write(&document, Profile::packages())).expect("a written .tex");
+        fs::write(&tex, latex::write(&document)).expect("a written .tex");
         written.push(tex);
     }
     written.sort();

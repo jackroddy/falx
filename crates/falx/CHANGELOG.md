@@ -7,6 +7,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Removed
+
+- `latex::Profile`. `latex::write` takes the document alone and writes
+  the package form: `\eqref`, `\url`, `\citep` and `\citet`.
+
 ### Fixed
 
 - Text after floats that fill the top of a page goes to the next page.

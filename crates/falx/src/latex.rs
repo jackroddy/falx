@@ -11,39 +11,9 @@ use crate::doc::{
 };
 use crate::math;
 
-/// Which package forms the LaTeX takes where a construct has a plain form
-/// and a package form.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Profile {
-    /// Write `\eqref{key}` and load amsmath, instead of `(\ref{key})`.
-    pub amsmath: bool,
-    /// Write `\url{...}` for a monospace web address and load url,
-    /// instead of `\texttt{...}`.
-    pub url: bool,
-    /// Write `\citep` and `\citet` and load natbib, even for a source
-    /// `\cite`. Plain LaTeX writes `\cite`, and `Author et al.~\cite{key}` for `\citet`.
-    pub natbib: bool,
-}
-
-impl Profile {
-    /// Plain LaTeX: the form without a package of every construct.
-    pub fn plain() -> Profile {
-        Profile::default()
-    }
-
-    /// The package form of every construct that has one.
-    pub fn packages() -> Profile {
-        Profile {
-            amsmath: true,
-            url: true,
-            natbib: true,
-        }
-    }
-}
-
 /// Write a complete `.tex` file for the document.
-pub fn write(document: &Document, profile: Profile) -> String {
-    let writer = Writer::new(document, profile);
+pub fn write(document: &Document) -> String {
+    let writer = Writer::new(document);
     let mut body = String::new();
     writer.blocks(&document.blocks, true, &mut body);
     let mut title = String::new();
@@ -59,7 +29,6 @@ pub fn write(document: &Document, profile: Profile) -> String {
 
 struct Writer<'d> {
     document: &'d Document,
-    profile: Profile,
     /// The packages the commands written so far are from.
     packages: RefCell<BTreeSet<&'static str>>,
     /// The colours `\textcolor` has named so far.
@@ -73,10 +42,9 @@ struct Writer<'d> {
 const LINE: usize = 72;
 
 impl<'d> Writer<'d> {
-    fn new(document: &'d Document, profile: Profile) -> Writer<'d> {
+    fn new(document: &'d Document) -> Writer<'d> {
         Writer {
             document,
-            profile,
             packages: RefCell::new(BTreeSet::new()),
             colours: RefCell::new(BTreeSet::new()),
             greek: RefCell::new(BTreeMap::new()),
@@ -170,7 +138,7 @@ impl<'d> Writer<'d> {
         // `\url`, and reports no error
         let holds = !text.contains(['{', '}', '\\', ' '])
             && !text.chars().any(|c| math::upgreek(c).is_some());
-        (self.profile.url && address && plain && holds).then_some(text.as_str())
+        (address && plain && holds).then_some(text.as_str())
     }
 
     /// Write blocks with a blank line between. `indent` is whether a
@@ -558,14 +526,10 @@ impl<'d> Writer<'d> {
     fn citation(&self, c: &Citation, out: &mut String) {
         let keys = c.keys.join(",");
         styled(c.style, out, |out| {
-            let natbib = self.profile.natbib;
-            if natbib {
-                self.uses("natbib");
-            }
-            let command = match (c.kind, natbib) {
-                (CiteKind::Paren, true) => "citep",
-                (CiteKind::Text, true) => "citet",
-                _ => "cite",
+            self.uses("natbib");
+            let command = match c.kind {
+                CiteKind::Paren => "citep",
+                CiteKind::Text => "citet",
             };
             let notes = |out: &mut String, before: Option<&String>, after: Option<&String>| match (
                 before, after,
@@ -584,39 +548,10 @@ impl<'d> Writer<'d> {
                     out.push(']');
                 }
             };
-            if natbib || c.kind == CiteKind::Paren && c.before.is_none() {
-                out.push('\\');
-                out.push_str(command);
-                notes(out, c.before.as_ref(), c.after.as_ref());
-                out.push_str(&format!("{{{keys}}}"));
-                return;
-            }
-            // plain LaTeX has one note, and `\citet` is the authors and
-            // the number: `\cite[after]{key}` after the text of `before`
-            if let Some(before) = &c.before {
-                self.typed(before, out);
-                out.push(' ');
-            }
-            if c.kind == CiteKind::Paren {
-                out.push_str("\\cite");
-                notes(out, None, c.after.as_ref());
-                out.push_str(&format!("{{{keys}}}"));
-                return;
-            }
-            for (i, key) in c.keys.iter().enumerate() {
-                if i > 0 {
-                    out.push_str(", ");
-                }
-                if let Some(authors) = c.authors.get(i) {
-                    self.escape(authors, out);
-                    out.push('~');
-                }
-                out.push_str("\\cite");
-                if i + 1 == c.keys.len() {
-                    notes(out, None, c.after.as_ref());
-                }
-                out.push_str(&format!("{{{key}}}"));
-            }
+            out.push('\\');
+            out.push_str(command);
+            notes(out, c.before.as_ref(), c.after.as_ref());
+            out.push_str(&format!("{{{keys}}}"));
         });
     }
 
@@ -690,13 +625,13 @@ impl<'d> Writer<'d> {
     }
 
     fn reference(&self, key: &str, paren: bool, style: Style, out: &mut String) {
-        styled(style, out, |out| match (paren, self.profile.amsmath) {
-            (true, true) => {
+        styled(style, out, |out| {
+            if paren {
                 self.uses("amsmath");
                 out.push_str(&format!("\\eqref{{{key}}}"));
+            } else {
+                out.push_str(&format!("\\ref{{{key}}}"));
             }
-            (true, false) => out.push_str(&format!("(\\ref{{{key}}})")),
-            (false, _) => out.push_str(&format!("\\ref{{{key}}}")),
         });
     }
 }
@@ -1099,8 +1034,8 @@ mod tests {
 
     /// Write the document, build the result, and check that it is the
     /// same document. Returns the LaTeX.
-    fn round_trip(document: &Document, profile: Profile) -> String {
-        let tex = write(document, profile);
+    fn round_trip(document: &Document) -> String {
+        let tex = write(document);
         let mut again = build(&tex);
         if !document.bibliographies().is_empty() {
             cite::resolve(&mut again, &bibs()).unwrap();
@@ -1109,21 +1044,21 @@ mod tests {
         clean(&mut original);
         clean(&mut again);
         assert_eq!(original, again, "\n{tex}");
-        assert_eq!(tex, write(&build(&tex), profile), "writing is not stable");
+        assert_eq!(tex, write(&build(&tex)), "writing is not stable");
         tex
     }
 
     fn check(body: &str) -> String {
         let document = build(&source("{article}", body));
-        round_trip(&document, Profile::packages())
+        round_trip(&document)
     }
 
     #[test]
     fn the_example_paper_round_trips() {
         let paper = include_str!("../../../examples/paper.falx");
         let document = build(paper);
-        build(&write(&document, Profile::plain()));
-        let tex = round_trip(&document, Profile::packages());
+        build(&write(&document));
+        let tex = round_trip(&document);
         assert!(tex.contains("\\documentclass[10pt,letterpaper]{article}"));
         assert!(tex.contains("\\section{Mathematics}\\label{sec:math}"));
         assert!(tex.contains("\\eqref{eq:sum}"));
@@ -1132,7 +1067,7 @@ mod tests {
     #[test]
     fn the_math_example_round_trips() {
         let document = build(include_str!("../../../examples/math.falx"));
-        let tex = round_trip(&document, Profile::packages());
+        let tex = round_trip(&document);
         assert!(tex.contains("\\begin{align}\n  f(x) &= (x + 1)^2 \\label{eq:f} \\\\"));
         assert!(tex.contains("\\begin{cases}"));
     }
@@ -1143,7 +1078,7 @@ mod tests {
                       \\author{One \\and Two}\n\\begin{document}\n\\maketitle\nText.\n\
                       \\end{document}\n";
         let document = build(source);
-        let tex = round_trip(&document, Profile::plain());
+        let tex = round_trip(&document);
         assert!(tex.starts_with("\\documentclass[12pt,a4paper]{article}\n"));
         assert!(tex.contains("\\author{One \\and Two}\n"));
         assert!(tex.contains(&format!("\\date{{{TODAY}}}")));
@@ -1263,7 +1198,7 @@ mod tests {
     #[test]
     fn characters_that_would_join_are_kept_apart() {
         let document = build(&source("{article}", "a-{}--b '{}' ?{}`c !{}`d {}-{}-"));
-        let tex = round_trip(&document, Profile::plain());
+        let tex = round_trip(&document);
         assert!(tex.contains("a-{}--b '{}'"));
         assert!(tex.contains("?{}`c !{}`d"));
     }
@@ -1271,7 +1206,7 @@ mod tests {
     #[test]
     fn a_bracket_after_a_line_break_is_not_its_argument() {
         let document = build(&source("{article}", "a\\\\{}[b] c\\\\{}*d"));
-        let tex = round_trip(&document, Profile::plain());
+        let tex = round_trip(&document);
         assert!(tex.contains("a\\\\\n{}[b]"));
         assert!(tex.contains("c\\\\\n{}*d"));
     }
@@ -1282,7 +1217,7 @@ mod tests {
             "{article}",
             "caf\u{e9} \u{141}\u{f3}d\u{17a} \u{2192}",
         ));
-        let tex = round_trip(&document, Profile::plain());
+        let tex = round_trip(&document);
         assert!(tex.contains("caf\u{e9} \u{141}\u{f3}d\u{17a} \u{2192}"));
         assert!(!tex.contains("inputenc"));
     }
@@ -1360,7 +1295,7 @@ mod tests {
             let source = format!(
                 "\\documentclass{{article}}\n\\usepackage{{{packages}}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
             );
-            write(&build(&source), Profile::packages())
+            write(&build(&source))
         };
         let minipage = "\\begin{figure}\\begin{minipage}{1cm}x\\end{minipage}\\end{figure}";
         assert!(!write_of(minipage, "graphicx").contains("subcaption"));
@@ -1372,7 +1307,7 @@ mod tests {
     #[test]
     fn the_figures_example_round_trips() {
         let example = include_str!("../../../examples/figures.falx");
-        round_trip(&build(example), Profile::packages());
+        round_trip(&build(example));
     }
 
     #[test]
@@ -1391,7 +1326,7 @@ mod tests {
         let source = format!(
             "\\documentclass{{article}}\n\\usepackage{{booktabs}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
         );
-        let tex = round_trip(&build(&source), Profile::packages());
+        let tex = round_trip(&build(&source));
         assert!(tex.contains("\\begin{tabular}{@{}l|cp{"));
         assert!(tex.contains("\\multicolumn{2}{|c|}{Group \\& $x$}"));
         assert!(tex.contains("\\cmidrule(lr){2-3}"));
@@ -1403,14 +1338,14 @@ mod tests {
     fn booktabs_is_loaded_for_its_rules_only() {
         let source = "\\documentclass{article}\n\\begin{document}\n\
                       \\begin{tabular}{l}\\hline a\\end{tabular}\n\\end{document}\n";
-        let tex = write(&build(source), Profile::packages());
+        let tex = write(&build(source));
         assert!(!tex.contains("booktabs"));
     }
 
     #[test]
     fn the_tables_example_round_trips() {
         let example = include_str!("../../../examples/tables.falx");
-        round_trip(&build(example), Profile::packages());
+        round_trip(&build(example));
     }
 
     #[test]
@@ -1420,7 +1355,7 @@ mod tests {
         let bib = include_str!("../../../examples/citations.bib");
         let files = HashMap::from([("citations".to_string(), bib.to_string())]);
         cite::resolve(&mut document, &files).unwrap();
-        let tex = write(&document, Profile::packages());
+        let tex = write(&document);
         let mut again = build(&tex);
         cite::resolve(&mut again, &files).unwrap();
         let mut original = document.clone();
@@ -1440,7 +1375,7 @@ mod tests {
         let mut both = bibs();
         both.insert("two".into(), String::new());
         cite::resolve(&mut document, &both).unwrap();
-        let tex = write(&document, Profile::packages());
+        let tex = write(&document);
         assert!(tex.contains("\\citep{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c}"));
         assert!(tex.contains("\\textbf{\\citep[x][y]{b}}"));
         assert!(tex.contains("\\bibliographystyle{unsrt}\n\\bibliography{one,two}\n"));
@@ -1450,7 +1385,7 @@ mod tests {
         clean(&mut original);
         clean(&mut rebuilt);
         assert_eq!(original, rebuilt, "\n{tex}");
-        assert_eq!(tex, write(&build(&tex), Profile::packages()));
+        assert_eq!(tex, write(&build(&tex)));
     }
 
     #[test]
@@ -1460,7 +1395,7 @@ mod tests {
             \\bibliography{one}\n\\end{document}\n";
         let mut document = doc::build(source, TODAY).unwrap();
         cite::resolve(&mut document, &bibs()).unwrap();
-        let tex = write(&document, Profile::packages());
+        let tex = write(&document);
         assert!(tex.contains("\\textcolor{red}{\\citep{a} and \\citep{b}} and \\citep{c}"));
         let mut again = build(&tex);
         cite::resolve(&mut again, &bibs()).unwrap();
@@ -1481,53 +1416,28 @@ mod tests {
     }
 
     #[test]
-    fn plain_latex_writes_cite_for_every_citation() {
-        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
-            \\citep{a} \\citet[p.~3]{a,b} \\citep[see][]{c}\n\\bibliography{one}\n\\end{document}\n";
-        let mut document = doc::build(source, TODAY).unwrap();
-        cite::resolve(&mut document, &bibs()).unwrap();
-        let plain = Profile::plain();
-        let tex = write(&document, plain);
-        assert!(tex.contains(
-            "\\cite{a} Smith and Jones~\\cite{a}, Zed et al.~\\cite[p.~3]{b} see \\cite{c}"
-        ));
-        assert!(!tex.contains("natbib") && !tex.contains("\\citep"));
-    }
-
-    #[test]
     fn natbib_citations_write_citep_and_citet() {
         let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliography{one}\n\\end{document}\n";
-        let tex = write(&build(source), Profile::packages());
+        let tex = write(&build(source));
         assert!(tex.contains("\\citep{a} \\citet{a}"));
         assert!(tex.contains("\\usepackage{natbib}\n"));
-        let tex = write(&build(source), Profile::plain());
-        assert!(!tex.contains("natbib"));
     }
 
     #[test]
-    fn the_profile_chooses_the_package_forms() {
+    fn references_and_addresses_write_their_package_forms() {
         let body = "\\begin{equation}x\\label{e}\\end{equation}\n\
                     \\eqref{e} and \\url{https://example.org/a_b%20c}.";
         let document = build(&source("{article}", body));
 
-        let packages = round_trip(&document, Profile::packages());
+        let packages = round_trip(&document);
         assert!(packages.contains("\\eqref{e}"));
         assert!(packages.contains("\\url{https://example.org/a_b%20c}"));
-
-        let plain = write(&document, Profile::plain());
-        assert!(plain.contains("(\\ref{e})"));
-        assert!(
-            plain.contains("\\texttt{https://example.org/a\\_b\\%20c}"),
-            "{plain}"
-        );
-        assert!(!plain.contains("\\eqref") && !plain.contains("\\url{"));
-        build(&plain);
     }
 
     #[test]
     fn packages_are_loaded_only_when_needed() {
         let source = "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n";
-        let tex = write(&build(source), Profile::packages());
+        let tex = write(&build(source));
         assert!(!tex.contains("\\usepackage"));
 
         let mut document = build(source);
@@ -1548,17 +1458,15 @@ mod tests {
                 }),
             ],
         });
-        let tex = write(&document, Profile::packages());
+        let tex = write(&document);
         assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{url}\n"));
-        let tex = write(&document, Profile::plain());
-        assert!(!tex.contains("\\usepackage"));
     }
 
     #[test]
     fn the_packages_the_source_loads_are_not_copied() {
         let source = "\\documentclass{article}\n\\usepackage{hyperref,amssymb}\n\\begin{document}\n\
                       \\url{https://example.org}\n\\end{document}\n";
-        let tex = write(&build(source), Profile::packages());
+        let tex = write(&build(source));
         assert_eq!(tex.matches("\\usepackage").count(), 1);
         assert!(tex.contains("\\usepackage{url}\n"));
     }
@@ -1567,15 +1475,15 @@ mod tests {
     fn a_formula_loads_the_packages_of_its_commands() {
         let source = "\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n\
                       $\\mathbb{R} \\\\ x$\n\\[\\begin{cases} a \\end{cases}\\]\n\\end{document}\n";
-        let tex = write(&build(source), Profile::plain());
+        let tex = write(&build(source));
         assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{amssymb}\n\n"));
         let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\
                       $\\text{a} \\begin{array}{c} b \\end{array}$\n\\end{document}\n";
-        let tex = write(&build(source), Profile::plain());
+        let tex = write(&build(source));
         assert!(tex.contains("\\usepackage{amsmath}\n\n"));
         let source = "\\documentclass{article}\n\\begin{document}\n\
                       $\\begin{array}{c} b \\end{array}$\n\\end{document}\n";
-        assert!(!write(&build(source), Profile::plain()).contains("\\usepackage"));
+        assert!(!write(&build(source)).contains("\\usepackage"));
     }
 
     #[test]
@@ -1583,7 +1491,7 @@ mod tests {
         let escaped = |text: &str| {
             let document = build(&source("{article}", ""));
             let mut out = String::new();
-            Writer::new(&document, Profile::plain()).escape(text, &mut out);
+            Writer::new(&document).escape(text, &mut out);
             out
         };
         assert_eq!(escaped("# $ % & _ { }"), "\\# \\$ \\% \\& \\_ \\{ \\}");
@@ -1622,7 +1530,7 @@ mod tests {
 
     fn check_coloured(body: &str) -> String {
         let document = build(&coloured_source(body));
-        round_trip(&document, Profile::packages())
+        round_trip(&document)
     }
 
     #[test]
@@ -1666,7 +1574,7 @@ mod tests {
             "\\begin{document}",
             "\\title{\\textcolor{brand}{T}}\n\\begin{document}",
         );
-        let tex = round_trip(&build(&source), Profile::plain());
+        let tex = round_trip(&build(&source));
         let define = tex.find("\\definecolor").unwrap();
         assert!(define < tex.find("\\title{\\textcolor{falxFF8040}{T}}").unwrap());
     }
@@ -1674,7 +1582,7 @@ mod tests {
     #[test]
     fn xcolor_and_definitions_are_written_only_for_colours_in_use() {
         let source = "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n";
-        let tex = write(&build(source), Profile::packages());
+        let tex = write(&build(source));
         assert!(!tex.contains("xcolor") && !tex.contains("definecolor"));
 
         let mut document = build(source);
@@ -1692,7 +1600,7 @@ mod tests {
             indent: true,
             inlines: vec![text(Colour::new(255, 0, 0)), text(Colour::BLACK)],
         });
-        let tex = write(&document, Profile::plain());
+        let tex = write(&document);
         assert!(tex.contains("\\usepackage{xcolor}\n\n\\begin{document}"));
         assert!(tex.contains("\\textcolor{red}{x}x"));
         assert!(!tex.contains("\\definecolor"));
@@ -1730,14 +1638,12 @@ mod tests {
                         \\DeclareUnicodeCharacter{03B3}{\\ensuremath{\\upgamma}}\n\
                         \\DeclareUnicodeCharacter{03C9}{\\ensuremath{\\upomega}}\n\
                         \\title{\u{3a9}}\n";
-        for profile in [Profile::plain(), Profile::packages()] {
-            let tex = round_trip(&document, profile);
-            assert!(tex.contains(declared), "{tex}");
-            assert!(tex.contains("\u{3c9} \\textbf{\u{3b2}}"));
-            assert!(tex.contains("[\u{3b3}]{a}"));
-            assert!(tex.contains("$\\text{\u{3b1}} \\delta$ \u{3b2}"));
-            assert!(tex.contains("\\texttt{https://x.org/\u{3b2}}"));
-        }
+        let tex = round_trip(&document);
+        assert!(tex.contains(declared), "{tex}");
+        assert!(tex.contains("\u{3c9} \\textbf{\u{3b2}}"));
+        assert!(tex.contains("[\u{3b3}]{a}"));
+        assert!(tex.contains("$\\text{\u{3b1}} \\delta$ \u{3b2}"));
+        assert!(tex.contains("\\texttt{https://x.org/\u{3b2}}"));
     }
 
     #[test]

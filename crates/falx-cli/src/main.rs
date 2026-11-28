@@ -13,7 +13,7 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
-use falx::latex::{self, Profile};
+use falx::latex;
 use falx::layout::Page;
 use falx::{cite, doc, layout, render};
 
@@ -184,7 +184,7 @@ fn latex_file(args: LatexArgs) -> anyhow::Result<()> {
     let document = doc::build(&source, &today())
         .map_err(|e| Located(format!("{}:{}", file.display(), e.display(&source))))?;
     let out = args.out.unwrap_or_else(|| file.with_extension("tex"));
-    let tex = latex::write(&document, Profile::packages());
+    let tex = latex::write(&document);
     fs::write(&out, tex).with_context(|| format!("writing {}", out.display()))
 }
 

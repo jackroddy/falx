@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T06:37:43.92684437Z",
   "defer_until": null,
   "created_at": "2026-11-28T06:19:08.554966388Z",
-  "updated_at": "2026-11-28T06:22:43.92684437Z",
+  "updated_at": "2026-11-28T06:25:56.700432671Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "7b6ad7b3",
+      "at": "2026-11-28T06:25:56.700432031Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Comparing pdflatex's output with `falx render` for every entry type under all four styles found these differences outside this issue. None has an issue yet.\n\n- `inbook`: the styles print \", pages 5–9\" after the title. falx prints no pages.\n- `incollection`: the styles set \"In Big Book. Pub, 2005.\" falx sets \"In Big Book, 2005, Pub.\"\n- `manual`: the styles keep the title's case and print the `organization`. falx sentence-cases the title and drops the organization.\n- `proceedings`: the styles put \", editor\" after the editors and keep the title's case. `plainnat` and `unsrtnat` set \"Title, 2011. Pub.\" falx sets \"Kim Kent. Proceedings title. Pub, 2011.\"\n- `techreport`: the styles print \"Technical report\". falx prints \"Technical Report\".\n- `unpublished`: the styles put the `note` before the date and the url. falx puts it last.\n- A `misc` entry with no `howpublished`, and a type the styles do not know such as `online`, end the title with a comma before the year: \"Online title, 2014.\" falx sets \"Online title. 2014.\"\n- A `url` or `doi` with `_` stops pdflatex with \"Missing $ inserted\". `latex::write` does not load `url`, so the `.bbl` falls back to `\\texttt` for `\\url` and to plain text for `\\doi`. bibtex writes these fields whatever falx prints, so this predates commit c7a13d9.\n- `bib::text` leaves a straight `'` or ` `` ` in a field as typed. pdflatex would curl them. This comes from reading `bib::text`; no pdflatex run checked it.",
+      "commit": "c7a13d9",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "730c9cf",

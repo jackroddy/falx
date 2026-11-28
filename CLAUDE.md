@@ -11,23 +11,32 @@ Work and facts live in foam, not here. `foam ready` lists what is open, and
 
 ## The language
 
-A falx document is a LaTeX document. The core rule is that every file falx
-accepts also compiles with `pdflatex`, given the preamble the file declares.
-Hold to this rule unless it starts to block a feature, and raise it with Jack
-when it does.
+A falx document is a `doc::Document`. falx typesets a `Document`. falx reads
+each syntax it knows into a `Document` and writes a `Document` back out in
+it. Today that syntax is a strict subset of LaTeX. falx's own syntax is
+still to be designed. Two sources are the same document when they build the
+same `Document`.
+
+The core rule is that the LaTeX writer's output compiles with `pdflatex`. The
+writer is the one place that knows LaTeX packages. Its output loads every
+package it uses. One trip through a writer may change a source's bytes. A
+second trip reproduces the first byte for byte.
 
 falx keeps the math syntax, structure commands such as `\section` and `\label`,
 and paragraph line breaking from LaTeX. It drops the rest. There is no macro
 expansion language, no catcodes, no package system and no second compile pass
 for references.
 
-falx reads a fixed set of commands and environments, and `doc` gives each one
-its meaning. A command falx does not know is an error with a line and column,
-never something to skip. Skipping it would let a file render in falx and fail
-in LaTeX, or render differently in each.
+The LaTeX reader takes a fixed set of commands and environments, and `doc`
+gives each one its meaning. A command falx does not know is an error with a
+line and column, never something to skip. A skipped command would drop part
+of the source from the document without a word.
 
-The preamble names packages with `\usepackage`. falx accepts the packages
-whose commands it implements and rejects the rest.
+The LaTeX reader accepts `\usepackage` for the packages falx knows and
+requires none of them. A package falx does not know is an error.
+
+In math, falx accepts typed Unicode that it has a command for, such as Greek
+letters. The LaTeX writer writes each one as its command.
 
 LaTeX is never installed on Jack's machine. Anything that runs `pdflatex`,
 such as a check of the examples, runs it in a container under rootless

@@ -1,0 +1,28 @@
+{
+  "id": "falx-24929e",
+  "title": "Should one layer hold every rule that keeps falx output valid LaTeX?",
+  "body": "falx checks in several places that a document will compile with pdflatex. Each place keeps its own copy of the rules.\n\n- `lang::COMMANDS` and the environment table give each text command a `package` field. `doc::Builder::needs` checks that field wherever `doc` builds a node from a command.\n- `Builder::check_math` scans each formula's source for `\\name` and asks `math::package` and `math::environment_package`. `math::package` is a hand-written `match` in `math/parse.rs`, kept in step with the parser by hand. The commands that `Parser::command` matches by name, such as `\\text` and `\\mathbb`, appear in no table.\n- `Builder::needs` lets `hyperref` stand in for `url`. `latex::Writer::preamble` repeats that rule.\n- `Builder::citation` checks for `natbib` in its own code when a citation has a note before it.\n- `math::typed_message` rejects a typed character that pdflatex cannot set in math. It is a rule of the same kind with no package in it.\n- `latex::Writer` picks the packages to add with its own scans. `Writer::needs_amsmath` knows the amsmath environments, `\\eqref` and `align`. It does not know `\\text` or `\\operatorname`.\n\nNothing shows the writer's gap today. The subset front end refuses `\\text` unless the document loads amsmath, and the writer starts from the document's packages. Under falx-a2a793 the writer picks the packages itself. It would then write `\\text` without loading amsmath.\n\n## Proposal\n\nEach construct names what its LaTeX form needs in one place. One pass collects what a document needs. The subset front end compares that set with the preamble. The writer puts it in its preamble.\n\n## Options\n\n- Tables only. Every text and math command gets a row with its package, including the math commands that `Parser::command` matches by name. The checks stay where they are and read the tables. This costs least. The scan in `check_math` and the writer's scans stay separate passes.\n- One pass over `doc::Document`. `doc::build` stops checking packages while it builds. A pass after it walks the document and returns each needed package with the span of its first use. `doc::build` checks that set against the preamble. `latex::Writer` takes the set as its starting list. The pass parses each formula a second time, since `Document` keeps a formula as its source text and `layout` parses it again.\n- A layer in `lang`. `lang` parses math into the syntax tree, so every command in a file has a node and a span before `doc` runs. Each requirement sits beside its command's signature. This is the largest change. falx-a2a793 plans a new syntax, and its front end would need the same layer again.\n\nI lean to the pass over `doc::Document`. Under falx-a2a793 `Document` is the form every front end builds, so one check there serves the subset reader, a new syntax and the writer. That pass needs the tables of the first option too.\n\n## Open\n\n- Whether the typed-character rules and other rules with no package join the same pass.\n- Whether `Document` keeps each formula's parsed list, so that neither the pass nor `layout` parses a formula twice.",
+  "type": "decision",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T01:39:35.947630361Z",
+  "updated_at": "2026-11-28T01:39:35.947630361Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "63f0873",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

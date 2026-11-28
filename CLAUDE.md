@@ -112,7 +112,9 @@ that was published.
 
 ## Formatting
 
-`rustfmt` is the format. Run `cargo fmt --all` before committing.
+`rustfmt` is the format. Run `cargo fmt -p falx -p falx-cli -p falx-gui`
+before committing. `--all` also formats `../una`, a path dependency of
+`falx-gui`.
 
 ## Changelog
 

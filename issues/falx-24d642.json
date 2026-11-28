@@ -8,14 +8,15 @@
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [
-    "falx-455219"
+    "falx-455219",
+    "falx-f9742f"
   ],
   "related": [],
   "assignee": null,
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-28T09:16:16.775614389Z",
+  "updated_at": "2026-11-28T09:24:50.257068201Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,

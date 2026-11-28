@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T22:26:58.314925176Z",
   "defer_until": null,
   "created_at": "2026-11-28T10:10:23.860069968Z",
-  "updated_at": "2026-11-28T22:11:58.314925176Z",
+  "updated_at": "2026-11-28T22:14:27.557223774Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "695a12b7",
+      "at": "2026-11-28T22:14:27.557222994Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Skipped for a decision on how `Document` carries `\\newblock`.\n\n`article.cls` sets `thebibliography` with `\\sloppy`, `\\clubpenalty` and `\\widowpenalty` of 4000, and `\\sfcode`\\.=1000`. It does not set `\\frenchspacing`: only the full stop loses its sentence space. falx already has the 4000 penalties in `Setter::bibliography`.\n\nbibtex's `.bbl` puts `\\newblock` after the full stop that ends each block, and `article.cls` defines it as `\\hskip .11em plus .33em minus .07em`. The space between blocks in pdflatex is the space after the newline plus that glue. `bst::Output::output` writes an `Inline::Space` there, and `doc::Inline` has no glue that stretches: `Inline::Skip` and `Inline::Kern` are rigid.\n\nTrying the parts without `\\newblock` on the seven entries of `examples/citations.bib`, with `plain` and `plainnat`, one and two columns, against pdflatex:\n\n| change | result |\n|---|---|\n| `\\sfcode`\\.=1000` and `\\sloppy` | two-column lines end elsewhere than pdflatex's in 3 places where they matched |\n| `\\sloppy` alone | no change in two columns, which are sloppy already; one URL line in one column moves away from pdflatex's |\n\nToday's full stop with a space factor of 3000 gives about the width of a space plus `\\newblock` (4.44pt against 4.43pt at 10pt), which is why the current lines match more often.\n\n## Options\n\n- Add an `Inline` variant for glue that stretches and shrinks, or one for `\\newblock` itself, and have `bst::Output` write it after a block. This changes the public `doc::Inline` enum, a breaking change for the `falx` crate.\n- Keep `Inline` as it is and give `Setter::bibliography` the block boundaries some other way, such as a list of block starts on `Bibitem`. This adds a field to a public struct instead.\n\nI lean to a `NewBlock` variant: the reader may also meet `\\newblock` in a hand-written `thebibliography` later, and a variant says what it is. With either, the full-stop space factor and `\\sloppy` can then land together.",
+      "commit": "88865e7",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "2481b24",

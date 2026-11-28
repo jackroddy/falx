@@ -773,10 +773,9 @@ impl<'a> Parser<'a> {
 
 /// Whether falx accepts the typed character `c` in text.
 pub(crate) fn sets_in_text(c: char) -> bool {
-    // the characters that pdflatex reads without an error or a missing
-    // glyph, with utf8 input and the OT1 and TS1 encodings it loads by
-    // default: each code point TeX Live 2026 declares in a .dfu file,
-    // compiled in an article alone and with every package falx accepts
+    // the characters that falx's text faces can draw and that pdflatex
+    // reads without an error or a missing glyph, with utf8 input and the
+    // OT1 and TS1 encodings it loads by default
     c.is_ascii()
         || matches!(
             c,
@@ -826,7 +825,8 @@ pub(crate) fn sets_in_text(c: char) -> bool {
                 | 'ẞ'
                 | 'Ỳ'..='ỳ'
                 | '\u{200c}'
-                | '‐'..='‖'
+                | '‐'..='—'
+                | '‖'
                 | '‘'..='’'
                 | '“'..='”'
                 | '†'..='•'
@@ -835,7 +835,6 @@ pub(crate) fn sets_in_text(c: char) -> bool {
                 | '※'
                 | '‽'
                 | '⁄'
-                | '⁎'
                 | '⁒'
                 | '₡'
                 | '₤'
@@ -851,12 +850,9 @@ pub(crate) fn sets_in_text(c: char) -> bool {
                 | '\u{2126}'..='℧'
                 | '℮'
                 | '←'..='↓'
-                | '\u{2329}'..='\u{232a}'
                 | '␢'..='␣'
                 | '◦'
-                | '◯'
                 | '♪'
-                | '⟨'..='⟩'
                 | '\u{3008}'..='\u{3009}'
                 | 'ﬀ'..='ﬆ'
                 | '\u{feff}'
@@ -1139,6 +1135,18 @@ mod tests {
         assert_eq!(
             error("x\u{4e2d}"),
             "1:2: falx does not accept a typed `\u{4e2d}` in text"
+        );
+    }
+
+    #[test]
+    fn characters_the_text_faces_cannot_draw_are_errors() {
+        for c in ['\u{2015}', '⁎', '◯', '⟨', '⟩', '\u{2329}', '\u{232a}'] {
+            let refused = format!("1:2: falx does not accept a typed `{c}` in text");
+            assert!(error(&format!("a{c}")).starts_with(&refused));
+        }
+        assert_eq!(
+            error("a⟨"),
+            "1:2: falx does not accept a typed `⟨` in text; write `$\\langle$`"
         );
     }
 

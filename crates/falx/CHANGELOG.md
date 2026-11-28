@@ -52,6 +52,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The LaTeX writer declares each Greek letter typed in a printed field
   of a cited entry. pdflatex used to stop on such a letter once bibtex
   copied it into the `.bbl`.
+- The reader refuses a typed `―` (U+2015), `⁎`, `◯`, `⟨`, `⟩`, `〈`
+  (U+2329) or `〉` (U+232A) in text. falx's text faces have no glyph for
+  them, so falx accepted them and could not draw them.
 
 ### Added
 

@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T06:58:11.296853036Z",
   "defer_until": null,
   "created_at": "2026-11-28T06:35:50.659045571Z",
-  "updated_at": "2026-11-28T06:43:11.296853036Z",
+  "updated_at": "2026-11-28T07:02:22.927352257Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "5833ed69",
+      "at": "2026-11-28T07:02:22.927351337Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "falx reads no `crossref` field. In each `.bst` entry function, an entry with a `crossref` takes another branch: it prints \"In \\cite{key}\", or the editors and the citation, in place of its booktitle, journal or publisher. bibtex also copies the missing fields from the entry named, and lists that entry when two or more cited entries name it. `bst::bibitem` always takes the branch for an entry without a `crossref`, so such an entry prints only its own fields. Whether falx should read `crossref` is a design question for Jack. Reading it would change which entries the list holds and would put a citation inside an entry.",
+      "commit": "3154ac0",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "b8580ed",

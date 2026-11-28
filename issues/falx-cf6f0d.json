@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.761504981Z",
-  "updated_at": "2026-11-24T21:17:43.761504981Z",
+  "updated_at": "2026-11-28T09:05:49.106911024Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "3a500724",
+      "at": "2026-11-28T09:05:49.106910414Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 to honour h, t, b and p from the placement argument, with LaTeX's tbp as the default. It lands with the two-column layout, where figure* and table* span both columns at the top of a page.",
+      "commit": "0854c60",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "6b32781",

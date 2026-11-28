@@ -7,6 +7,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Fixed
+
+- `falx latex` loads natbib with `numbers`, so pdflatex sets numbered
+  citations under `plainnat` and `unsrtnat` as falx does.
+
 ### Added
 
 - `falx check` and `falx render` read the `.bib` files that

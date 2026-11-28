@@ -1,0 +1,28 @@
+{
+  "id": "falx-2d6b95",
+  "title": "A figure placed here sits 0.56bp higher than pdflatex's",
+  "body": "In tmp-claude/2026-11-28-textwidth/tw.falx, a two-column document with a `[h]` figure, falx sets the figure and its caption 0.56bp higher than pdflatex does. The offset is the same for a `\\linewidth` image, so it does not come from the width. Measured while checking commit a290723.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T21:17:19.353750324Z",
+  "updated_at": "2026-11-28T21:17:19.353750324Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "a290723",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

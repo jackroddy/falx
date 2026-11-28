@@ -25,7 +25,7 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Plain LaTeX: no package beyond what the document loads itself.
+    /// Plain LaTeX: the form without a package of every construct.
     pub fn plain() -> Profile {
         Profile::default()
     }
@@ -42,11 +42,21 @@ impl Profile {
 
 /// Write a complete `.tex` file for the document.
 pub fn write(document: &Document, profile: Profile) -> String {
-    let writer = Writer { document, profile };
+    let writer = Writer {
+        document,
+        profile,
+        packages: RefCell::new(BTreeSet::new()),
+        colours: RefCell::new(BTreeSet::new()),
+    };
+    let mut body = String::new();
+    writer.blocks(&document.blocks, true, &mut body);
+    let mut title = String::new();
+    writer.title(&mut title);
     let mut out = String::new();
     writer.preamble(&mut out);
+    out.push_str(&title);
     out.push_str("\n\\begin{document}\n");
-    writer.blocks(&document.blocks, true, &mut out);
+    out.push_str(&body);
     out.push_str("\\end{document}\n");
     out
 }
@@ -54,12 +64,22 @@ pub fn write(document: &Document, profile: Profile) -> String {
 struct Writer<'d> {
     document: &'d Document,
     profile: Profile,
+    /// The packages the commands written so far are from.
+    packages: RefCell<BTreeSet<&'static str>>,
+    /// The colours `\textcolor` has named so far.
+    colours: RefCell<BTreeSet<Colour>>,
 }
 
 /// A line longer than this ends at its next space.
 const LINE: usize = 72;
 
 impl Writer<'_> {
+    fn uses(&self, package: &'static str) {
+        self.packages.borrow_mut().insert(package);
+    }
+
+    /// Write the class, the packages and the colour definitions that the
+    /// body and the title use.
     fn preamble(&self, out: &mut String) {
         let document = self.document;
         let paper = match document.paper {
@@ -70,95 +90,43 @@ impl Writer<'_> {
             "\\documentclass[{}pt,{paper}]{{article}}\n",
             document.size
         ));
-        let mut packages = document.packages.clone();
-        let colours = self.colours();
-        for (needed, name) in [
-            (self.needs_graphicx(), "graphicx"),
-            (!colours.is_empty(), "xcolor"),
-            (self.needs_amsmath(), "amsmath"),
-            (self.needs_url(), "url"),
-            (needs_booktabs(&self.document.blocks), "booktabs"),
-            (needs_subcaption(&self.document.blocks), "subcaption"),
-            (self.needs_natbib(), "natbib"),
-        ] {
-            let covered = packages.iter().any(|p| p == name)
-                || (name == "url" && packages.iter().any(|p| p == "hyperref"));
-            if needed && !covered {
-                packages.push(name.to_string());
-            }
-        }
-        for package in packages {
+        for package in self.packages.borrow().iter() {
             out.push_str(&format!("\\usepackage{{{package}}}\n"));
         }
-        for colour in colours.iter().filter(|c| c.name().is_none()) {
+        for colour in self.colours.borrow().iter().filter(|c| c.name().is_none()) {
             out.push_str(&format!(
                 "\\definecolor{{{}}}{{HTML}}{{{}}}\n",
                 colour_name(*colour),
                 colour.hex()
             ));
         }
-        if let Some(Block::Title {
+    }
+
+    fn title(&self, out: &mut String) {
+        let Some(Block::Title {
             title,
             authors,
             date,
-        }) = find_title(&document.blocks)
-        {
-            out.push_str("\\title{");
-            self.inlines(title, out);
-            out.push_str("}\n");
-            if !authors.is_empty() {
-                out.push_str("\\author{");
-                for (i, author) in authors.iter().enumerate() {
-                    if i > 0 {
-                        out.push_str(" \\and ");
-                    }
-                    self.inlines(author, out);
+        }) = find_title(&self.document.blocks)
+        else {
+            return;
+        };
+        out.push_str("\\title{");
+        self.inlines(title, out);
+        out.push_str("}\n");
+        if !authors.is_empty() {
+            out.push_str("\\author{");
+            for (i, author) in authors.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(" \\and ");
                 }
-                out.push_str("}\n");
+                self.inlines(author, out);
             }
-            out.push_str("\\date{");
-            self.inlines(date, out);
             out.push_str("}\n");
         }
-    }
-
-    /// The colours the text uses, other than black.
-    fn colours(&self) -> BTreeSet<Colour> {
-        let found = RefCell::new(BTreeSet::new());
-        any_inline(&self.document.blocks, &|inline| {
-            if let Some(colour) = tint(inline) {
-                found.borrow_mut().insert(colour);
-            }
-            false
-        });
-        found.into_inner()
-    }
-
-    fn needs_graphicx(&self) -> bool {
-        !self.document.images().is_empty()
-    }
-
-    fn needs_amsmath(&self) -> bool {
-        let blocks = &self.document.blocks;
-        (self.profile.amsmath && any_inline(blocks, &|i| self.is_eqref(i)))
-            || any_formula(blocks, &|f| math::needs_amsmath(&f.source))
-            || has_align(blocks)
-    }
-
-    fn needs_url(&self) -> bool {
-        any_inline(&self.document.blocks, &|i| self.url(i).is_some())
-    }
-
-    fn needs_natbib(&self) -> bool {
-        self.profile.natbib
-            && any_inline(
-                &self.document.blocks,
-                &|i| matches!(i, Inline::Cite(c) if c.needs_natbib()),
-            )
-    }
-
-    fn is_eqref(&self, inline: &Inline) -> bool {
-        matches!(inline, Inline::Ref(r) if r.paren)
+        out.push_str("\\date{");
+        self.inlines(date, out);
+        out.push_str("}\n");
     }
 
     /// The address of a monospace text that `\url` can hold.
@@ -314,7 +282,12 @@ impl Writer<'_> {
             out.push_str(indent);
             out.push_str("  ");
             match row {
-                Row::Rule(rule, _) => out.push_str(&rule_text(rule)),
+                Row::Rule(rule, _) => {
+                    if *rule != Rule::Hline {
+                        self.uses("booktabs");
+                    }
+                    out.push_str(&rule_text(rule));
+                }
                 Row::Cells(cells) => {
                     for (i, cell) in cells.iter().enumerate() {
                         let mut text = String::new();
@@ -352,14 +325,20 @@ impl Writer<'_> {
     }
 
     fn equation(&self, numbered: bool, formula: &Formula, labels: &[String], out: &mut String) {
-        let source = formula.source.trim();
-        if numbered {
-            out.push_str(&format!("\\begin{{equation}}\n  {source}\n"));
-            labels_on_lines(labels, out);
-            out.push_str("\\end{equation}\n");
+        let (open, close) = if numbered {
+            ("\\begin{equation}", "\\end{equation}")
         } else {
-            out.push_str(&format!("\\[\n  {source}\n\\]\n"));
+            ("\\[", "\\]")
+        };
+        out.push_str(open);
+        out.push_str("\n  ");
+        self.formula(formula.source.trim(), out);
+        out.push('\n');
+        if numbered {
+            labels_on_lines(labels, out);
         }
+        out.push_str(close);
+        out.push('\n');
     }
 
     /// An `align` or `gather`, starred when no row is numbered, and
@@ -369,12 +348,13 @@ impl Writer<'_> {
             AlignKind::Align => "align",
             AlignKind::Gather => "gather",
         };
+        self.uses("amsmath");
         let starred = rows.iter().all(|row| row.number.is_none());
         let star = if starred { "*" } else { "" };
         out.push_str(&format!("\\begin{{{name}{star}}}\n"));
         for (i, row) in rows.iter().enumerate() {
             out.push_str("  ");
-            out.push_str(row.formula.source.trim());
+            self.formula(row.formula.source.trim(), out);
             if !starred && row.number.is_none() {
                 out.push_str(" \\nonumber");
             }
@@ -390,6 +370,7 @@ impl Writer<'_> {
     }
 
     fn image(&self, image: &Image, indent: &str, out: &mut String) {
+        self.uses("graphicx");
         out.push_str(indent);
         out.push_str("\\includegraphics");
         if let Some(width) = image.width {
@@ -416,7 +397,10 @@ impl Writer<'_> {
                 return;
             }
             PanelKind::Minipage => ("minipage", false),
-            PanelKind::Subfigure(_) => ("subfigure", true),
+            PanelKind::Subfigure(_) => {
+                self.uses("subcaption");
+                ("subfigure", true)
+            }
         };
         let align = match panel.align {
             VAlign::Top => 't',
@@ -495,6 +479,8 @@ impl Writer<'_> {
                     None => {}
                 }
             }
+            self.uses("xcolor");
+            self.colours.borrow_mut().insert(colour);
             out.push_str(&format!("\\textcolor{{{}}}{{", colour_name(colour)));
             self.uncoloured(&inlines[at..end], out);
             out.push('}');
@@ -507,7 +493,10 @@ impl Writer<'_> {
         for inline in inlines {
             match inline {
                 Inline::Text(text, style, _) => match self.url(inline) {
-                    Some(address) => out.push_str(&format!("\\url{{{address}}}")),
+                    Some(address) => {
+                        self.uses("url");
+                        out.push_str(&format!("\\url{{{address}}}"));
+                    }
                     None => styled(*style, out, |out| escape(text, out)),
                 },
                 Inline::Space => {
@@ -523,7 +512,9 @@ impl Writer<'_> {
                 Inline::Kern(ems) => kern(*ems, out),
                 Inline::Skip(width) => out.push_str(&format!("\\hspace{{{}}}", length(*width))),
                 Inline::Math(formula, _) => {
-                    out.push_str(&format!("${}$", formula.source));
+                    out.push('$');
+                    self.formula(&formula.source, out);
+                    out.push('$');
                 }
                 Inline::Ref(r) => self.reference(&r.key, r.paren, r.style, out),
                 Inline::Cite(c) => self.citation(c, out),
@@ -535,6 +526,9 @@ impl Writer<'_> {
         let keys = c.keys.join(",");
         styled(c.style, out, |out| {
             let natbib = self.profile.natbib;
+            if natbib && c.needs_natbib() {
+                self.uses("natbib");
+            }
             let command = match (c.kind, natbib) {
                 (CiteKind::Citep, true) => "citep",
                 (CiteKind::Citet, true) => "citet",
@@ -584,9 +578,40 @@ impl Writer<'_> {
         });
     }
 
+    /// Write a formula's source, and record the package of each command
+    /// and environment in it.
+    fn formula(&self, source: &str, out: &mut String) {
+        out.push_str(source);
+        let mut rest = source;
+        while let Some(at) = rest.find('\\') {
+            rest = &rest[at + 1..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphabetic())
+                .unwrap_or(rest.len());
+            let name = &rest[..end];
+            rest = &rest[end..];
+            if name.is_empty() {
+                // `\\`, `\{` and the like name no package
+                let skip = rest.chars().next().map_or(0, char::len_utf8);
+                rest = &rest[skip..];
+            } else if let Some(package) = math::package(name) {
+                self.uses(package);
+            } else if name == "begin"
+                && let Some(after) = rest.trim_start().strip_prefix('{')
+                && let Some(environment) = after.split('}').next()
+                && let Some(package) = math::environment_package(environment.trim())
+            {
+                self.uses(package);
+            }
+        }
+    }
+
     fn reference(&self, key: &str, paren: bool, style: Style, out: &mut String) {
         styled(style, out, |out| match (paren, self.profile.amsmath) {
-            (true, true) => out.push_str(&format!("\\eqref{{{key}}}")),
+            (true, true) => {
+                self.uses("amsmath");
+                out.push_str(&format!("\\eqref{{{key}}}"));
+            }
             (true, false) => out.push_str(&format!("(\\ref{{{key}}})")),
             (false, _) => out.push_str(&format!("\\ref{{{key}}}")),
         });
@@ -654,106 +679,6 @@ fn indents_after(block: &Block) -> bool {
             | Block::Bibliography { .. }
             | Block::PageBreak
     )
-}
-
-fn any_inline(blocks: &[Block], test: &dyn Fn(&Inline) -> bool) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Title {
-            title,
-            authors,
-            date,
-        } => title.iter().any(test) || authors.iter().flatten().any(test) || date.iter().any(test),
-        Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
-            inlines.iter().any(test)
-        }
-        Block::Figure { rows, caption, .. } => {
-            caption.iter().flatten().any(test)
-                || rows.iter().flatten().any(|panel| {
-                    panel.caption.iter().flatten().any(test) || any_inline(&panel.content, test)
-                })
-        }
-        Block::Table { table, caption, .. } => {
-            caption.iter().flatten().any(test) || cell_inlines(table).any(test)
-        }
-        Block::Tabular(table) => cell_inlines(table).any(test),
-        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-            any_inline(inner, test)
-        }
-        Block::List { items, .. } => items
-            .iter()
-            .any(|item| item.label.iter().flatten().any(test) || any_inline(&item.blocks, test)),
-        _ => false,
-    })
-}
-
-fn cell_inlines(table: &Table) -> impl Iterator<Item = &Inline> {
-    table
-        .rows
-        .iter()
-        .filter_map(|row| match row {
-            Row::Cells(cells) => Some(cells),
-            Row::Rule(..) => None,
-        })
-        .flatten()
-        .flat_map(|cell| cell.inlines.iter())
-}
-
-/// Whether any figure has a `subfigure`.
-fn needs_subcaption(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Figure { rows, .. } => rows
-            .iter()
-            .flatten()
-            .any(|panel| matches!(panel.kind, PanelKind::Subfigure(_))),
-        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-            needs_subcaption(inner)
-        }
-        Block::List { items, .. } => items.iter().any(|item| needs_subcaption(&item.blocks)),
-        _ => false,
-    })
-}
-
-/// Whether any table has a booktabs rule.
-/// Whether any display is an `align` or a `gather`.
-fn has_align(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Align { .. } => true,
-        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => has_align(inner),
-        Block::List { items, .. } => items.iter().any(|item| has_align(&item.blocks)),
-        _ => false,
-    })
-}
-
-/// Whether any formula, displayed or in a line of text, passes `test`.
-fn any_formula(blocks: &[Block], test: &dyn Fn(&Formula) -> bool) -> bool {
-    let inline = |i: &Inline| matches!(i, Inline::Math(f, _) if test(f));
-    any_inline(blocks, &inline)
-        || blocks.iter().any(|block| match block {
-            Block::Equation { formula, .. } => test(formula),
-            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-                any_formula(inner, test)
-            }
-            Block::List { items, .. } => items.iter().any(|item| any_formula(&item.blocks, test)),
-            _ => false,
-        })
-}
-
-fn needs_booktabs(blocks: &[Block]) -> bool {
-    blocks.iter().any(|block| match block {
-        Block::Figure { rows, .. } => rows
-            .iter()
-            .flatten()
-            .any(|panel| needs_booktabs(&panel.content)),
-        Block::Table { table, .. } | Block::Tabular(table) => table
-            .rows
-            .iter()
-            .any(|row| matches!(row, Row::Rule(rule, _) if *rule != Rule::Hline)),
-        Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-            needs_booktabs(inner)
-        }
-        Block::List { items, .. } => items.iter().any(|item| needs_booktabs(&item.blocks)),
-        _ => false,
-    })
 }
 
 /// A column specification as `\begin{tabular}` and `\multicolumn` take it.
@@ -929,9 +854,11 @@ mod tests {
         doc::build(source, TODAY).unwrap_or_else(|e| panic!("{}\n{source}", e.display(source)))
     }
 
-    /// Drop what the LaTeX cannot keep: byte offsets into the source, the
-    /// whitespace around a formula, and the last bits of a width.
+    /// Drop what the LaTeX cannot keep: the packages the source loads,
+    /// byte offsets into the source, the whitespace around a formula, and
+    /// the last bits of a width.
     fn clean(document: &mut Document) {
+        document.packages.clear();
         clean_blocks(&mut document.blocks);
     }
 
@@ -1460,9 +1387,7 @@ mod tests {
         assert!(tex.contains(
             "\\cite{a} Smith and Jones~\\cite{a}, Zed et al.~\\cite[p.~3]{b} see \\cite{c}"
         ));
-        assert!(tex.contains("\\usepackage{natbib}"));
-        let bare = tex.replace("\\usepackage{natbib}\n", "");
-        assert!(!bare.contains("natbib") && !bare.contains("\\citep"));
+        assert!(!tex.contains("natbib") && !tex.contains("\\citep"));
     }
 
     #[test]
@@ -1532,11 +1457,27 @@ mod tests {
     }
 
     #[test]
-    fn hyperref_covers_url() {
-        let source = "\\documentclass{article}\n\\usepackage{hyperref}\n\\begin{document}\n\
+    fn the_packages_the_source_loads_are_not_copied() {
+        let source = "\\documentclass{article}\n\\usepackage{hyperref,amssymb}\n\\begin{document}\n\
                       \\url{https://example.org}\n\\end{document}\n";
         let tex = write(&build(source), Profile::packages());
         assert_eq!(tex.matches("\\usepackage").count(), 1);
+        assert!(tex.contains("\\usepackage{url}\n"));
+    }
+
+    #[test]
+    fn a_formula_loads_the_packages_of_its_commands() {
+        let source = "\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n\
+                      $\\mathbb{R} \\\\ x$\n\\[\\begin{cases} a \\end{cases}\\]\n\\end{document}\n";
+        let tex = write(&build(source), Profile::plain());
+        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{amssymb}\n\n"));
+        let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\
+                      $\\text{a} \\begin{array}{c} b \\end{array}$\n\\end{document}\n";
+        let tex = write(&build(source), Profile::plain());
+        assert!(tex.contains("\\usepackage{amsmath}\n\n"));
+        let source = "\\documentclass{article}\n\\begin{document}\n\
+                      $\\begin{array}{c} b \\end{array}$\n\\end{document}\n";
+        assert!(!write(&build(source), Profile::plain()).contains("\\usepackage"));
     }
 
     #[test]
@@ -1574,7 +1515,7 @@ mod tests {
 
     fn coloured_source(body: &str) -> String {
         format!(
-            "\\documentclass{{article}}\n\\usepackage{{xcolor,upgreek}}\n\
+            "\\documentclass{{article}}\n\\usepackage{{amsmath,amssymb,xcolor,upgreek}}\n\
              \\definecolor{{brand}}{{HTML}}{{FF8040}}\n\
              \\begin{{document}}\n{body}\n\\end{{document}}\n"
         )
@@ -1665,7 +1606,8 @@ mod tests {
              $\\text{a} \\textrm{b} \\textbf{c} \\textit{d} \\texttt{e\\_f} \\operatorname{tr}$ \
              $a \\bmod b \\pmod{c} \\mod d \\, \\; \\: \\! \\quad x$",
         );
-        assert!(tex.contains("\\usepackage{xcolor}\n\\usepackage{upgreek}\n"));
+        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{upgreek}\n"));
+        assert!(!tex.contains("xcolor"));
         assert!(tex.contains("\\mathtt{GLY}_{\\mathsf{ab}}"));
     }
 

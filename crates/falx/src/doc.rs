@@ -3152,7 +3152,7 @@ mod tests {
         );
         coloured("$\\upalpha + \\Upomega$\n\n\\[\\upbeta\\]");
         // `\\` before a name is a line break and then text
-        doc("$a \\\\ upalpha \\mathbb R$");
+        doc("$a \\\\ upalpha \\mathrm R$");
     }
 
     #[test]

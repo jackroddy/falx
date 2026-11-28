@@ -229,13 +229,6 @@ pub fn split_rows(src: &str) -> Result<Vec<Range<usize>>, Error> {
     Ok(rows)
 }
 
-/// Whether `src` has a math environment that LaTeX reads only with amsmath.
-pub fn needs_amsmath(src: &str) -> bool {
-    ENVIRONMENTS.iter().any(|e| {
-        environment_package(e.name).is_some() && src.contains(&format!("\\begin{{{}}}", e.name))
-    })
-}
-
 /// The package a LaTeX document must load for the math environment `name`.
 pub fn environment_package(name: &str) -> Option<&'static str> {
     (name != "array" && environment(name).is_some()).then_some("amsmath")
@@ -1000,7 +993,12 @@ fn attach(
 
 /// The package whose command `\name` is, when it is not LaTeX's own.
 pub fn package(name: &str) -> Option<&'static str> {
-    UPGREEK.iter().any(|g| g.0 == name).then_some("upgreek")
+    match name {
+        "text" | "operatorname" | "boldsymbol" | "mod" | "iint" | "implies" | "lvert" | "rvert"
+        | "lVert" | "rVert" => Some("amsmath"),
+        "mathbb" => Some("amssymb"),
+        _ => UPGREEK.iter().any(|g| g.0 == name).then_some("upgreek"),
+    }
 }
 
 /// The name of every command the tables hold, which tests set one by one.
@@ -1925,9 +1923,7 @@ mod tests {
     }
 
     #[test]
-    fn amsmath_is_needed_for_its_environments() {
-        assert!(needs_amsmath(r"\begin{cases} a \end{cases}"));
-        assert!(!needs_amsmath(r"\begin{array}{c} a \end{array}"));
+    fn amsmath_is_the_package_of_its_environments() {
         assert_eq!(environment_package("pmatrix"), Some("amsmath"));
         assert_eq!(environment_package("array"), None);
     }

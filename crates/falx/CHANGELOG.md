@@ -146,6 +146,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `Block::Image` is an image inside a panel.
 - Images in a figure are separated by an interword space, as in LaTeX,
   where they were an em apart.
+- `latex::write` loads the packages its output uses and no others. It
+  no longer copies the packages the source loads. A formula loads the
+  package of each command and environment in it. `\mathbb` loads
+  amssymb, and `\text`, `\operatorname`, `\boldsymbol` and the other
+  amsmath commands load amsmath.
 
 ## [0.1.0] - 2026-11-24
 

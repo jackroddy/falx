@@ -20,6 +20,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `falx check` and `falx render` reject a typed character that pdflatex
   cannot set, such as `α` in text or `→` in math. The message gives the
   command to write instead.
+- `falx latex` loads the packages its output uses and no others. A
+  package the source loads that the output does not use is left out.
 
 ## [0.1.0] - 2026-11-24
 

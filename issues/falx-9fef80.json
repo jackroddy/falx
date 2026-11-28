@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T02:53:04.899708066Z",
-  "updated_at": "2026-11-28T02:53:04.899708066Z",
+  "updated_at": "2026-11-28T04:54:12.462270388Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "d895fe25",
+      "at": "2026-11-28T04:54:12.462269698Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-27 to move the equivalence into `doc`. The test helper `clean` in `latex.rs` becomes a public `Document::same_as`, which ignores spans and compares formulas trimmed and with typed characters as commands. `Document` stops deriving `PartialEq`. The IR keeps formula source and spans, since `layout` places math errors at `Formula.start` plus an offset into the source and the viewer links through spans. Normalising when reading and storing parsed atoms were set aside as larger.",
+      "commit": "5002c7c",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "3e6878d",

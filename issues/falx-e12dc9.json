@@ -3,20 +3,20 @@
   "title": "An inline sum or integral sets deeper than pdflatex's",
   "body": "Measured at 10pt with `\\hbox{$...$}` in the `scripts/pdflatex` container, against `math::layout` at 10pt after commit 8c452d1:\n\n| formula | pdflatex height | pdflatex depth | falx height | falx depth |\n|---|---|---|---|---|\n| `\\sum_i a_i` | 7.50006 | 3.00005 | 7.5 | 4.5 |\n| `\\int_0^1 x\\,dx` | 10.09451 | 3.5556 | 10.06611 | 5.055 |\n\npdflatex takes these operators from cmex10, and `crates/falx/src/tfm/table.rs` has no cmex table, so falx measures the NewCM Math outline. The subscript's place adds to the depth as well. Which of the two accounts for the 1.5pt is not yet measured.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:41:30.190561328Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:29:24.561372527Z",
-  "updated_at": "2026-11-28T22:26:30.190561328Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T22:34:42.214358076Z",
+  "closed_at": "2026-11-28T22:34:42.214358076Z",
+  "close_reason": "5f87f0a fixed the inline cases, which came from the subscript's place. d7d1791 sizes large operators and \\left/\\right delimiters from cmex10 and sets limits by rule 13a; 41 of 42 measured formulas agree with pdflatex at 10pt, pinned in math/layout.rs.",
+  "resolution": "done",
   "notes": [
     {
       "id": "74dfa736",
@@ -32,6 +32,9 @@
       "commit": "8c452d1",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "d7d1791",
+      "branch": "dev"
+    }
   }
 }

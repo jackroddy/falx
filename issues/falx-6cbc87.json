@@ -3,7 +3,7 @@
   "title": "Formulas accept typed Unicode characters that falx has a command for",
   "body": "Commit `63f0873` made the math parser reject a typed non-ASCII character such as `α`, `≤` or `→`. `math::typed_message` builds the error, which names the command to write instead. Before that commit, falx read a typed `α` in math as `\\alpha`. `latex::write` turned typed math back into commands with `math::ascii_form`, which the commit removed.\n\n## Proposal\n\nFormulas accept every typed character that `math::command_for` maps to a command. The LaTeX writer writes each one as its command, so its output still compiles. A typed character with no command stays an error.\n\n## Out of scope\n\nText outside math keeps the allowlist of 324 characters in `lang.rs` from `63f0873`, so typed Greek in text is still refused. Jack wants typed Greek accepted there too. Its LaTeX form needs a choice first, such as the `textgreek` package or `\\ensuremath`.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-a2a793",
@@ -12,19 +12,22 @@
   ],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T02:44:46.121493375Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T02:24:17.031887889Z",
-  "updated_at": "2026-11-28T02:29:46.121493375Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T02:30:59.78810239Z",
+  "closed_at": "2026-11-28T02:30:59.78810239Z",
+  "close_reason": "Landed in d750c22. The math parser and the lexer accept a typed character that math::command_for maps to a command, and latex::write writes it as that command. The typed minus sign U+2212 has no entry in command_for and stays an error that says to write a hyphen.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "63f0873",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "d750c22",
+      "branch": "dev"
+    }
   }
 }

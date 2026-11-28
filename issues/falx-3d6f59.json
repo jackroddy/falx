@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T06:10:25.896980234Z",
   "defer_until": null,
   "created_at": "2026-11-28T05:55:06.848345881Z",
-  "updated_at": "2026-11-28T05:55:25.896980234Z",
+  "updated_at": "2026-11-28T06:02:05.818178746Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "0283c96f",
+      "at": "2026-11-28T06:02:05.818178066Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "The zoom item needed no commit. `ZOOM_COMMANDS` in `app.rs` already bound `ctrl+=` and `ctrl+-` alone. una's `Chord` matches modifiers exactly, so Ctrl+Shift+= does not run them, and no other code zooms on a key. The changelog already said Ctrl+Shift+= no longer zooms in.\n\nChecked by eye in a decade scratch pane, with a debug build:\n\n- The down scroll bar draws at the right edge of `examples/paper.falx` at fit width, and no bar shows across.\n- Started without a file, falx-gui shows una's picker inside the window.\n- `falx-gui --stdio`, with stdin closed after 3 seconds, answered `error` and exited with status 0.\n- Once the pages had drawn, no spinner stayed in the bar.\n\nNot checked by eye. decade refused to play input into the scratch pane, since the falx workspace was not on screen, so nothing was dragged, scrolled or typed. That leaves these unseen:\n\n- a drag on a scroll bar, and the bar across when zoomed\n- panning across the larger buffer of falx-fd1463 for stale pixels\n- choosing a file in the picker\n- the spinner while it turns\n- `file.open` and `view.pages` in the palette\n- a pinch, which needs a touchpad\n- the close at the end of stdin while the compositor hides the window\n\n`editors/nvim/tests/link.lua` and `socket.lua` pass headless. `viewer.lua` was not run, since it opens a window outside the scratch pane.",
+      "commit": "879e1a7",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "83c9987",

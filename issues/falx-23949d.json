@@ -1,0 +1,28 @@
+{
+  "id": "falx-23949d",
+  "title": "Inside an l, c or r cell, linewidth is unbounded where LaTeX gives the outer line",
+  "body": "falx sets `l`, `c` and `r` table cells at an unbounded width, so `\\linewidth` inside one has no finite value. LaTeX gives it the width of the line outside the tabular. Noted in commit a290723, which left it as it was.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T21:17:19.364351279Z",
+  "updated_at": "2026-11-28T21:17:19.364351279Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "a290723",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

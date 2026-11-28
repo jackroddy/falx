@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T06:58:11.305949546Z",
   "defer_until": null,
   "created_at": "2026-11-28T06:35:50.668694079Z",
-  "updated_at": "2026-11-28T06:43:11.305949546Z",
+  "updated_at": "2026-11-28T07:02:22.957135122Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "e8e1dd62",
+      "at": "2026-11-28T07:02:22.957134522Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "pdflatex sets a typed `\"` as ” in its text fonts, at the start of a word as well as at the end, and leaves it straight in `\\texttt`. Commit 76443b6 does the same. A related difference stays. In `\\texttt`, pdflatex leaves `--` as two hyphens and sets `` ` `` and `'` as the typewriter quote glyphs, which pdftotext reads as ‘ and ’. falx still sets `--` in `\\texttt` as an en dash, and a printed `url` keeps a `'` straight where pdflatex prints ’. That would be its own issue if Jack wants it.",
+      "commit": "3154ac0",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "b8580ed",

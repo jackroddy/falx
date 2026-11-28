@@ -3,20 +3,20 @@
   "title": "At 12pt falx sets the 10pt design where pdflatex sets cmr12",
   "body": "falx embeds one design of each text face, `NewCM10-Book.otf` and its siblings in `fonts.rs`, and scales it to every size. pdflatex sets a 12pt article's body in cmr12. Its letters are narrower for their size than cmr10's, and its quad is 11.75pt where a scaled 10pt design gives 12pt.\n\nAt 10pt and 11pt, two paragraphs that pdflatex sets without hyphens end each line on the same word in falx as in pdflatex. `lines_end_on_the_words_pdflatex_ends_them_on` in `tests/pages.rs` checks them. At 12pt on letter paper, the same paragraphs differ:\n\n| paragraph | pdflatex's line ends | falx's line ends |\n|---|---|---|\n| the river | small dry the spreads time. | small dry above lake at time. |\n| the notebook | evening, wrote visit was was girl. | evening, wrote visit was she girl. |\n\nsize12.clo's paragraph indent is 1.5em. pdflatex takes the em from cmr12 and indents by 17.62pt. falx indents by 18pt. `a_paragraph_is_indented_as_pdflatex_indents_it` in `tests/pages.rs` pins falx's 18pt.\n\n## Open\n\nShould falx embed a 12pt design and pick a design by size, as pdflatex picks cmr12 at 12pt and cmr9 for `\\small` at 10pt? Latin Modern has a 12pt design, `lmroman12`. Each design adds its weight to the library. This is Jack's choice.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:51:33.688550798Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:32:53.452525642Z",
-  "updated_at": "2026-11-28T22:36:33.688550798Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.459648832Z",
+  "closed_at": "2026-11-28T23:48:19.459648832Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [
     {
       "id": "58eae7ed",
@@ -32,6 +32,9 @@
       "commit": "3f3d25e",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

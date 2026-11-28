@@ -3,7 +3,7 @@
   "title": "Figures embed PDF files",
   "body": "`image::Image::new` reads PNG and JPEG files. It finds their size and refuses any other format. `\\includegraphics{plot.pdf}` therefore fails, although pdflatex with graphicx embeds the first page of a PDF.\n\n## Proposal\n\n`image::Format` gains `Pdf`. `Image::new` takes a PDF's size from its first page's MediaBox. `render::pdf` embeds the page as a form XObject through krilla's `pdf` feature, which uses `hayro-write`. The raster renderer for the viewer draws a grey placeholder box until something can rasterise PDF pages.\n\n## Out of scope\n\nSVG figures. The open question is how the LaTeX writer emits an SVG: with the `svg` package, which needs Inkscape at compile time, or by converting the SVG to another format first.",
   "type": "feature",
-  "status": "closed",
+  "status": "open",
   "priority": 2,
   "labels": [],
   "parent": null,
@@ -13,10 +13,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.711003669Z",
-  "updated_at": "2026-11-28T09:15:55.601209779Z",
-  "closed_at": "2026-11-28T09:15:55.601209779Z",
-  "close_reason": "Commit e882c31 on dev embeds a PDF figure's first page as a form XObject through krilla's pdf feature, sized by its crop box and /Rotate. The raster renderer draws a grey box. examples/figures.falx embeds examples/falx-page.pdf, and the pdflatex check covers it.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.199033394Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "086c55cf",
@@ -32,9 +32,6 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "e882c31",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

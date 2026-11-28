@@ -3,7 +3,7 @@
   "title": "The bibliography breaks lines as body text where LaTeX sets it sloppy",
   "body": "LaTeX sets `thebibliography` with `\\sloppy` and `\\frenchspacing`, so its lines take tolerance 9999, emergencystretch 3em and no extra space after a full stop. falx breaks the reference list as body text, so its lines end on different words than pdflatex's. Found while comparing paragraphs for commit 2481b24.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,10 +13,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T10:10:23.860069968Z",
-  "updated_at": "2026-11-28T22:14:27.567403544Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.364832485Z",
+  "closed_at": "2026-11-28T23:48:19.364832485Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [
     {
       "id": "695a12b7",
@@ -32,6 +32,9 @@
       "commit": "2481b24",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

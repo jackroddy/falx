@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T10:40:21.840658682Z",
-  "updated_at": "2026-11-28T10:40:21.840658682Z",
+  "updated_at": "2026-11-28T20:31:59.731891649Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "632788be",
+      "at": "2026-11-28T20:31:59.731891019Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "The one-column title also lacks the skip that ends `\\@maketitle`'s center environment. `\\@endparenv` adds `\\@topsepadd`, which is `\\topsep` plus `\\partopsep` (10pt at 10pt, 12pt at 11pt), between the date and the final `\\vskip 1.5em`. pdflatex's `\\showoutput` of a two-column title box shows it. Since d5b5f27 the two-column title adds it in `Setter::block`, from `Sizes::lists[0].top`. The one-column path through `Setter::title` does not.",
+      "commit": "d5b5f27",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "a0aca31",

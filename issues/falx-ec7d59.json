@@ -3,7 +3,7 @@
   "title": "Scripts at 11pt and 12pt are smaller than pdflatex's",
   "body": "`Setter::em` in `crates/falx/src/math/layout.rs` sets script style at `script_percent_scale_down` and scriptscript style at `script_script_percent_scale_down` of the text size, from the OpenType MATH table of NewCM Math: 70% and 50%. LaTeX's `fontmath.ltx` declares the sizes with `\\DeclareMathSizes` instead:\n\n| text size | script | scriptscript |\n|---|---|---|\n| 10pt | 7pt | 5pt |\n| 10.95pt | 8pt | 6pt |\n| 12pt | 8pt | 6pt |\n\nThe two agree at 10pt. At 10.95pt falx sets scripts at 7.67pt and 5.48pt. Measured with `\\hbox{$...$}` in pdflatex at 11pt against `math::layout` at 10.95pt after commit c1900e5, `x^2` is 9.129pt high in pdflatex and 8.913pt in falx, and `\\alpha_i^j` is 3.269pt deep against 2.896pt. The shifts that rule 18 gives agree; the scripts themselves are smaller.\n\n## Proposal\n\nTake the script and scriptscript sizes from `\\DeclareMathSizes` for LaTeX's text sizes, and keep the percentages for other sizes. `tfm::sy` and `tfm::math` then pick cmsy8 and cmr8 for scripts at 11pt and 12pt, as pdflatex does.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,16 +13,19 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T22:25:50.098583828Z",
-  "updated_at": "2026-11-28T22:25:50.098583828Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.407760759Z",
+  "closed_at": "2026-11-28T23:48:19.407760759Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "c1900e5",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

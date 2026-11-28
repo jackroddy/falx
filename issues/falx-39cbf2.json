@@ -1,0 +1,28 @@
+{
+  "id": "falx-39cbf2",
+  "title": "A list straight after a list or a quote adds both skips",
+  "body": "`Setter::begin_list` in `crates/falx/src/layout/mod.rs` pushes the skip above a list as a plain `Entry::Skip`, and `Setter::end_list` pushes `\\topsep` below it the same way. A list that starts straight after another list or a `quote` therefore gets both skips. In LaTeX, `\\@trivlist` adds its skip through `\\addvspace`, which keeps the larger of it and the skip before it.\n\nAt 10pt on letter paper, an `itemize` after a `quote` (a blank line between them) has its first baseline 21.92pt below the quote's last line in pdflatex and 31.88pt below it in falx, about one `\\topsep` more. Measured with `scripts/pdflatex --keep` and pdfplumber.\n\n## Proposal\n\nAdd the skip above a list with `Setter::add_vspace`, keeping the `\\parskip` arithmetic `begin_list` does now, and check a quote after a list and a list after a list against pdflatex.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T22:11:54.926685061Z",
+  "updated_at": "2026-11-28T22:11:54.926685061Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "88865e7",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

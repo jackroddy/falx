@@ -3,20 +3,20 @@
   "title": "falx's reference list still differs from the .bst for book, booklet, inproceedings and authorless entries",
   "body": "Commit 9e193dd made seven entry types follow their `.bst` functions step by step, through the `Output` type in `cite.rs`. The comparison behind it found these left.\n\n- Under `plain`, a `manual` or `proceedings` with no author sorts by an empty name in falx. `plain.bst` sorts it by its organization, so the entries get different numbers.\n- `article`, `inproceedings`, `booklet` and the theses fall back to the editors when there is no author. Their `.bst` functions print no names.\n- `inproceedings` does not name the editors in \"In …\", and omits volume, series and the `new.sentence` before organization and publisher.\n- `book` does not print volume, series or number.\n- `booklet` prints `publisher`, and a `journal` if present, where the `.bst` prints `address`.\n\nTwo TODO comments in `bibitem` mark the editor cases. They go once this issue holds them.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:58:11.296853036Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T06:35:50.659045571Z",
-  "updated_at": "2026-11-28T07:02:22.94708085Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T07:02:22.975203745Z",
+  "closed_at": "2026-11-28T07:02:22.975203745Z",
+  "close_reason": "Commits fa842e2 (the sort order) and 3154ac0 (every entry type, ported from its .bst function) make the reference list match pdflatex under all four styles. The notes cover crossref, the dropped date fallback and the line breaks that still differ.",
+  "resolution": "done",
   "notes": [
     {
       "id": "5833ed69",
@@ -48,6 +48,9 @@
       "commit": "b8580ed",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "3154ac0",
+      "branch": "dev"
+    }
   }
 }

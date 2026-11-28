@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T05:54:15.709211134Z",
   "defer_until": null,
   "created_at": "2026-11-28T04:41:37.498418941Z",
-  "updated_at": "2026-11-28T05:39:15.709211134Z",
+  "updated_at": "2026-11-28T05:40:58.261638907Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "02d732bd",
+      "at": "2026-11-28T05:40:58.261638337Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "All four styles gave initials, not plainnat alone. plain.bst, unsrt.bst, plainnat.bst and unsrtnat.bst each format names as `{ff~}{vv~}{ll}{, jj}`, and pdflatex printed full given names under each. a3985c8 fixes the names. Comparing falx's list with pdflatex's under all four styles showed these other differences, which a3985c8 leaves alone:\n\n- A book with only an `editor` gets \", editors\" after the names in pdflatex. falx prints the names alone.\n- pdflatex lowercases `edition`: \"second edition\". falx prints \"Second edition\" as typed.\n- pdflatex keeps a `phdthesis` title's case: \"Deep Thoughts\". falx sentence-cases it as \"Deep thoughts\".\n- Under `plain` and `unsrt`, pdflatex prints no `url` for a `misc` entry. falx prints \"URL ...\" under every style. `plainnat` and `unsrtnat` print it.",
+      "commit": "a3985c8",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "4462425",

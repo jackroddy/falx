@@ -278,6 +278,16 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - A typed `"` is a closing quote, ”, in text and in a `.bib` field, as
   pdflatex sets it. It used to stay straight. Inside `\texttt` it stays
   straight, as in pdflatex.
+- The reference list is in the order that `plain.bst` and
+  `plainnat.bst` give it. Under `plain`, an entry with no author sorts
+  by its editors, its organization or its `key`, whichever the style
+  uses for its type. falx used to sort such an entry by an empty name.
+  Under `plainnat`, entries sort by names, year and citation key. falx
+  used to sort them by names, year and title. A list of three or more
+  names sorts after a shorter list that starts with the same name.
+- falx splits a name into given names, a "von" part and a last name as
+  bibtex does. `\citet` names "Jean de La Fontaine" as "de La
+  Fontaine", as natbib does. falx used to give "Fontaine".
 
 ## [0.1.0] - 2026-11-24
 

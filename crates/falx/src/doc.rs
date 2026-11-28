@@ -578,8 +578,8 @@ impl BibStyle {
         }
     }
 
-    /// Whether the entries are sorted by author, year and title, rather
-    /// than kept in the order of first citation.
+    /// Whether the entries are sorted, rather than kept in the order of
+    /// first citation.
     pub fn sorted(self) -> bool {
         matches!(self, BibStyle::Plain | BibStyle::PlainNat)
     }

@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use crate::bib::{self, Entry};
+use crate::bst;
 use crate::colour::Colour;
 use crate::doc::{
     BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
@@ -19,7 +20,8 @@ use crate::lang::{self, Error};
 /// in a field that a cited entry prints. That error is at the
 /// `\bibliography` and names the line and column in the `.bib` file.
 /// Entries are numbered in order of first citation for `unsrt` and
-/// `unsrtnat`, and by author, year and title for `plain` and `plainnat`.
+/// `unsrtnat`. `plain` sorts them by author, year and title, and
+/// `plainnat` by author, year and key, each as its `.bst` file does.
 pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Result<(), Error> {
     let (style, files) = document
         .blocks
@@ -67,9 +69,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
         let file = sources[entry.key.as_str()];
         check_printed(entry, style, file, &bibs[&file.name])?;
     }
-    if style.sorted() {
-        cited.sort_by_cached_key(|entry| sort_key(entry));
-    }
+    bst::sort(&mut cited, style);
 
     let numbers: HashMap<&str, usize> = cited
         .iter()
@@ -265,27 +265,6 @@ fn prints_url(entry: &Entry, style: BibStyle) -> bool {
     })
 }
 
-/// The order of `plain`: author, then year, then title.
-fn sort_key(entry: &Entry) -> (String, String, String) {
-    let (people, _) = people(entry);
-    let authors: Vec<String> = people
-        .iter()
-        .map(|p| {
-            format!(
-                "{} {}",
-                bib::text(&p.last, false),
-                bib::text(&p.first, false)
-            )
-        })
-        .collect();
-    let lower = |name: &str| bib::text(entry.field(name).unwrap_or(""), false).to_lowercase();
-    (
-        authors.join(" ").to_lowercase(),
-        lower("year"),
-        lower("title"),
-    )
-}
-
 fn cite_text(c: &Citation, numbers: &[usize]) -> String {
     let note = |note: &Option<String>| note.as_deref().map(note_text);
     let numbers: Vec<String> = numbers.iter().map(usize::to_string).collect();
@@ -436,17 +415,13 @@ fn top_level(text: &str, target: char) -> Vec<usize> {
 
 /// How `\citet` names the authors: `Smith`, `Smith and Jones` or `Smith et al.`.
 fn author_names(entry: &Entry) -> String {
-    let (people, others) = people(entry);
-    let last = |p: &Person| bib::text(&p.last, false);
-    match &people[..] {
-        [] => {
-            let fallback = entry.field("organization").or(entry.field("title"));
-            fallback.map_or(entry.key.clone(), |v| bib::text(v, false))
-        }
-        [one] if !others => last(one),
-        [one, two] if !others => format!("{} and {}", last(one), last(two)),
-        [first, ..] => format!("{} et al.", last(first)),
+    let raw = entry.field("author").or_else(|| entry.field("editor"));
+    let raw = raw.unwrap_or("");
+    if bst::names(raw).is_empty() {
+        let fallback = entry.field("organization").or(entry.field("title"));
+        return fallback.map_or(entry.key.clone(), |v| bib::text(v, false));
     }
+    bst::format_lab_names(raw)
 }
 
 /// The names in a field of names as the bibliography lists them, as
@@ -1029,6 +1004,35 @@ mod tests {
         assert_eq!(
             keys,
             ["altschul1990", "durbin1998", "olson2018", "smith1981"]
+        );
+    }
+
+    #[test]
+    fn the_sorted_styles_order_entries_as_their_bst_files_do() {
+        // each order is pdflatex's
+        let bib = "\
+@manual{zman, title={M}, organization={The Acme Group}}
+@proceedings{bpro, title={P}, organization={Zeta}, year={2001}}
+@misc{amis, author={Mo Mo}, title={X}}
+@misc{kmis, key={Lee}, title={Y}}
+@article{three, author={Ann Smith and Bo Jones and Cy Lee}, title={Z}, year={1990}}
+@article{two, author={Ann Smith and Cy Lee}, title={A}, year={2001}}
+@book{vonb, editor={de Gaulle, Charles}, title={B}, year={2001}}";
+        let keys = "zman,bpro,amis,kmis,three,two,vonb";
+        let order = |style| {
+            let d = cite_from(style, bib, keys).unwrap();
+            items(&d)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            order("plain"),
+            ["zman", "vonb", "kmis", "amis", "three", "two", "bpro"]
+        );
+        assert_eq!(
+            order("plainnat"),
+            ["zman", "vonb", "kmis", "amis", "two", "three", "bpro"]
         );
     }
 

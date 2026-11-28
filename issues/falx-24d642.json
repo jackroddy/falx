@@ -15,11 +15,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-28T09:16:16.765709666Z",
+  "updated_at": "2026-11-28T09:16:16.775614389Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "e920bf19",
+      "at": "2026-11-28T09:16:16.775613779Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28: Knuth's `hyphen.tex` patterns with its 14 exceptions, embedded unchanged, which its licence allows. pdflatex's default `\\language=0` loads `hyphen.tex`, not `hyph-en-us`. The work also adds `\\-` and a document's own `\\hyphenation{...}` exceptions, lefthyphenmin 2 and righthyphenmin 3, hyphenpenalty and exhyphenpenalty 50, doublehyphendemerits 10000 and finalhyphendemerits 5000. TeX tries hyphens only after pretolerance fails, and never in a paragraph's first word.",
+      "commit": "e882c31",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "6b32781",

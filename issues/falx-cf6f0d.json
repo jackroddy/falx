@@ -3,7 +3,7 @@
   "title": "Figures float by their placement argument, with tbp as the default",
   "body": "`layout::pages::cut` places a figure where it stands if it fits on the page there. Otherwise it puts the figure at the top of the next page and lets text fill the current one. `doc` reads the placement argument of `\\begin{figure}[t]` and drops it.\n\n## Options\n\n- Keep the rule as it is. It is simple and predictable, but it puts many figures in mid-page, where LaTeX would put them at the top.\n- Follow LaTeX's default `tbp`. The figure goes at the top of the current page if no text has been set there, otherwise at the top of the next. This matches LaTeX's output more closely and needs `\\topfraction` and similar limits.\n- Honour `h`, `t`, `b` and `p` from the argument, with `tbp` as the default.\n\nI lean to the third. It is the second option with the argument read, and the argument is already in the source.",
   "type": "feature",
-  "status": "closed",
+  "status": "open",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -15,10 +15,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.761504981Z",
-  "updated_at": "2026-11-28T11:15:02.304068305Z",
-  "closed_at": "2026-11-28T11:15:02.304068305Z",
-  "close_reason": "Landed on dev in 4388792 (a figure's caption sits a baselineskip below the caption skip), 2cfcf83 (the reader and writer keep the placement argument, and `\\clearpage` is its own block) and 5ff08e2 (`pages::cut` and `pages::fill` place floats as latex.ltx's output routine does, with `examples/floats.falx` and `tests/floats.rs` pinned to pdflatex). 310 of 320 floats in 40 documents land on pdflatex's page in pdflatex's place, and 318 given pdflatex's float heights. The rest follow from falx-5a6759 and falx-af1f6c. The note before this one lists the choices made.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.179671655Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "3a500724",
@@ -50,9 +50,6 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "5ff08e2",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

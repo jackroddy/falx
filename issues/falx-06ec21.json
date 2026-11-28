@@ -1,0 +1,28 @@
+{
+  "id": "falx-06ec21",
+  "title": "Two-column journal layout",
+  "body": "Journals set papers in two columns through `\\documentclass[twocolumn]{article}` or their own class. falx sets one column. The children land in order, since each builds on the page code the one before it changes: the page geometry, hyphenation, a page builder with widow and orphan penalties, floats by placement, then two columns. Each is checked against pdflatex in the `scripts/pdflatex` container. Jack chose the scope on 2026-11-28: the `twocolumn` class option first, with `\\twocolumn[...]`, `\\onecolumn` and `multicol` later.",
+  "type": "milestone",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T09:16:16.727334809Z",
+  "updated_at": "2026-11-28T09:16:16.727334809Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "e882c31",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

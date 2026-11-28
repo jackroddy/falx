@@ -35,6 +35,11 @@ of the source from the document without a word.
 The LaTeX reader accepts `\usepackage` for the packages falx knows and
 requires none of them. A package falx does not know is an error.
 
+LaTeX spellings that falx sets the same way collapse into one value in
+`Document`, and the writer picks the LaTeX spelling. Collapse them without
+asking. Ask first when the spellings differ in a mode falx may support later,
+such as `\cite` in natbib's author-year mode.
+
 In math, falx accepts typed Unicode that it has a command for, such as Greek
 letters. The LaTeX writer writes each one as its command.
 

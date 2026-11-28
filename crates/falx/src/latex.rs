@@ -854,31 +854,10 @@ mod tests {
     /// Check that `again`, built from `tex`, is the same document as
     /// `original`.
     fn assert_same(original: &Document, again: &Document, tex: &str) {
-        let original = date_as_one_text(original);
-        let again = date_as_one_text(again);
         if !original.same_as(&again) {
             let diff = diff(&original.normalised(), &again.normalised());
             panic!("{diff}\n{tex}");
         }
-    }
-
-    // `\today` builds one text, spaces and all, and the date the
-    // writer writes out reads back as words and spaces
-    fn date_as_one_text(document: &Document) -> Document {
-        let mut document = document.clone();
-        for block in &mut document.blocks {
-            if let Block::Title { date, .. } = block {
-                let text: String = date
-                    .iter()
-                    .map(|i| match i {
-                        Inline::Text(t, ..) => t.as_str(),
-                        _ => " ",
-                    })
-                    .collect();
-                *date = vec![Inline::Text(text, Style::default(), 0..0)];
-            }
-        }
-        document
     }
 
     /// The lines around the first difference between the debug forms of

@@ -1070,11 +1070,11 @@ impl Builder {
                 };
                 let date = match &self.date {
                     Some(date) => date.clone(),
-                    None => vec![Inline::Text(
-                        self.today.clone(),
-                        Style::default(),
-                        c.span.clone(),
-                    )],
+                    None => {
+                        let mut date = Vec::new();
+                        push_words(&mut date, &self.today, Style::default(), &c.span);
+                        date
+                    }
                 };
                 return Ok(Some(Block::Title {
                     title,
@@ -1772,7 +1772,10 @@ impl Builder {
             "textbar" => "|",
             "LaTeX" => "LaTeX",
             "TeX" => "TeX",
-            "today" => &self.today.clone(),
+            "today" => {
+                push_words(out, &self.today, style, &c.span);
+                return Ok(());
+            }
             "url" => {
                 push_text(
                     out,
@@ -2352,6 +2355,17 @@ fn push_text(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
         return;
     }
     out.push(Inline::Text(text.to_string(), style, span.clone()));
+}
+
+/// Push `text` as its words with a space between each, as the reader
+/// builds typed text.
+fn push_words(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(Inline::Space);
+        }
+        push_text(out, word, style, span);
+    }
 }
 
 // the TeX ligatures the fonts leave to the input: dashes and quotes

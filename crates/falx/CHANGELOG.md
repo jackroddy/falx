@@ -16,6 +16,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `\today` and the date `\maketitle` sets when there is no `\date`
+  build words and spaces, as typed text does. They built one text with
+  its spaces inside.
 - `\citet` is an error unless `\bibliographystyle` names `plainnat` or
   `unsrtnat`. Under `plain` and `unsrt`, pdflatex sets it as
   "(author?) [1]". The citations example uses `plainnat`.

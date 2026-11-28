@@ -3,26 +3,29 @@
   "title": "Sentence case lowercases non-ASCII letters that bibtex leaves alone",
   "body": "With a sentence-case style, `bib::text` lowercases every character of a title, Greek and accented letters included. bibtex lowercases only ASCII. So a typed `Ω` in a title appears as `ω` in falx and as `Ω` in pdflatex's output from the LaTeX writer. Commit acb8541 found this. Lowercasing ASCII only in `bib.rs` would match bibtex.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T05:53:59.308637717Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T05:03:55.184663141Z",
-  "updated_at": "2026-11-28T05:38:59.308637717Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T05:39:15.700408562Z",
+  "closed_at": "2026-11-28T05:39:15.700408562Z",
+  "close_reason": "Fixed in 75c9f09. Jack chose to match bibtex: bib::text lowercases only ASCII letters for a sentence-case style. A test in bib.rs checks that a typed Ω and É keep their case.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "acb8541",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "75c9f09",
+      "branch": "dev"
+    }
   }
 }

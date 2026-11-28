@@ -18,9 +18,10 @@ still to be designed. Two sources are the same document when they build the
 same `Document`.
 
 The core rule is that the LaTeX writer's output compiles with `pdflatex`. The
-writer is the one place that knows LaTeX packages. Its output loads every
-package it uses. One trip through a writer may change a source's bytes. A
-second trip reproduces the first byte for byte.
+writer is the only code that reads which LaTeX package a command needs. The
+table for math commands sits in `math`, beside the command tables. The
+writer's output loads every package it uses. One trip through a writer may
+change a source's bytes. A second trip reproduces the first byte for byte.
 
 falx keeps the math syntax, structure commands such as `\section` and `\label`,
 and paragraph line breaking from LaTeX. It drops the rest. There is no macro

@@ -1,0 +1,28 @@
+{
+  "id": "falx-646e34",
+  "title": "The bibliography breaks lines as body text where LaTeX sets it sloppy",
+  "body": "LaTeX sets `thebibliography` with `\\sloppy` and `\\frenchspacing`, so its lines take tolerance 9999, emergencystretch 3em and no extra space after a full stop. falx breaks the reference list as body text, so its lines end on different words than pdflatex's. Found while comparing paragraphs for commit 2481b24.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T10:10:23.860069968Z",
+  "updated_at": "2026-11-28T10:10:23.860069968Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "2481b24",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

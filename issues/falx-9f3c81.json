@@ -3,26 +3,29 @@
   "title": "Paragraph text accepts typed Greek letters",
   "body": "`lang::sets_in_text` lists the 324 characters that text accepts, the ones pdflatex sets with its default encodings. Typed Greek is not among them, so `α` in a paragraph is an error. In math, falx reads a typed `α` as `\\alpha` since falx-6cbc87.\n\n## Proposal\n\n- Text accepts typed Greek letters as well as the 324, in every place that takes text. falx sets them upright in the text faces.\n- The LaTeX writer leaves each letter typed in the body. For each Greek letter the document uses, it writes `\\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}` and the like in the preamble and loads `upgreek`. pdflatex in the `scripts/pdflatex` container compiles this in a paragraph, in `$\\text{...}$` and in `\\textbf`.\n- The reader accepts a `\\DeclareUnicodeCharacter` line in the preamble only in the exact form the writer produces, for a Greek letter, and refuses any other.\n\n## Rejected\n\n- Writing the letter as `\\ensuremath{\\upalpha}` in the body. falx reads that back as math, so the second trip writes `$\\upalpha$`. The `\\text` reader and citation notes refuse it.\n- Reading `\\ensuremath{\\upalpha}` back as typed text. The same source would mean text in one place and math in another, in three readers.\n- Writing `$\\upalpha$`. The document read back differs from the original.\n\n## Cost\n\n`upgreek` takes its letters from the Euler font, so pdflatex's Greek differs a little in shape from falx's.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T04:13:59.647331333Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T03:46:20.82395361Z",
-  "updated_at": "2026-11-28T03:58:59.647331333Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T04:05:42.847971244Z",
+  "closed_at": "2026-11-28T04:05:42.847971244Z",
+  "close_reason": "Landed in 834c62d on dev. Text takes the typed Greek letters, and the LaTeX writer declares each one it writes with `\\DeclareUnicodeCharacter` and loads upgreek. `examples/math.falx` uses two letters in a paragraph and in `\\text`.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "76dd01c",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "834c62d",
+      "branch": "dev"
+    }
   }
 }

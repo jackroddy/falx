@@ -15,11 +15,20 @@
   "lease_expires": "2026-11-28T19:56:46.098299213Z",
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.841024714Z",
-  "updated_at": "2026-11-28T19:41:46.098299213Z",
+  "updated_at": "2026-11-28T20:32:11.091102326Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "5d684320",
+      "at": "2026-11-28T20:32:11.091101666Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Landed in three commits on `dev`:\n\n- 8e371a1 reads `twocolumn` into `Document::columns` and `figure*` and `table*` into `spanning` on `Block::Figure` and `Block::Table`, and writes them back.\n- 1a5c357 gives the line breaker a `lines::Tolerance` with TeX's emergency pass, for `\\sloppy`.\n- d5b5f27 sets two columns: `pages::Output` follows `\\@opcol` and `\\@outputdblcol`, `Floats` holds the `\\@dbltoplist`, `\\maketitle` is a box across the columns, the abstract is a `\\section*`, and `fill` stretches each column to its foot.\n\n## Comparison with pdflatex\n\n72 generated documents at 10pt and 11pt on letter and A4, 32 with `\\clearpage` and `\\newpage`, and `examples/twocolumn.falx`.\n\n| falx's float heights | documents all alike | column ends alike | floats on pdflatex's page and column |\n|---|---|---|---|\n| pdflatex's | 66 of 72 | 1038 of 1052 | 734 of 734 |\n| falx's own | 25 of 72 | 839 of 1052 | 708 of 734 |\n\nEach of the six documents that part with pdflatex's heights first differs at a paragraph that breaks into other lines. The one checked has a line 0.13pt too wide in cmr10. With falx's own heights, falx-5a6759 explains the rest: floats up to 3pt taller, and the date under the title 3.6pt deep.\n\n## Choices made without Jack\n\n- `\\textwidth` stays collapsed into `\\linewidth`, so a column figure that asks for `\\textwidth` is set at the column's width. The question is falx-ea47f7.\n- `twocolumn` wins over `onecolumn` in either order, as pdflatex's `\\ProcessOptions` does.\n- LaTeX's handling of `\\@colroom` around `\\clearpage` is kept, since pdflatex's pages show it: after a `\\clearpage` sends spanning floats back to wait, the next column breaks short and stretches to the foot.\n\nFiled on the way: falx-f856df (centred lines break elsewhere on a tie), falx-bb087e (`scripts/pdflatex` keeps PDFs with `??`). Notes added to falx-5a6759 and falx-53d7dc.",
+      "commit": "d5b5f27",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "e882c31",

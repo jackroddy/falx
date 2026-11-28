@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:09:43.625258131Z",
-  "updated_at": "2026-11-28T21:09:43.625258131Z",
+  "updated_at": "2026-11-28T21:13:16.095788986Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "89a644c6",
+      "at": "2026-11-28T21:13:16.095788306Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 the table of cmr10-family metrics for line heights and depths. Glyphs still draw from NewCM.",
+      "commit": "2e71940",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "d5b5f27",

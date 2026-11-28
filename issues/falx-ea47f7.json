@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-28T21:26:28.491154337Z",
   "defer_until": null,
   "created_at": "2026-11-28T20:31:48.726627516Z",
-  "updated_at": "2026-11-28T21:11:28.491154337Z",
+  "updated_at": "2026-11-28T21:16:57.022192382Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -24,6 +24,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Jack chose on 2026-11-28 to match LaTeX. `\\textwidth`, `\\columnwidth` and `\\linewidth` stay distinct widths in `Document`, since they differ in two columns. Layout gives each LaTeX's value: `\\textwidth` the full text block, `\\columnwidth` one column, `\\linewidth` the current line. The writer writes each back by its own name, where today it turns `\\textwidth` into `1\\linewidth`. A source and both renders are in tmp-claude/2026-11-28-textwidth/.",
       "commit": "d5b5f27",
+      "branch": "dev"
+    },
+    {
+      "id": "62b37178",
+      "at": "2026-11-28T21:16:57.022191432Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Landed in a290723. `doc::Width` has the variants `Line`, `Column` and `Text`. Layout resolves them through `layout::Widths`, which holds the current line, `\\columnwidth` and `\\textwidth`.\n\nDesign choices made on the way, each the smaller change:\n\n- The writer keeps the factor, so `\\textwidth` comes out as `1\\textwidth` and `\\linewidth` as `1\\linewidth`, as `\\linewidth` did before. Writing a bare name for a factor of 1 would change the output of every existing document.\n- Inside a `figure*`, `\\columnwidth` stays one column and `\\linewidth` is the text width. pdflatex prints `L=469.0pt C=229.5pt T=469.0pt` there, and `L=229.5pt C=229.5pt T=469.0pt` in a column figure.\n- Inside an `l`, `c` or `r` cell of a tabular, `\\linewidth` stays the unbounded width falx sets such a cell at, as before. In LaTeX it is the outer line's width. Nothing in the examples puts a `\\linewidth` there.\n\nMeasured against pdflatex on the two-column letter source in `tmp-claude/2026-11-28-textwidth/tw.falx`:\n\n| render | image x0 | image width | image top |\n|---|---|---|---|\n| pdflatex, source | 72.00bp | 467.28bp | 194.94bp |\n| pdflatex, `falx latex` output | 72.00bp | 467.28bp | 194.94bp |\n| falx | 72.00bp | 467.25bp | 194.38bp |\n\nThe 0.56bp gap at the top is not from this change. A `\\linewidth` image in the same `[h]` figure sits 0.56bp higher in falx than in pdflatex too.",
+      "commit": "a290723",
       "branch": "dev"
     }
   ],

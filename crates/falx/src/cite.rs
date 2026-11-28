@@ -483,7 +483,7 @@ fn bibitem(entry: &Entry) -> Vec<Inline> {
         "book" | "inbook" => vec![
             plain(field("publisher")),
             plain(field("address")),
-            plain(field("edition").map(|e| format!("{e} edition"))),
+            plain(edition(entry)),
             plain(date),
         ],
         "techreport" => vec![
@@ -562,6 +562,32 @@ fn bibitem(entry: &Entry) -> Vec<Inline> {
         out.extend(section);
     }
     out
+}
+
+/// A book's edition as `format.edition` sets it: "second edition".
+fn edition(entry: &Entry) -> Option<String> {
+    let raw = entry.field("edition")?;
+    let mut edition = bib::text(raw, true);
+    if edition.is_empty() {
+        return None;
+    }
+
+    // after the publisher or the address the edition is mid-sentence,
+    // where `change.case$` takes "l" and lowercases the first letter
+    // too, unless it is in braces or an escape
+    let mid_sentence = ["publisher", "address"].iter().any(|name| {
+        entry
+            .field(name)
+            .is_some_and(|v| !bib::text(v, false).is_empty())
+    });
+    if mid_sentence
+        && raw
+            .trim_start()
+            .starts_with(|c: char| c.is_ascii_alphabetic())
+    {
+        edition = edition[..1].to_ascii_lowercase() + &edition[1..];
+    }
+    Some(format!("{edition} edition"))
 }
 
 /// Words with a space between each, in one style.
@@ -808,6 +834,17 @@ mod tests {
         assert_eq!(rendered(&d, "one"), "Cy Lee, editor. T. P, 2003.");
         assert_eq!(rendered(&d, "more"), "Dee Fox et al., editors. T. P, 2004.");
         assert_eq!(rendered(&d, "both"), "Eve Moss. T. P, 2005.");
+    }
+
+    #[test]
+    fn the_edition_is_lower_case_after_the_publisher() {
+        let bib = "@book{a, title={T}, author={A B}, publisher={P}, edition={SECOND}, year={1998}}
+@book{b, title={T}, author={A B}, address={X}, edition={{F}irst}, year={1998}}
+@book{c, title={T}, author={A B}, edition={THIRD}, year={1999}}";
+        let d = cite_from(bib, "a,b,c").unwrap();
+        assert_eq!(rendered(&d, "a"), "A B. T. P, second edition, 1998.");
+        assert_eq!(rendered(&d, "b"), "A B. T. X, First edition, 1998.");
+        assert_eq!(rendered(&d, "c"), "A B. T. Third edition, 1999.");
     }
 
     #[test]

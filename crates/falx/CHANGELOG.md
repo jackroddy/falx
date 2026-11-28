@@ -69,6 +69,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   Smith", and drop the `Jr`.
 - The reference list puts ", editor" or ", editors" after the names of
   a book that has editors and no author, as the four styles do.
+- The reference list sets a book's `edition` in lower case after the
+  publisher or address, "second edition", as the four styles do. At the
+  start of a sentence it sets the edition in sentence case. falx used to
+  print the field as typed.
 
 ### Added
 

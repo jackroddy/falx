@@ -1713,10 +1713,14 @@ impl Builder {
         };
         let note = |arg: Option<&Arg<'_>>| -> Result<Option<String>, Error> {
             let Some(arg) = arg else { return Ok(None) };
-            let text = arg.raw().trim();
-            if text.contains(['\\', '{', '}', '$']) {
+            let text = arg.raw();
+            if text.contains(['\\', '{', '}', '$', '&', '#', '^', '_', '%']) {
                 return Err(Error::new("a citation note is plain text", arg.span()));
             }
+            if let Some((i, c)) = text.char_indices().find(|&(_, c)| !lang::sets_in_text(c)) {
+                return Err(lang::untypeable(c, arg.span().start + 1 + i));
+            }
+            let text = text.trim();
             Ok((!text.is_empty()).then(|| text.to_string()))
         };
         let (before, after) = (note(before)?, note(after)?);
@@ -2653,6 +2657,14 @@ mod tests {
         let body = |body: &str| {
             format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
         };
+        assert_eq!(
+            error(&body("\\citep[\u{3b1}]{a}")),
+            "1:47: falx does not accept a typed `\u{3b1}` in text; write `$\\alpha$`"
+        );
+        assert_eq!(
+            error(&body("\\citep[50%]{a}")),
+            "1:46: a citation note is plain text"
+        );
         assert_eq!(
             error(&body("\\cite{a,,b}")),
             "1:40: a citation names a key between commas"

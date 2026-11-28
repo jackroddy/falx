@@ -646,14 +646,25 @@ fn colour_name(colour: Colour) -> String {
 }
 
 /// The formula with each typed character written as its command, since
-/// pdflatex reads math only in ASCII.
+/// pdflatex reads math only in ASCII. The argument of `\text` and its
+/// kin is text and keeps its characters.
 fn typed_as_commands(source: &str) -> Cow<'_, str> {
     if source.is_ascii() {
         return Cow::Borrowed(source);
     }
     let mut out = String::with_capacity(source.len());
-    let mut chars = source.chars().peekable();
-    while let Some(c) = chars.next() {
+    let mut i = 0;
+    while let Some(c) = source[i..].chars().next() {
+        if c == '\\' {
+            let len = math::text_argument_start(&source[i..]).map_or_else(
+                || escape_len(&source[i..]),
+                |start| start + text_len(&source[i + start..]),
+            );
+            out.push_str(&source[i..i + len]);
+            i += len;
+            continue;
+        }
+        i += c.len_utf8();
         let Some(name) = math::command_for(c).filter(|_| !c.is_ascii()) else {
             out.push(c);
             continue;
@@ -661,11 +672,38 @@ fn typed_as_commands(source: &str) -> Cow<'_, str> {
         out.push('\\');
         out.push_str(name);
         // a letter after the name would read as part of it
-        if chars.peek().is_some_and(char::is_ascii_alphabetic) {
+        if source[i..].starts_with(|c: char| c.is_ascii_alphabetic()) {
             out.push(' ');
         }
     }
     Cow::Owned(out)
+}
+
+/// The length of the `\` at the start of `source` and the character
+/// after it.
+fn escape_len(source: &str) -> usize {
+    1 + source[1..].chars().next().map_or(0, char::len_utf8)
+}
+
+/// The length of a text argument's text and its closing `}`, which
+/// `source` starts after the `{`.
+fn text_len(source: &str) -> usize {
+    let mut depth = 0usize;
+    let mut i = 0;
+    while let Some(c) = source[i..].chars().next() {
+        match c {
+            '\\' => {
+                i += escape_len(&source[i..]);
+                continue;
+            }
+            '{' => depth += 1,
+            '}' if depth == 0 => return i + 1,
+            '}' => depth -= 1,
+            _ => {}
+        }
+        i += c.len_utf8();
+    }
+    source.len()
 }
 
 /// Write a `\label` on its own line for each key.
@@ -1626,6 +1664,12 @@ mod tests {
         assert!(tex.contains("$\\sum_i \\alpha x$"));
         assert!(tex.contains("\\[\n  x \\to y \\in S\n\\]"));
         assert!(tex.is_ascii());
+    }
+
+    #[test]
+    fn text_in_math_keeps_its_typed_characters() {
+        let tex = check("$\\text{a\u{b7}b caf\u{e9}} \u{b7} \\textit{\\{\u{b7}\\}}\u{3b1}$");
+        assert!(tex.contains("$\\text{a\u{b7}b caf\u{e9}} \\cdot \\textit{\\{\u{b7}\\}}\\alpha$"));
     }
 
     #[test]

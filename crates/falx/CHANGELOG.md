@@ -13,6 +13,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   It used to be set below the text block, over the page number.
 - A blank line between a heading and its first paragraph no longer
   indents that paragraph. LaTeX leaves it unindented either way.
+- In a formula, the reader accepts the typed characters of a paragraph,
+  such as `é` and `·`, inside `\text`, `\textrm`, `\textbf`, `\textit`
+  and `\texttt`. The LaTeX writer leaves them as typed.
+- The reader refuses in a citation note the typed characters it refuses
+  in a paragraph. pdflatex could not compile a note with `&`, `#`, `^` or
+  `_`. A `%` there started a comment.
 
 ### Added
 
@@ -125,6 +131,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The error for a typed character falx does not accept in text reads
+  "falx does not accept a typed `α` in text" and no longer names pdflatex.
 - `CiteKind` has two variants, `Paren` and `Text`, in place of `Cite`,
   `Citep` and `Citet`. `Paren` is read from `\cite` and `\citep`, which
   set the same text. `Text` is read from `\citet`. The LaTeX writer with

@@ -694,6 +694,9 @@ impl<'a> Parser<'a> {
         let formula_start = self.at;
         let rest = self.rest();
         let mut i = 0;
+        // the brace depth inside the argument of `\text` and its kin,
+        // 0 outside one
+        let mut text_depth = 0usize;
         let end = loop {
             if rest[i..].starts_with(close) {
                 break i;
@@ -707,7 +710,34 @@ impl<'a> Parser<'a> {
                 }
                 Some('\\') if close == "$" && rest[i..].starts_with("\\$") => i += 2,
                 Some('\\') if rest[i..].starts_with("\\\\") => i += 2,
-                Some(c) if !c.is_ascii() && crate::math::command_for(c).is_none() => {
+                Some('\\') if text_depth > 0 => {
+                    i += 1 + rest[i + 1..].chars().next().map_or(0, char::len_utf8);
+                }
+                Some('\\') => match crate::math::text_argument_start(&rest[i..]) {
+                    Some(len) => {
+                        text_depth = 1;
+                        i += len;
+                    }
+                    None => i += 1,
+                },
+                Some('{') if text_depth > 0 => {
+                    text_depth += 1;
+                    i += 1;
+                }
+                Some('}') if text_depth > 0 => {
+                    text_depth -= 1;
+                    i += 1;
+                }
+                Some(c) if text_depth > 0 && !sets_in_text(c) => {
+                    let at = formula_start + i;
+                    let message = untypeable_message(c, true);
+                    return Err(Error::new(message, at..at + c.len_utf8()));
+                }
+                Some(c)
+                    if text_depth == 0
+                        && !c.is_ascii()
+                        && crate::math::command_for(c).is_none() =>
+                {
                     let at = formula_start + i;
                     let message = crate::math::typed_message(c);
                     return Err(Error::new(message, at..at + c.len_utf8()));
@@ -737,7 +767,7 @@ impl<'a> Parser<'a> {
 }
 
 /// Whether pdflatex sets the typed character `c` in text.
-fn sets_in_text(c: char) -> bool {
+pub(crate) fn sets_in_text(c: char) -> bool {
     // the characters that pdflatex reads without an error or a missing
     // glyph, with utf8 input and the OT1 and TS1 encodings it loads by
     // default: each code point TeX Live 2026 declares in a .dfu file,
@@ -828,16 +858,20 @@ fn sets_in_text(c: char) -> bool {
         )
 }
 
-/// The error for a typed character that pdflatex cannot set in text,
+/// The error for a typed character that falx does not accept in text,
 /// which starts at byte `at`.
-fn untypeable(c: char, at: usize) -> Error {
-    let span = at..at + c.len_utf8();
+pub(crate) fn untypeable(c: char, at: usize) -> Error {
+    Error::new(untypeable_message(c, false), at..at + c.len_utf8())
+}
+
+/// Why falx does not accept the typed character `c` in text, in a
+/// paragraph or, when `in_math`, in the argument of `\text` and its kin.
+pub(crate) fn untypeable_message(c: char, in_math: bool) -> String {
+    let refused = format!("falx does not accept a typed `{c}` in text");
     match crate::math::command_for(c) {
-        Some(name) => Error::new(
-            format!("pdflatex cannot set a typed `{c}`; write `$\\{name}$`"),
-            span,
-        ),
-        None => Error::new(format!("pdflatex cannot set a typed `{c}`"), span),
+        Some(name) if in_math => format!("{refused}; write `\\{name}` outside the text"),
+        Some(name) => format!("{refused}; write `$\\{name}$`"),
+        None => refused,
     }
 }
 
@@ -1076,7 +1110,7 @@ mod tests {
     fn a_typed_greek_letter_in_text_is_an_error_that_names_its_command() {
         assert_eq!(
             error("caf\u{e9}\nab \u{3b1}\u{3b2}"),
-            "2:4: pdflatex cannot set a typed `\u{3b1}`; write `$\\alpha$`"
+            "2:4: falx does not accept a typed `\u{3b1}` in text; write `$\\alpha$`"
         );
     }
 
@@ -1084,7 +1118,29 @@ mod tests {
     fn a_typed_character_with_no_command_in_text_is_an_error() {
         assert_eq!(
             error("x\u{4e2d}"),
-            "1:2: pdflatex cannot set a typed `\u{4e2d}`"
+            "1:2: falx does not accept a typed `\u{4e2d}` in text"
+        );
+    }
+
+    #[test]
+    fn text_in_math_takes_the_characters_a_paragraph_takes() {
+        let nodes = parse_ok("$\\text{caf\u{e9}} + \\textbf{a\u{b7}b\\}\u{2192}} \u{3b1}$");
+        let Node::Math(m) = &nodes[0] else { panic!() };
+        assert_eq!(
+            m.formula,
+            "\\text{caf\u{e9}} + \\textbf{a\u{b7}b\\}\u{2192}} \u{3b1}"
+        );
+        assert_eq!(
+            error("$x + \\text{a \u{4e2d}}$"),
+            "1:14: falx does not accept a typed `\u{4e2d}` in text"
+        );
+        assert_eq!(
+            error("$\\text {\u{3b1}}$"),
+            "1:9: falx does not accept a typed `\u{3b1}` in text; write `\\alpha` outside the text"
+        );
+        assert_eq!(
+            error("$\\mathrm{\u{e9}}$"),
+            "1:10: `\u{e9}` is not a character falx knows in math"
         );
     }
 

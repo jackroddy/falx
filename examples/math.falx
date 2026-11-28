@@ -35,6 +35,8 @@ The brace grows to the cases, whose cells are in text style.
   \label{eq:abs}
 \end{equation}
 Equation~\eqref{eq:abs} is the absolute value.
+Text in a formula takes the characters a paragraph takes, as in
+$T_{\text{café}} \ge 0$.
 
 \section{Alignments}
 Inside a formula, \texttt{aligned} and \texttt{gathered} lay out rows, and

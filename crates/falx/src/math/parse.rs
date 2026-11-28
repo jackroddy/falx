@@ -7,6 +7,7 @@ use std::ops::Range;
 
 use super::Error;
 use crate::fonts::Face;
+use crate::lang;
 
 /// What an atom is to the spacing around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,6 +155,28 @@ enum Alphabet {
     Mono,
     Calligraphic,
     Blackboard,
+}
+
+/// The commands whose argument is text, which takes the characters a
+/// paragraph takes.
+const TEXT_COMMANDS: [&str; 5] = ["text", "textrm", "textbf", "textit", "texttt"];
+
+/// The length of the text command and the `{` that `src` starts with, as
+/// 6 for `\text{a}`, or `None` when `src` starts with no text command.
+pub(crate) fn text_argument_start(src: &str) -> Option<usize> {
+    let after = src.strip_prefix('\\')?;
+    let name_len = after.len()
+        - after
+            .trim_start_matches(|c: char| c.is_ascii_alphabetic())
+            .len();
+    if !TEXT_COMMANDS.contains(&&after[..name_len]) {
+        return None;
+    }
+    let rest = &after[name_len..];
+    let spaces = rest.len() - rest.trim_start().len();
+    rest[spaces..]
+        .starts_with('{')
+        .then_some(1 + name_len + spaces + 1)
 }
 
 /// `src`, LaTeX math, as a list of noads.
@@ -482,6 +505,12 @@ impl Parser<'_> {
                     ));
                 }
                 Some('~') => text.push(' '),
+                Some(c) if TEXT_COMMANDS.contains(&command) => {
+                    if !lang::sets_in_text(c) {
+                        return Err(Error::new(lang::untypeable_message(c, true), at..self.at));
+                    }
+                    text.push(c);
+                }
                 Some(c) if c.is_ascii() => text.push(c),
                 Some(c) => {
                     return Err(Error::new(
@@ -856,7 +885,7 @@ impl Parser<'_> {
                 let radicand = self.argument()?;
                 atom(Class::Ord, Nucleus::Sqrt { index, radicand })
             }
-            "text" | "textrm" | "textbf" | "textit" | "texttt" => {
+            name if TEXT_COMMANDS.contains(&name) => {
                 let face = match name {
                     "textbf" => Face::Bold,
                     "textit" => Face::Italic,
@@ -1598,7 +1627,7 @@ mod tests {
     #[test]
     fn spans_are_bytes_not_characters() {
         assert_eq!(err("é").span, 0..2);
-        assert_eq!(err(r"x \text{é}").span, 8..10);
+        assert_eq!(err("x \\text{\u{4e2d}}").span, 8..11);
     }
 
     #[test]

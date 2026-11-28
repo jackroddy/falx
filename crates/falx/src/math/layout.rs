@@ -1178,6 +1178,7 @@ mod tests {
             r"\frac{a}{b} \sqrt{x} \sqrt[3]{x} \text{ab} \mathrm{d}x \operatorname{tr} A",
             r"f'(x) f''(x) x_i^2 x^{a}_{b} \log \sin \max_{x} \displaystyle \sum\limits_i",
             r"\, \: \; \! \ \quad \qquad ~ \le \ge \ne \gets \alpha \Omega \ell \hbar",
+            "\\text{caf\u{e9}} \\textbf{\u{141}\u{f3}d\u{17a}\u{b7}} \\textit{na\u{ef}ve} \\texttt{\u{f1}\u{20ac}}",
         ] {
             for display in [false, true] {
                 let b =

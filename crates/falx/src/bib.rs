@@ -301,25 +301,75 @@ impl<'a> Parser<'a> {
 /// A value as plain text: braces dropped, accents and escapes turned
 /// into the characters they write, `--` into a dash, quotes typed as
 /// `` ` ``, `'` and `"` curled, and runs of space into one. With
-/// `sentence_case`, ASCII letters outside braces are lower case except
-/// for the first letter and the letter after a colon.
+/// `sentence_case`, the value is in the case that `change.case$` sets
+/// with `"t"`.
 pub fn text(value: &str, sentence_case: bool) -> String {
-    let chars: Vec<char> = value.chars().collect();
+    match sentence_case {
+        true => convert(value, Case::Title),
+        false => convert(value, Case::Keep),
+    }
+}
+
+/// A value as [`text`] gives it, in the case that `change.case$` sets
+/// with `"l"`.
+pub(crate) fn lower(value: &str) -> String {
+    convert(value, Case::Lower)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Case {
+    Keep,
+    Title,
+    Lower,
+}
+
+fn convert(value: &str, case: Case) -> String {
+    let chars: Vec<char> = value.trim().chars().collect();
     let mut out = String::new();
     let mut depth = 0usize;
-    let mut upper = true;
+    // `change.case$` keeps the case of the first character and of one
+    // that follows a colon and white space, and lowers the rest outside
+    // braces. it also lowers the letters of a special character, a
+    // group that opens with a backslash at the outer level
+    let mut prev_colon = false;
+    let mut special = false;
     let mut i = 0;
     while i < chars.len() {
         let c = chars[i];
+        let keeps = match case {
+            Case::Keep => true,
+            Case::Title => i == 0 || prev_colon && chars[i - 1].is_whitespace(),
+            Case::Lower => false,
+        };
+        let lowers = special || depth == 0 && !keeps;
         i += 1;
         match c {
-            '{' => depth += 1,
-            '}' => depth = depth.saturating_sub(1),
+            '{' => {
+                depth += 1;
+                if depth == 1 && chars.get(i) == Some(&'\\') {
+                    special = !keeps;
+                }
+                prev_colon = false;
+            }
+            '}' => {
+                depth = depth.saturating_sub(1);
+                if depth == 0 {
+                    special = false;
+                }
+                prev_colon = false;
+            }
             '\\' => {
                 let (written, used) = escape(&chars[i..]);
                 i += used;
-                out.push_str(&written);
-                upper = false;
+                // the letters after the backslash are never the first
+                // character, so an escape at the outer level is lowered
+                match special || depth == 0 && case != Case::Keep {
+                    true => out.extend(written.chars().flat_map(char::to_lowercase)),
+                    false => out.push_str(&written),
+                }
+                if depth == 0 {
+                    prev_colon = false;
+                }
             }
             '-' if chars.get(i) == Some(&'-') => {
                 i += 1;
@@ -328,6 +378,9 @@ pub fn text(value: &str, sentence_case: bool) -> String {
                     out.push('\u{2014}');
                 } else {
                     out.push('\u{2013}');
+                }
+                if depth == 0 {
+                    prev_colon = false;
                 }
             }
             '`' | '\'' => {
@@ -341,25 +394,35 @@ pub fn text(value: &str, sentence_case: bool) -> String {
                     (_, true) => '\u{201d}',
                     _ => '\u{2019}',
                 });
-                upper = false;
+                if depth == 0 {
+                    prev_colon = false;
+                }
             }
             '"' => {
                 out.push('\u{201d}');
-                upper = false;
+                if depth == 0 {
+                    prev_colon = false;
+                }
             }
-            '~' => out.push(' '),
+            '~' => {
+                out.push(' ');
+                if depth == 0 {
+                    prev_colon = false;
+                }
+            }
             c if c.is_whitespace() => {
                 if !out.ends_with(' ') {
                     out.push(' ');
                 }
             }
             c => {
-                if sentence_case && depth == 0 && !upper {
-                    out.push(c.to_ascii_lowercase());
-                } else {
-                    out.push(c);
+                out.push(match lowers {
+                    true => c.to_ascii_lowercase(),
+                    false => c,
+                });
+                if depth == 0 {
+                    prev_colon = c == ':';
                 }
-                upper = c == ':';
             }
         }
     }
@@ -609,6 +672,19 @@ mod tests {
             text("Hidden {M}arkov MODELS: {A}pplications to {DNA}", true),
             "Hidden Markov models: Applications to DNA"
         );
+    }
+
+    #[test]
+    fn sentence_case_follows_change_case() {
+        // a letter after a colon keeps its case only after white space
+        assert_eq!(text("A: B:C", true), "A: B:c");
+        // a special character is lowered unless it comes first, and an
+        // accent outside braces is lowered
+        assert_eq!(
+            text("{\\'E}tudes {\\'E}T \\'Etudes {DNA}", true),
+            "\u{c9}tudes \u{e9}t \u{e9}tudes DNA"
+        );
+        assert_eq!(lower("SECOND: Revised {F}irst"), "second: revised First");
     }
 
     #[test]

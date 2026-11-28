@@ -1,11 +1,12 @@
 //! The reference list as `plain.bst`, `unsrt.bst`, `plainnat.bst` and
-//! `unsrtnat.bst` set it: the order of the entries, ported from the `.bst`
-//! files function by function.
+//! `unsrtnat.bst` set it: the order of the entries and the text of each,
+//! ported from the `.bst` files function by function.
 
 use std::ops::Range;
 
 use crate::bib::{self, Entry};
-use crate::doc::BibStyle;
+use crate::colour::Colour;
+use crate::doc::{BibStyle, Inline, Style};
 
 /// The longest string an entry holds, `entry.max$`, in bytes. It cuts
 /// each sort key.
@@ -293,6 +294,18 @@ impl Name<'_> {
             && self.last == ["others"]
     }
 
+    /// The name as `{ff~}{vv~}{ll}{, jj}` sets it: "Martin Luther King, Jr.".
+    fn full(&self) -> String {
+        let parts = [&self.first, &self.von, &self.last].map(|part| part.join(" "));
+        let mut out: Vec<&str> = parts.iter().map(String::as_str).collect();
+        out.retain(|part| !part.is_empty());
+        let mut out = bib::text(&out.join(" "), false);
+        if !self.jr.is_empty() {
+            out = format!("{out}, {}", bib::text(&self.jr.join(" "), false));
+        }
+        out
+    }
+
     /// The name as `{vv~}{ll}` sets it: "von Neumann".
     pub(crate) fn von_last(&self) -> String {
         let mut tokens = self.von.clone();
@@ -471,6 +484,845 @@ fn raw<'e>(entry: &'e Entry, name: &str) -> Option<&'e str> {
     entry.field(name).filter(|value| !value.trim().is_empty())
 }
 
+const ITALIC: Style = Style {
+    bold: false,
+    italic: true,
+    mono: false,
+    colour: Colour::BLACK,
+};
+
+const MONO: Style = Style {
+    bold: false,
+    italic: false,
+    mono: true,
+    colour: Colour::BLACK,
+};
+
+/// The entry as the `.bst` file of `style` sets it, and the fields it
+/// prints. `extra_label` is whether natbib gives the entry an
+/// `extra.label`.
+pub(crate) fn bibitem(
+    entry: &Entry,
+    style: BibStyle,
+    extra_label: bool,
+) -> (Vec<Inline>, Vec<&'static str>) {
+    let mut bst = Bst {
+        entry,
+        natbib: matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat),
+        extra_label,
+        out: Output::default(),
+        printed: Vec::new(),
+    };
+    // falx reads no `crossref`, so each function takes the branch for
+    // an entry without one
+    match entry.kind.as_str() {
+        "article" => bst.article(),
+        "book" => bst.book(),
+        "booklet" => bst.booklet(),
+        "inbook" => bst.inbook(),
+        "incollection" => bst.incollection(),
+        "inproceedings" | "conference" => bst.inproceedings(),
+        "manual" if bst.natbib => bst.manual_natbib(),
+        "manual" => bst.manual(),
+        "mastersthesis" => bst.thesis("Master's thesis", false),
+        "phdthesis" => bst.thesis("PhD thesis", true),
+        "proceedings" if bst.natbib => bst.proceedings_natbib(),
+        "proceedings" => bst.proceedings(),
+        "techreport" => bst.techreport(),
+        "unpublished" => bst.unpublished(),
+        _ => bst.misc(),
+    }
+    (bst.out.finish(), bst.printed)
+}
+
+/// An entry being set by its `.bst` function.
+struct Bst<'e> {
+    entry: &'e Entry,
+    natbib: bool,
+    extra_label: bool,
+    out: Output,
+    /// The fields the function has printed.
+    printed: Vec<&'static str>,
+}
+
+/// A piece of an entry, as a `.bst` function leaves it for `output`.
+/// `None` is an empty string, which `output` skips.
+type Piece = Option<Vec<Inline>>;
+
+impl<'e> Bst<'e> {
+    fn empty(&self, name: &str) -> bool {
+        raw(self.entry, name).is_none()
+    }
+
+    /// The raw value of a field the entry prints.
+    fn take(&mut self, name: &'static str) -> Option<&'e str> {
+        let value = raw(self.entry, name)?;
+        self.printed.push(name);
+        Some(value)
+    }
+
+    /// A field printed as typed, such as `publisher output`.
+    fn field(&mut self, name: &'static str) -> Piece {
+        self.take(name).map(|value| roman(&bib::text(value, false)))
+    }
+
+    fn emphasize(&mut self, name: &'static str) -> Piece {
+        self.take(name)
+            .map(|value| italic(&bib::text(value, false)))
+    }
+
+    fn output(&mut self, piece: Piece) {
+        self.out.output(piece);
+    }
+
+    fn new_block(&mut self) {
+        self.out.new_block();
+    }
+
+    fn new_sentence(&mut self) {
+        self.out.new_sentence();
+    }
+
+    fn new_block_checkb(&mut self, a: &str, b: &str) {
+        if !(self.empty(a) && self.empty(b)) {
+            self.new_block();
+        }
+    }
+
+    fn new_sentence_checkb(&mut self, a: &str, b: &str) {
+        if !(self.empty(a) && self.empty(b)) {
+            self.new_sentence();
+        }
+    }
+
+    // --- the format functions
+
+    fn format_names(&mut self, name: &'static str) -> Option<String> {
+        let names = names(self.take(name)?);
+        let count = names.len();
+        let mut out = String::new();
+        for (i, name) in names.iter().enumerate() {
+            let t = name.full();
+            if i == 0 {
+                out = t;
+            } else if i + 1 < count {
+                out.push_str(&format!(", {t}"));
+            } else {
+                if count > 2 {
+                    out.push(',');
+                }
+                match name.is_others() {
+                    true => out.push_str(" et al."),
+                    false => out.push_str(&format!(" and {t}")),
+                }
+            }
+        }
+        Some(out)
+    }
+
+    fn format_authors(&mut self) -> Piece {
+        self.format_names("author").map(|names| roman(&names))
+    }
+
+    fn format_editors_text(&mut self) -> Option<String> {
+        let editors = self.format_names("editor")?;
+        // `num.names$` counts `others` as a name
+        match names(raw(self.entry, "editor")?).len() > 1 {
+            true => Some(format!("{editors}, editors")),
+            false => Some(format!("{editors}, editor")),
+        }
+    }
+
+    fn format_editors(&mut self) -> Piece {
+        self.format_editors_text().map(|editors| roman(&editors))
+    }
+
+    /// `format.key` in the natbib styles: the `key` when `name` is empty.
+    fn format_key(&mut self, name: &str) {
+        if self.natbib && self.empty(name) {
+            let key = self.field("key");
+            self.output(key);
+        }
+    }
+
+    fn format_title(&mut self) -> Piece {
+        self.take("title")
+            .map(|title| roman(&bib::text(title, true)))
+    }
+
+    fn format_btitle(&mut self) -> Piece {
+        self.emphasize("title")
+    }
+
+    fn format_date(&mut self) -> Piece {
+        let month = self.take("month").map(|m| bib::text(m, false));
+        let year = self.take("year").map(|y| bib::text(y, false));
+        if !self.natbib {
+            return match (month, year) {
+                (None, None) => None,
+                (Some(month), Some(year)) => Some(roman(&format!("{month} {year}"))),
+                (month, year) => month.or(year).map(|date| roman(&date)),
+            };
+        }
+        // natbib's `format.date` keeps the space after a month with no
+        // year, and appends `extra.label`, which prints nothing
+        let mut date = Vec::new();
+        if let Some(month) = month {
+            date = roman(&month);
+            date.push(Inline::Space);
+        }
+        if let Some(year) = year {
+            date.extend(roman(&year));
+        }
+        Some(date).filter(|date| !date.is_empty() || self.extra_label)
+    }
+
+    fn format_bvolume(&mut self) -> Piece {
+        let volume = bib::text(self.take("volume")?, false);
+        let mut out = roman(&format!("volume {volume}"));
+        if let Some(series) = self.emphasize("series") {
+            out.push(Inline::Space);
+            out.extend(roman("of"));
+            out.push(Inline::Space);
+            out.extend(series);
+        }
+        Some(out)
+    }
+
+    fn format_number_series(&mut self) -> Piece {
+        if !self.empty("volume") {
+            return None;
+        }
+        let Some(number) = self.take("number") else {
+            return self.field("series");
+        };
+        let word = match self.out.mid_sentence() {
+            true => "number",
+            false => "Number",
+        };
+        let mut out = format!("{word} {}", bib::text(number, false));
+        if let Some(series) = self.take("series") {
+            out.push_str(&format!(" in {}", bib::text(series, false)));
+        }
+        Some(roman(&out))
+    }
+
+    fn format_edition(&mut self) -> Piece {
+        let edition = self.take("edition")?;
+        let edition = match self.out.mid_sentence() {
+            true => bib::lower(edition),
+            false => bib::text(edition, true),
+        };
+        Some(roman(&format!("{edition} edition")))
+    }
+
+    fn format_pages_text(&mut self) -> Option<String> {
+        let pages = self.take("pages")?;
+        Some(match multi_page_check(pages) {
+            true => format!("pages {}", bib::text(&n_dashify(pages), false)),
+            false => format!("page {}", bib::text(pages, false)),
+        })
+    }
+
+    fn format_pages(&mut self) -> Piece {
+        self.format_pages_text().map(|pages| roman(&pages))
+    }
+
+    fn format_eid_text(&mut self) -> Option<String> {
+        Some(format!("art. {}", bib::text(self.take("eid")?, false)))
+    }
+
+    /// `format.vol.num.pages`, or with `eid` the natbib
+    /// `format.vol.num.eid`.
+    fn format_vol_num(&mut self, eid: bool) -> Piece {
+        let mut out = self.take("volume").unwrap_or("").to_string();
+        if let Some(number) = self.take("number") {
+            out.push_str(&format!("({number})"));
+        }
+        let last = if eid { "eid" } else { "pages" };
+        if !self.empty(last) {
+            if out.is_empty() {
+                return match eid {
+                    true => self.format_eid_text().map(|eid| roman(&eid)),
+                    false => self.format_pages(),
+                };
+            }
+            out.push(':');
+            match eid {
+                true => out.push_str(self.take("eid").unwrap_or("")),
+                false => out.push_str(&n_dashify(self.take("pages").unwrap_or(""))),
+            }
+        }
+        Some(out)
+            .filter(|out| !out.is_empty())
+            .map(|out| roman(&bib::text(&out, false)))
+    }
+
+    fn format_chapter_pages(&mut self) -> Piece {
+        let Some(chapter) = self.take("chapter") else {
+            return self.format_pages();
+        };
+        let kind = self.take("type").map_or("chapter".into(), bib::lower);
+        let mut out = format!("{kind} {}", bib::text(chapter, false));
+        if let Some(pages) = self.format_pages_text() {
+            out.push_str(&format!(", {pages}"));
+        }
+        Some(roman(&out))
+    }
+
+    fn format_in_ed_booktitle(&mut self) -> Piece {
+        if self.empty("booktitle") {
+            return None;
+        }
+        let mut out = roman("In");
+        if let Some(editors) = self.format_editors_text() {
+            out.push(Inline::Space);
+            out.extend(roman(&format!("{editors},")));
+        }
+        out.push(Inline::Space);
+        out.extend(self.emphasize("booktitle")?);
+        Some(out)
+    }
+
+    fn format_thesis_type(&mut self, default: &str) -> Piece {
+        let kind = match self.take("type") {
+            Some(kind) => bib::text(kind, true),
+            None => bib::text(default, false),
+        };
+        Some(roman(&kind))
+    }
+
+    fn format_tr_number(&mut self) -> Piece {
+        let kind = self.take("type").unwrap_or("Technical Report");
+        Some(roman(&match self.take("number") {
+            Some(number) => bib::text(&format!("{kind} {number}"), false),
+            None => bib::text(kind, true),
+        }))
+    }
+
+    /// `format.isbn`, `format.issn`, `format.doi` and `format.url` in the
+    /// natbib styles, each with its `new.block` and `output`.
+    fn identifiers(&mut self, names: &[&'static str]) {
+        if !self.natbib {
+            return;
+        }
+        for &name in names {
+            let Some(value) = self.take(name) else {
+                continue;
+            };
+            // `\url` and `\doi` set the address as typed, with no
+            // dashes or curled quotes
+            let (label, value, style) = match name {
+                "isbn" => ("ISBN", bib::text(value, false), Style::default()),
+                "issn" => ("ISSN", bib::text(value, false), Style::default()),
+                "doi" => ("doi:", collapse(value), Style::default()),
+                _ => ("URL", collapse(value), MONO),
+            };
+            let mut piece = roman(label);
+            piece.push(Inline::Space);
+            words(&mut piece, &value, style);
+            self.new_block();
+            self.output(Some(piece));
+        }
+    }
+
+    fn note(&mut self) {
+        self.new_block();
+        let note = self.field("note");
+        self.output(note);
+    }
+
+    // --- the entry functions
+
+    fn article(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block();
+        let journal = self.emphasize("journal");
+        self.output(journal);
+        let eid = self.natbib && !self.empty("eid");
+        let volume = self.format_vol_num(eid);
+        self.output(volume);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["issn", "doi", "url"]);
+        self.note();
+    }
+
+    /// The names of a `book` or `inbook`: the authors, or the editors.
+    fn author_or_editors(&mut self) {
+        if self.empty("author") {
+            let editors = self.format_editors();
+            self.output(editors);
+            self.format_key("editor");
+        } else {
+            let authors = self.format_authors();
+            self.output(authors);
+        }
+    }
+
+    fn book(&mut self) {
+        self.author_or_editors();
+        self.new_block();
+        let title = self.format_btitle();
+        self.output(title);
+        let volume = self.format_bvolume();
+        self.output(volume);
+        self.new_block();
+        let series = self.format_number_series();
+        self.output(series);
+        self.new_sentence();
+        self.publisher_address_edition();
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn publisher_address_edition(&mut self) {
+        let publisher = self.field("publisher");
+        self.output(publisher);
+        let address = self.field("address");
+        self.output(address);
+        let edition = self.format_edition();
+        self.output(edition);
+    }
+
+    fn booklet(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block_checkb("howpublished", "address");
+        let howpublished = self.field("howpublished");
+        self.output(howpublished);
+        let address = self.field("address");
+        self.output(address);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn inbook(&mut self) {
+        self.author_or_editors();
+        self.new_block();
+        let title = self.format_btitle();
+        self.output(title);
+        let volume = self.format_bvolume();
+        self.output(volume);
+        let chapter = self.format_chapter_pages();
+        self.output(chapter);
+        self.new_block();
+        let series = self.format_number_series();
+        self.output(series);
+        self.new_sentence();
+        self.publisher_address_edition();
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn incollection(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block();
+        let booktitle = self.format_in_ed_booktitle();
+        self.output(booktitle);
+        let volume = self.format_bvolume();
+        self.output(volume);
+        let series = self.format_number_series();
+        self.output(series);
+        let chapter = self.format_chapter_pages();
+        self.output(chapter);
+        self.new_sentence();
+        self.publisher_address_edition();
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn inproceedings(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block();
+        let booktitle = self.format_in_ed_booktitle();
+        self.output(booktitle);
+        let volume = self.format_bvolume();
+        self.output(volume);
+        let series = self.format_number_series();
+        self.output(series);
+        let pages = self.format_pages();
+        self.output(pages);
+        if self.empty("address") {
+            self.new_sentence_checkb("organization", "publisher");
+            self.organization_publisher();
+            let date = self.format_date();
+            self.output(date);
+        } else {
+            let address = self.field("address");
+            self.output(address);
+            let date = self.format_date();
+            self.output(date);
+            self.new_sentence();
+            self.organization_publisher();
+        }
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn organization_publisher(&mut self) {
+        let organization = self.field("organization");
+        self.output(organization);
+        let publisher = self.field("publisher");
+        self.output(publisher);
+    }
+
+    fn manual(&mut self) {
+        if self.empty("author") {
+            if !self.empty("organization") {
+                let organization = self.field("organization");
+                self.output(organization);
+                let address = self.field("address");
+                self.output(address);
+            }
+        } else {
+            let authors = self.format_authors();
+            self.output(authors);
+        }
+        self.new_block();
+        let title = self.format_btitle();
+        self.output(title);
+        if self.empty("author") {
+            if self.empty("organization") {
+                if !self.empty("address") {
+                    self.new_block();
+                }
+                let address = self.field("address");
+                self.output(address);
+            }
+        } else {
+            self.new_block_checkb("organization", "address");
+            let organization = self.field("organization");
+            self.output(organization);
+            let address = self.field("address");
+            self.output(address);
+        }
+        let edition = self.format_edition();
+        self.output(edition);
+        let date = self.format_date();
+        self.output(date);
+        self.note();
+    }
+
+    fn manual_natbib(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_btitle();
+        self.output(title);
+        self.new_block_checkb("organization", "address");
+        let organization = self.field("organization");
+        self.output(organization);
+        let address = self.field("address");
+        self.output(address);
+        let edition = self.format_edition();
+        self.output(edition);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["url"]);
+        self.note();
+    }
+
+    /// `mastersthesis`, or with `btitle` `phdthesis`.
+    fn thesis(&mut self, kind: &str, btitle: bool) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = match btitle {
+            true => self.format_btitle(),
+            false => self.format_title(),
+        };
+        self.output(title);
+        self.new_block();
+        let kind = self.format_thesis_type(kind);
+        self.output(kind);
+        let school = self.field("school");
+        self.output(school);
+        let address = self.field("address");
+        self.output(address);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["url"]);
+        self.note();
+    }
+
+    fn misc(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block_checkb("title", "howpublished");
+        let title = self.format_title();
+        self.output(title);
+        if !self.empty("howpublished") {
+            self.new_block();
+        }
+        let howpublished = self.field("howpublished");
+        self.output(howpublished);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["issn", "url"]);
+        self.note();
+    }
+
+    fn proceedings(&mut self) {
+        if self.empty("editor") {
+            let organization = self.field("organization");
+            self.output(organization);
+        } else {
+            let editors = self.format_editors();
+            self.output(editors);
+        }
+        self.new_block();
+        self.btitle_volume_series();
+        if self.empty("address") {
+            if self.empty("editor") {
+                if !self.empty("publisher") {
+                    self.new_sentence();
+                }
+            } else {
+                self.new_sentence_checkb("organization", "publisher");
+                let organization = self.field("organization");
+                self.output(organization);
+            }
+            let publisher = self.field("publisher");
+            self.output(publisher);
+            let date = self.format_date();
+            self.output(date);
+        } else {
+            let address = self.field("address");
+            self.output(address);
+            let date = self.format_date();
+            self.output(date);
+            self.new_sentence();
+            if !self.empty("editor") {
+                let organization = self.field("organization");
+                self.output(organization);
+            }
+            let publisher = self.field("publisher");
+            self.output(publisher);
+        }
+        self.note();
+    }
+
+    fn btitle_volume_series(&mut self) {
+        let title = self.format_btitle();
+        self.output(title);
+        let volume = self.format_bvolume();
+        self.output(volume);
+        let series = self.format_number_series();
+        self.output(series);
+    }
+
+    fn proceedings_natbib(&mut self) {
+        let editors = self.format_editors();
+        self.output(editors);
+        self.format_key("editor");
+        self.new_block();
+        self.btitle_volume_series();
+        let address = self.field("address");
+        self.output(address);
+        let date = self.format_date();
+        self.output(date);
+        self.new_sentence();
+        self.organization_publisher();
+        self.identifiers(&["isbn", "doi", "url"]);
+        self.note();
+    }
+
+    fn techreport(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block();
+        let number = self.format_tr_number();
+        self.output(number);
+        let institution = self.field("institution");
+        self.output(institution);
+        let address = self.field("address");
+        self.output(address);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["url"]);
+        self.note();
+    }
+
+    fn unpublished(&mut self) {
+        let authors = self.format_authors();
+        self.output(authors);
+        self.format_key("author");
+        self.new_block();
+        let title = self.format_title();
+        self.output(title);
+        self.new_block();
+        let note = self.field("note");
+        self.output(note);
+        let date = self.format_date();
+        self.output(date);
+        self.identifiers(&["url"]);
+    }
+}
+
+/// `multi.page.check`: whether `pages` names more than one page.
+fn multi_page_check(pages: &str) -> bool {
+    pages.contains(['-', ',', '+'])
+}
+
+/// `n.dashify`: a single `-` as `--`, and longer runs as typed.
+fn n_dashify(pages: &str) -> String {
+    let mut out = String::new();
+    let mut chars = pages.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '-' {
+            out.push(c);
+            continue;
+        }
+        if chars.peek() != Some(&'-') {
+            out.push_str("--");
+            continue;
+        }
+        out.push('-');
+        while chars.peek() == Some(&'-') {
+            out.push(chars.next().unwrap_or('-'));
+        }
+    }
+    out
+}
+
+fn collapse(value: &str) -> String {
+    value.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Where the next piece of an entry goes, as `output.state` in the
+/// `.bst` files.
+#[derive(Default, PartialEq)]
+enum State {
+    #[default]
+    BeforeAll,
+    MidSentence,
+    AfterSentence,
+    AfterBlock,
+}
+
+/// An entry set a piece at a time, as the `.bst` files' `output`,
+/// `new.block` and `new.sentence` set it.
+#[derive(Default)]
+struct Output {
+    inlines: Vec<Inline>,
+    state: State,
+}
+
+impl Output {
+    /// Add `piece` after a comma, or after a period at the end of a
+    /// sentence or a block. `None` adds nothing. A piece that prints
+    /// nothing still adds the comma or the period.
+    fn output(&mut self, piece: Piece) {
+        let Some(piece) = piece else {
+            return;
+        };
+        match self.state {
+            State::BeforeAll => {}
+            State::MidSentence => {
+                self.inlines
+                    .push(Inline::Text(",".into(), Style::default(), 0..0));
+                self.inlines.push(Inline::Space);
+            }
+            State::AfterSentence | State::AfterBlock => {
+                end_sentence(&mut self.inlines);
+                self.inlines.push(Inline::Space);
+            }
+        }
+        self.inlines.extend(piece);
+        self.state = State::MidSentence;
+    }
+
+    fn new_block(&mut self) {
+        if self.state != State::BeforeAll {
+            self.state = State::AfterBlock;
+        }
+    }
+
+    fn new_sentence(&mut self) {
+        if self.state == State::MidSentence {
+            self.state = State::AfterSentence;
+        }
+    }
+
+    fn mid_sentence(&self) -> bool {
+        self.state == State::MidSentence
+    }
+
+    fn finish(mut self) -> Vec<Inline> {
+        if self.state != State::BeforeAll {
+            end_sentence(&mut self.inlines);
+        }
+        self.inlines
+    }
+}
+
+fn roman(text: &str) -> Vec<Inline> {
+    let mut out = Vec::new();
+    words(&mut out, text, Style::default());
+    out
+}
+
+fn italic(text: &str) -> Vec<Inline> {
+    let mut out = Vec::new();
+    words(&mut out, text, ITALIC);
+    out
+}
+
+/// Words with a space between each, in one style.
+fn words(out: &mut Vec<Inline>, text: &str, style: Style) {
+    for (i, word) in text.split(' ').filter(|w| !w.is_empty()).enumerate() {
+        if i > 0 {
+            out.push(Inline::Space);
+        }
+        out.push(Inline::Text(word.to_string(), style, 0..0));
+    }
+}
+
+/// `add.period$`: a period unless the text ends with one, or with `?`
+/// or `!`.
+fn end_sentence(section: &mut Vec<Inline>) {
+    match section.last_mut() {
+        Some(Inline::Text(text, ..)) if text.ends_with(['.', '?', '!']) => {}
+        Some(Inline::Text(text, ..)) => text.push('.'),
+        _ => section.push(Inline::Text(".".into(), Style::default(), 0..0)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -541,6 +1393,14 @@ mod tests {
             sort_format_names("A B and others", Some("1990")),
             "b  a   zzzzz"
         );
+    }
+
+    #[test]
+    fn pages_dashes_and_counts() {
+        assert_eq!(n_dashify("1-5"), "1--5");
+        assert_eq!(n_dashify("1--5, 7---9"), "1--5, 7---9");
+        assert!(multi_page_check("3,5") && multi_page_check("5+") && multi_page_check("1-2"));
+        assert!(!multi_page_check("e123"));
     }
 
     #[test]

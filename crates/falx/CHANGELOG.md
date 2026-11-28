@@ -288,6 +288,31 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - falx splits a name into given names, a "von" part and a last name as
   bibtex does. `\citet` names "Jean de La Fontaine" as "de La
   Fontaine", as natbib does. falx used to give "Fontaine".
+- The reference list follows the entry functions of the four styles for
+  every entry type. An `article`, `inproceedings`, `booklet`,
+  `mastersthesis` or `phdthesis` with no author prints no names. falx
+  used to print the editors there.
+- An `inproceedings` or `conference` names its editors after "In", as
+  in "In Ann Smith, editor, Big Book". It prints `volume`, `series` and
+  `number`, and starts a new sentence before `organization` and
+  `publisher`.
+- A `book` prints its `volume`, `series` and `number`.
+- A `booklet` prints its `address`. It no longer prints a `publisher`,
+  a `journal` or a volume, which the styles leave out.
+- `pages` reads "pages" when it holds a `-`, a `,` or a `+`, and a
+  single `-` in it becomes a dash. An `article` with `pages` and no
+  `volume` or `number` reads "pages 7–9", as the styles set it.
+- Under `plainnat` and `unsrtnat`, an entry with no author prints its
+  `key` in place of the names, and an `article` prints its `eid`. When
+  two entries share natbib's label, an empty date still prints its
+  comma and period, as in "Same, .".
+- The reference list no longer reads a `date` field when `year` is
+  missing. The four styles read only `year`.
+- A sentence-case title keeps the case of a letter after a colon only
+  when white space separates the two, as bibtex does. It lowers an
+  accented letter written as `\'E` or `{\'E}` anywhere but at the
+  start. An `edition` in mid-sentence is lower case after a colon too,
+  as in "second: revised edition".
 
 ## [0.1.0] - 2026-11-24
 

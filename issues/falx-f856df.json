@@ -3,26 +3,29 @@
   "title": "A centred paragraph that wraps breaks its lines elsewhere than pdflatex",
   "body": "`layout::lines::optimum` keeps, for each fitness class, the best break found so far among the active nodes. `consider` replaces the kept one only when a new total is strictly smaller (`total < d`), so among equal totals the earliest active node stays.\n\nIn a centred or ragged line, `\\leftskip` and `\\rightskip` stretch by 1fil, so every feasible line has badness 0 and many breaks tie. pdflatex then sets the first line as long as it fits. falx sets it as short as the tie allows. The title \"Letter them from walk over farmland wet visit wrote quiet walk spreads\" at `\\LARGE` across a 452pt two-column A4 title breaks as below.\n\n```text\npdflatex: Letter them from walk over farmland wet visit wrote quiet walk / spreads\nfalx:     Letter them / from walk over farmland wet visit wrote quiet walk spreads\n```\n\nThis shows wherever a centred paragraph wraps: a `\\maketitle` title in one column or two, a `center` environment and a caption over two lines. Found while comparing two-column documents for falx-cc4819, whose generated titles were cut to five words to keep it out of the comparison.\n\n## Proposal\n\nKeep the later active node on a tie, as tex.web's `try_break` does with `d <= minimal_demerits[fit_class]`. This needs checking against tex.web before it lands, and against the one-column comparison documents, since justified paragraphs can tie too.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:29:30.892039275Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T20:31:41.995064359Z",
-  "updated_at": "2026-11-28T22:14:30.892039275Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T22:17:08.114450674Z",
+  "closed_at": "2026-11-28T22:17:08.114450674Z",
+  "close_reason": "faa83db makes layout::lines::consider keep the later node on equal demerits, as tex.web's try_break does. tests/pages.rs pins a centred paragraph in a two-column column. The issue's \\LARGE title still breaks one word early because falx's scaled 10pt design is wider than cmr17, which falx-56124d covers.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "d5b5f27",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "faa83db",
+      "branch": "dev"
+    }
   }
 }

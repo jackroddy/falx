@@ -770,7 +770,6 @@ impl Builder {
     }
 
     fn define_colour(&mut self, c: &Command<'_>) -> Result<(), Error> {
-        self.needs(Some("xcolor"), "\\definecolor", &c.span)?;
         let (name, model, spec) = (required(c, 0), required(c, 1), required(c, 2));
         let colour = Colour::define(model.raw().trim(), spec.raw().trim())
             .map_err(|message| Error::new(message, spec.span()))?;
@@ -787,37 +786,6 @@ impl Builder {
             None => Colour::parse(spec_text, &self.colours),
         }
         .map_err(|message| Error::new(message, spec.span()))
-    }
-
-    /// Check that the packages the formula's commands need are loaded.
-    fn check_math(&self, formula: &Formula) -> Result<(), Error> {
-        let source = &formula.source;
-        let mut chars = source.char_indices();
-        while let Some((at, c)) = chars.next() {
-            if c != '\\' {
-                continue;
-            }
-            let name: String = source[at + 1..]
-                .chars()
-                .take_while(char::is_ascii_alphabetic)
-                .collect();
-            if name.is_empty() {
-                // `\\`, `\{` and the like name no package
-                chars.next();
-            } else if let Some(package) = math::package(&name) {
-                let span = formula.start + at..formula.start + at + 1 + name.len();
-                self.needs(Some(package), &format!("\\{name}"), &span)?;
-            } else if name == "begin"
-                && let Some(rest) = source[at + 6..].trim_start().strip_prefix('{')
-                && let Some(environment) = rest.split('}').next()
-                && let Some(package) = math::environment_package(environment.trim())
-            {
-                let span = formula.start + at..formula.start + at + 6;
-                let what = format!("\\begin{{{}}}", environment.trim());
-                self.needs(Some(package), &what, &span)?;
-            }
-        }
-        Ok(())
     }
 
     fn meta(&mut self, c: &Command<'_>) -> Result<(), Error> {
@@ -850,24 +818,6 @@ impl Builder {
                 .entry((kind, self.current.clone()))
                 .or_default()
                 .push(key.to_string());
-        }
-    }
-
-    fn needs(&self, package: Option<&str>, what: &str, span: &Span) -> Result<(), Error> {
-        let Some(package) = package else {
-            return Ok(());
-        };
-        let loaded = self
-            .packages
-            .iter()
-            .any(|p| p == package || (package == "url" && p == "hyperref"));
-        if loaded {
-            Ok(())
-        } else {
-            Err(Error::new(
-                format!("`{what}` needs `\\usepackage{{{package}}}`"),
-                span.clone(),
-            ))
         }
     }
 
@@ -930,9 +880,6 @@ impl Builder {
                 ));
             }
         };
-        if matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat) {
-            self.needs(Some("natbib"), style.name(), &c.span)?;
-        }
         self.bib_style = Some(style);
         Ok(())
     }
@@ -1035,7 +982,6 @@ impl Builder {
             source: m.formula.clone(),
             start: m.formula_start,
         };
-        self.check_math(&formula)?;
         let number = numbered.then(|| {
             self.equations += 1;
             self.current = self.equations.to_string();
@@ -1068,7 +1014,6 @@ impl Builder {
             let start = m.formula_start + range.start;
             let off = blank_commands(&mut source, &["\\nonumber", "\\notag"]);
             let formula = Formula { source, start };
-            self.check_math(&formula)?;
             let labels: Vec<&Label<'_>> = m
                 .labels
                 .iter()
@@ -1106,12 +1051,6 @@ impl Builder {
     }
 
     fn environment(&mut self, e: &Environment<'_>, style: Style) -> Result<Block, Error> {
-        let signature = lang::environment(e.name).expect("the parser checked the name");
-        self.needs(
-            signature.package,
-            &format!("\\begin{{{}}}", e.name),
-            &e.span,
-        )?;
         let nodes = match &e.body {
             Body::Math(m) if matches!(e.name, "align" | "align*" | "gather" | "gather*") => {
                 return self.align(m, e.name);
@@ -1241,17 +1180,12 @@ impl Builder {
                     gap = between;
                     continue;
                 }
-                Node::Command(c) if c.name == "includegraphics" => {
-                    self.needs(Some("graphicx"), "\\includegraphics", &c.span)?;
-                    Panel::image(image(c)?)
-                }
+                Node::Command(c) if c.name == "includegraphics" => Panel::image(image(c)?),
                 Node::Environment(e) if e.name == "tabular" => Panel {
                     content: vec![Block::Tabular(self.tabular(e)?)],
                     ..Panel::loose()
                 },
                 Node::Environment(e) if e.name == "minipage" || e.name == "subfigure" => {
-                    let package = lang::environment(e.name).and_then(|s| s.package);
-                    self.needs(package, "\\begin{subfigure}", &e.span)?;
                     let letter = char::from(b'a' + subfigures % 26);
                     if e.name == "subfigure" {
                         subfigures += 1;
@@ -1354,7 +1288,6 @@ impl Builder {
             match c.name {
                 "centering" => panel.centered = true,
                 "includegraphics" => {
-                    self.needs(Some("graphicx"), "\\includegraphics", &c.span)?;
                     panel.content.push(Block::Image(image(c)?));
                 }
                 "caption" if subfigure => {
@@ -1483,8 +1416,6 @@ impl Builder {
                     multi = Some(c);
                 }
                 Node::Command(c) if is_rule(c.name) => {
-                    let package = lang::command(c.name).and_then(|s| s.package);
-                    self.needs(package, &format!("\\{}", c.name), &c.span)?;
                     if in_cell || !cells.is_empty() {
                         return Err(Error::new(
                             format!("`\\{}` goes at the start of a row", c.name),
@@ -1583,7 +1514,6 @@ impl Builder {
         for node in nodes {
             match node {
                 Node::Command(c) if c.name == "color" => {
-                    self.needs(Some("xcolor"), "\\color", &c.span)?;
                     style.colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
                 }
                 node => self.inline(node, style, out)?,
@@ -1620,7 +1550,6 @@ impl Builder {
                     source: m.formula.clone(),
                     start: m.formula_start,
                 };
-                self.check_math(&formula)?;
                 out.push(Inline::Math(formula, style.colour));
             }
             Node::Command(c) => self.inline_command(c, style, out)?,
@@ -1640,8 +1569,6 @@ impl Builder {
         style: Style,
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
-        let signature = lang::command(c.name).expect("the parser checked the name");
-        self.needs(signature.package, &format!("\\{}", c.name), &c.span)?;
         let styled = match c.name {
             "emph" => Some(Style {
                 italic: !style.italic,
@@ -1752,7 +1679,6 @@ impl Builder {
                     source: arg.raw().to_string(),
                     start: arg.span().start + 1,
                 };
-                self.check_math(&formula)?;
                 out.push(Inline::Math(formula, style.colour));
                 return Ok(());
             }
@@ -1808,12 +1734,6 @@ impl Builder {
             Ok((!text.is_empty()).then(|| text.to_string()))
         };
         let (before, after) = (note(before)?, note(after)?);
-        if before.is_some() && !self.packages.iter().any(|p| p == "natbib") {
-            return Err(Error::new(
-                "a note before a citation needs `\\usepackage{natbib}`",
-                c.span.clone(),
-            ));
-        }
         Ok(Citation {
             keys,
             kind,
@@ -2494,10 +2414,18 @@ mod tests {
             error("\\begin{figure}\\hfill\\hfill\\includegraphics{a.png}\\end{figure}")
                 .contains("one space command")
         );
-        let source = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\
-                      \\begin{figure}\\begin{subfigure}{1cm}\\end{subfigure}\\end{figure}\n\\end{document}";
-        let error = build(source, "today").expect_err("an error");
-        assert!(error.message.contains("usepackage{subcaption}"));
+    }
+
+    #[test]
+    fn a_command_falx_knows_needs_no_usepackage() {
+        let source = "\\documentclass{article}\n\\definecolor{c}{HTML}{000000}\n\\begin{document}\n\
+                      \\begin{align}a\\label{e}\\end{align}\n\\eqref{e} \\citep{a} \\cite[see][p]{a}\n\
+                      \\textcolor{red}{a} $\\upalpha \\mathbb{R} \\text{b}$ \\url{https://example.org}\n\
+                      \\[\\begin{cases}a\\end{cases}\\]\n\
+                      \\begin{tabular}{l}\\toprule a\\end{tabular}\n\
+                      \\begin{figure}\\begin{subfigure}{1cm}\\includegraphics{a.png}\\end{subfigure}\\end{figure}\n\
+                      \\bibliographystyle{plainnat}\n\\end{document}";
+        build(source, "today").unwrap_or_else(|e| panic!("{}", e.display(source)));
     }
 
     #[test]
@@ -2641,7 +2569,7 @@ mod tests {
     }
 
     #[test]
-    fn labels_and_packages_of_alignments_are_checked() {
+    fn labels_of_alignments_are_checked() {
         let body = |env: &str, row: &str| {
             format!(
                 "\\documentclass{{article}}\n\\usepackage{{amsmath}}\n\\begin{{document}}\n\\begin{{{env}}}{row}\\end{{{env}}}\\end{{document}}"
@@ -2651,12 +2579,6 @@ mod tests {
             error(&body("align*", "a \\label{x}")).contains("a `\\label` needs a numbered row")
         );
         assert!(error(&body("align", "a \\nonumber \\label{x}")).contains("needs a numbered row"));
-        let plain = "\\documentclass{article}\n\\begin{document}\n\\begin{align}a\\end{align}\\end{document}";
-        assert!(error(plain).contains("`\\begin{align}` needs `\\usepackage{amsmath}`"));
-        let cases = "\\documentclass{article}\n\\begin{document}\n\\[\\begin{cases}a\\end{cases}\\]\\end{document}";
-        assert!(error(cases).contains("`\\begin{cases}` needs `\\usepackage{amsmath}`"));
-        let array = "\\documentclass{article}\n\\begin{document}\n\\[\\begin{array}{c}a\\end{array}\\]\\end{document}";
-        assert!(build(array, "today").is_ok());
     }
 
     #[test]
@@ -2745,10 +2667,6 @@ mod tests {
             format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
         };
         assert_eq!(
-            error(&body("\\citep{a}")),
-            "1:40: `\\citep` needs `\\usepackage{natbib}`"
-        );
-        assert_eq!(
             error(&body("\\cite{a,,b}")),
             "1:40: a citation names a key between commas"
         );
@@ -2763,10 +2681,6 @@ mod tests {
         assert_eq!(
             error(&body("\\bibliographystyle{ieee}")),
             "1:58: falx knows the bibliography styles `plain`, `unsrt`, `plainnat` and `unsrtnat`, not `ieee`"
-        );
-        assert_eq!(
-            error(&body("\\cite[see][p]{a}")),
-            "1:40: a note before a citation needs `\\usepackage{natbib}`"
         );
     }
 
@@ -2977,12 +2891,6 @@ mod tests {
             "2:30: a table needs a `tabular`"
         );
         assert_eq!(
-            error(
-                "\\documentclass{article}\\begin{document}\\begin{tabular}{l}\\toprule a\\end{tabular}\\end{document}"
-            ),
-            "1:58: `\\toprule` needs `\\usepackage{booktabs}`"
-        );
-        assert_eq!(
             table_error("\\hline"),
             "2:17: `\\hline` does not belong inside a line of text"
         );
@@ -3127,32 +3035,6 @@ mod tests {
             message("\\definecolor{c}{HTML}{12} a"),
             "5:22: `12` is not six hex digits"
         );
-        assert_eq!(
-            error("\\documentclass{article}\\begin{document}\\textcolor{red}{a}\\end{document}"),
-            "1:40: `\\textcolor` needs `\\usepackage{xcolor}`"
-        );
-        assert_eq!(
-            error("\\documentclass{article}\\definecolor{a}{HTML}{000000}"),
-            "1:24: `\\definecolor` needs `\\usepackage{xcolor}`"
-        );
-    }
-
-    #[test]
-    fn upgreek_commands_need_their_package() {
-        let source = "\\documentclass{article}\\begin{document}$\\upalpha$\\end{document}";
-        assert_eq!(
-            error(source),
-            "1:41: `\\upalpha` needs `\\usepackage{upgreek}`"
-        );
-        let source =
-            "\\documentclass{article}\\begin{document}\\[x \\\\ \\Upgamma\\]\\end{document}";
-        assert_eq!(
-            error(source),
-            "1:47: `\\Upgamma` needs `\\usepackage{upgreek}`"
-        );
-        coloured("$\\upalpha + \\Upomega$\n\n\\[\\upbeta\\]");
-        // `\\` before a name is a line break and then text
-        doc("$a \\\\ upalpha \\mathrm R$");
     }
 
     #[test]
@@ -3187,10 +3069,6 @@ mod tests {
         assert_eq!(
             error("\\documentclass{article}\\usepackage{tikz}"),
             "1:35: falx does not implement the package `tikz`"
-        );
-        assert_eq!(
-            error("\\documentclass{article}\\begin{document}\\eqref{x}\\end{document}"),
-            "1:40: `\\eqref` needs `\\usepackage{amsmath}`"
         );
         assert_eq!(
             error("\\documentclass{article}\\begin{document}\\ref{x}\\end{document}"),

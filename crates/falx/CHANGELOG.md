@@ -24,8 +24,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `Vmatrix`, `cases`, `aligned`, `split` and `gathered`, with `&` between
   cells and `\\` between rows. An array is centered on the math axis and
   set with `\arraycolsep` of 5pt. The brace of `cases` and the
-  delimiters of the matrices grow to the content. Everything but `array`
-  needs `\usepackage{amsmath}`. `math::Nucleus::Array` holds one.
+  delimiters of the matrices grow to the content.
+  `math::Nucleus::Array` holds one.
 - `align`, `align*`, `gather` and `gather*` displays. A row of an
   `align` is pairs of right and left aligned columns, and the pairs
   share the free space of the line as amsmath's do. Each row is numbered
@@ -44,8 +44,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   in math.
 - `\limits` now stacks the scripts of an operator in text style too, as
   TeX does. `math::Limits` replaces the `limits` flag of an atom.
-- Citations. `\cite`, and with `\usepackage{natbib}` `\citep` and
-  `\citet` with notes such as `\citep[see][p.~3]{key}`, are an
+- Citations. `\cite`, `\citep` and `\citet` with notes such as `\citep[see][p.~3]{key}`, are an
   `Inline::Cite`. `\bibliographystyle{plain|unsrt|plainnat|unsrtnat}`
   and `\bibliography{files}` make a `Block::Bibliography`.
   `Document::bibliographies` lists the `.bib` files, and the program
@@ -102,7 +101,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   a `\definecolor` for each colour that is not an xcolor name. It loads
   xcolor only when a colour is used.
 - Upright Greek from upgreek, `\upalpha` to `\upomega` and `\Upalpha`
-  to `\Upomega`. falx rejects them without `\usepackage{upgreek}`.
+  to `\Upomega`.
 - Math commands `\mathsf`, `\mathtt`, `\boldsymbol`, `\textrm`, `\textbf`,
   `\textit` and `\texttt` in text faces, `\bmod`, `\mod` and `\pmod`.
 - `math::package`, `math::command_for` and `math::typed_message`.
@@ -151,6 +150,15 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   package of each command and environment in it. `\mathbb` loads
   amssymb, and `\text`, `\operatorname`, `\boldsymbol` and the other
   amsmath commands load amsmath.
+- falx reads every command and environment it knows without the
+  `\usepackage` that LaTeX needs for it, such as `\textcolor` without
+  xcolor or `\citep` without natbib. `\usepackage` still accepts only
+  the packages falx knows.
+
+### Removed
+
+- The `package` field of `lang::Signature` and
+  `lang::EnvironmentSignature`.
 
 ## [0.1.0] - 2026-11-24
 

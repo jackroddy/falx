@@ -22,6 +22,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   command to write instead.
 - `falx latex` loads the packages its output uses and no others. A
   package the source loads that the output does not use is left out.
+- `falx check` and `falx render` accept a command falx knows without
+  the `\usepackage` that LaTeX needs for it.
 
 ## [0.1.0] - 2026-11-24
 

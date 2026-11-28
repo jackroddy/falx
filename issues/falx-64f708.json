@@ -3,26 +3,29 @@
   "title": "Alignment rows keep a fixed strut where TeX measures their boxes",
   "body": "Commit 5b59a3d made a line of text as tall and deep as its glyphs. Rows of an `align` or `gather` still take a fixed height of 0.7em and depth of 0.3em, because nobody has measured amsmath's rows against pdflatex. A TODO comment marks the place, and it goes with the fix.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T21:53:39.232153806Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:13:16.11847576Z",
-  "updated_at": "2026-11-28T21:38:39.232153806Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T21:42:12.745932966Z",
+  "closed_at": "2026-11-28T21:42:12.745932966Z",
+  "close_reason": "Commit fe1319c sets each row of an align or gather as a line of its own, a \\jot further apart than the \\baselineskip with no break between, as amsmath does, and removes the TODO. tests/align.rs pins a page of alignments to pdflatex's baselines within 0.05pt.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "2e71940",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "fe1319c",
+      "branch": "dev"
+    }
   }
 }

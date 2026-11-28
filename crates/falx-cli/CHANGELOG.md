@@ -7,11 +7,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
-### Fixed
-
-- `falx latex` loads natbib with `numbers`, so pdflatex sets numbered
-  citations under `plainnat` and `unsrtnat` as falx does.
-
 ### Added
 
 - `falx check` and `falx render` read the `.bib` files that
@@ -42,6 +37,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `falx check` and `falx render` reject a character in a printed field
   of a cited entry when they reject it in a paragraph. The message names
   the `.bib` file, line and column.
+
+### Fixed
+
+- `falx latex` loads natbib with `numbers`, so pdflatex sets numbered
+  citations under `plainnat` and `unsrtnat` as falx does.
 
 ## [0.1.0] - 2026-11-24
 

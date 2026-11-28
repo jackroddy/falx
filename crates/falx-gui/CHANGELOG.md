@@ -7,25 +7,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
-### Fixed
-
-- The window no longer freezes on each edit. A thread of its own loads
-  the document, and the pages stay on screen until the new ones are
-  ready. Three more threads draw the pages near the view. A page that
-  an edit leaves drawing the same keeps its pixels, whatever happens to
-  the source offsets above it. An image file that has not changed is
-  not read or decoded again. On a 52-page paper an edit used to hold
-  the window for about 140 ms. The window now only lays the finished
-  pages into the view.
-- The neovim plugin closes its view when the viewer exits, and reports
-  a failed exit with its status and the last lines the viewer wrote to
-  stderr. It used to miss the exit, and every cursor move then raised an
-  error from the closed channel.
-- The viewer draws only the pages in or near the view, and draws no
-  page more than 8192 pixels on a side. It used to draw every page at
-  the current zoom, which ran out of memory or past the texture limit on
-  a long document zoomed in, and crashed.
-
 ### Added
 
 - Open… and Pages are commands in una's command palette as well as
@@ -64,6 +45,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   pages, with each page's number under it. A click on one scrolls the
   view to that page. The page that fills most of the view has the
   theme's selection colour behind it. The sidebar starts hidden.
+- The viewer reads the `.bib` files that `\bibliography` names, next to
+  the document, and sets citations and the reference list. A missing
+  file is an error at the `\bibliography`.
 
 ### Changed
 
@@ -71,10 +55,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   half a view to each side. A scroll pans across it, and lays the pages
   out again only when the view nears its edge. Before, every scroll laid
   out the pages again.
-- A zoom keeps the part of the page under the pointer in place, or the
-  middle of the view for Ctrl+= and Ctrl+-. Before, the pages grew or
-  shrank under a fixed scroll offset, so Ctrl+wheel seemed to scroll as
-  well as zoom.
 - The viewer draws its window with una in place of eframe and egui. Its
   colours and font come from una's theme and settings files.
 - Zoom in, Zoom out and Fit width are commands on Ctrl+=, Ctrl+- and
@@ -97,18 +77,35 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   cannot set, such as `α`. The message gives the command to write
   instead.
 
-### Added
-
-- The viewer reads the `.bib` files that `\bibliography` names, next to
-  the document, and sets citations and the reference list. A missing
-  file is an error at the `\bibliography`.
-
 ### Removed
 
 - The dependency on `rfd`, which drew the open dialog.
 - The dependency on `libc`. At the end of stdin, `falx-gui --stdio`
   closes its window through una. It used to end its process at once,
   because una ran no frame while the compositor hid the window.
+
+### Fixed
+
+- The window no longer freezes on each edit. A thread of its own loads
+  the document, and the pages stay on screen until the new ones are
+  ready. Three more threads draw the pages near the view. A page that
+  an edit leaves drawing the same keeps its pixels, whatever happens to
+  the source offsets above it. An image file that has not changed is
+  not read or decoded again. On a 52-page paper an edit used to hold
+  the window for about 140 ms. The window now only lays the finished
+  pages into the view.
+- The neovim plugin closes its view when the viewer exits, and reports
+  a failed exit with its status and the last lines the viewer wrote to
+  stderr. It used to miss the exit, and every cursor move then raised an
+  error from the closed channel.
+- The viewer draws only the pages in or near the view, and draws no
+  page more than 8192 pixels on a side. It used to draw every page at
+  the current zoom, which ran out of memory or past the texture limit on
+  a long document zoomed in, and crashed.
+- A zoom keeps the part of the page under the pointer in place, or the
+  middle of the view for Ctrl+= and Ctrl+-. Before, the pages grew or
+  shrank under a fixed scroll offset, so Ctrl+wheel seemed to scroll as
+  well as zoom.
 
 ## [0.1.0] - 2026-11-24
 

@@ -13,76 +13,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   It ignores byte spans. It compares each formula trimmed and
   with its typed characters as commands. `Document::normalised` returns
   the form it compares.
-
-### Changed
-
-- `\today` and the date `\maketitle` sets when there is no `\date`
-  build words and spaces, as typed text does. They built one text with
-  its spaces inside.
-- `\citet` is an error unless `\bibliographystyle` names `plainnat` or
-  `unsrtnat`. Under `plain` and `unsrt`, pdflatex sets it as
-  "(author?) [1]". The citations example uses `plainnat`.
-- The LaTeX writer writes a length in `bp` with all the digits it needs
-  to read back unchanged. It used to round to three decimals.
-- The reader takes a length in `bp` as exactly that many PDF points.
-- `cite::resolve` refuses a character in a field that the reference list
-  prints for a cited entry when the reader refuses it in a paragraph.
-  The error is at the `\bibliography` and names the `.bib` file, line
-  and column. Uncited entries and fields the list does not print, such
-  as `doi` and `abstract`, go unchecked.
-- `bib::Entry::fields` holds `bib::Field` values in place of name and
-  value pairs. A `Field` records where each piece of its value starts in
-  the `.bib` file. `doc::Bibitem` has a new field, `greek`.
-
-### Removed
-
-- `PartialEq` on `Document`. Use `Document::same_as`.
-- `latex::Profile`. `latex::write` takes the document alone and writes
-  the package form: `\eqref`, `\url`, `\citep` and `\citet`.
-
-### Fixed
-
-- `latex::write` loads natbib with `numbers`, so pdflatex sets numbered
-  citations under `plainnat` and `unsrtnat` as falx does. It set them
-  author-year before.
-- Text after floats that fill the top of a page goes to the next page.
-  It used to be set below the text block, over the page number.
-- A blank line between a heading and its first paragraph no longer
-  indents that paragraph. LaTeX leaves it unindented either way.
-- In a formula, the reader accepts the typed characters of a paragraph,
-  such as `é` and `·`, inside `\text`, `\textrm`, `\textbf`, `\textit`
-  and `\texttt`. The LaTeX writer leaves them as typed.
-- The reader refuses in a citation note the typed characters it refuses
-  in a paragraph. pdflatex could not compile a note with `&`, `#`, `^` or
-  `_`. A `%` there started a comment.
-- The LaTeX writer declares each Greek letter typed in a printed field
-  of a cited entry. pdflatex used to stop on such a letter once bibtex
-  copied it into the `.bbl`.
-- The reader refuses a typed `―` (U+2015), `⁎`, `◯`, `⟨`, `⟩`, `〈`
-  (U+2329) or `〉` (U+232A) in text. falx's text faces have no glyph for
-  them, so falx accepted them and could not draw them.
-- A sentence-case bibliography style lowercases only ASCII letters in a
-  title, as bibtex does. A typed `Ω` used to become `ω`.
-- The reference list gives each author's given names in full and a
-  `Jr` part after the last name, as `plain`, `unsrt`, `plainnat` and
-  `unsrtnat` do: "Temple F Smith". It used to give initials, "T. F.
-  Smith", and drop the `Jr`.
-- The reference list puts ", editor" or ", editors" after the names of
-  a book that has editors and no author, as the four styles do.
-- The reference list sets a book's `edition` in lower case after the
-  publisher or address, "second edition", as the four styles do. At the
-  start of a sentence it sets the edition in sentence case. falx used to
-  print the field as typed.
-- The reference list sets a `phdthesis` title in italic with its case as
-  typed, as the four styles do. falx used to set it upright in sentence
-  case.
-- Under `plain` and `unsrt` the reference list prints no `url` for a
-  `misc` entry, as those styles do. `plainnat` and `unsrtnat` still
-  print it. `cite::resolve` checks the `url` of a cited `misc` entry
-  only under the styles that print it.
-
-### Added
-
 - The reader accepts a package option when pdflatex sets the page with
   it as falx does. The options are `numbers` for `natbib`, `reqno` for
   `amsmath`, `rgb` for `xcolor`, and `hidelinks`, `pdfusetitle`,
@@ -157,7 +87,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `Inline::Ref` that carries the number it resolved to.
 - `\textasciitilde`, `\textasciicircum`, `\textless`, `\textgreater` and
   `\textbar` set the characters that have no plain form in text.
-
 - `tabular` and `table` environments. A column spec reads `l`, `c`, `r`,
   `p{width}`, `|` and `@{}`. Cells are separated by `&` and rows by `\\`.
   The rules are `\hline` and, with booktabs, `\toprule`, `\midrule`,
@@ -170,7 +99,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `layout` sets a table with LaTeX's `\tabcolsep`, `\arrayrulewidth` and
   booktabs rule widths and spaces. `layout::layout_with_warnings` also
   returns a `Warning` for each table wider than the text.
-
 - Text colour with xcolor. `\textcolor{name}{text}` colours its text and
   `\color{name}` colours the rest of its group. `\definecolor` takes
   `HTML`, `rgb` and `RGB` and works in the preamble or the body. Names
@@ -207,6 +135,23 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `\today` and the date `\maketitle` sets when there is no `\date`
+  build words and spaces, as typed text does. They built one text with
+  its spaces inside.
+- `\citet` is an error unless `\bibliographystyle` names `plainnat` or
+  `unsrtnat`. Under `plain` and `unsrt`, pdflatex sets it as
+  "(author?) [1]". The citations example uses `plainnat`.
+- The LaTeX writer writes a length in `bp` with all the digits it needs
+  to read back unchanged. It used to round to three decimals.
+- The reader takes a length in `bp` as exactly that many PDF points.
+- `cite::resolve` refuses a character in a field that the reference list
+  prints for a cited entry when the reader refuses it in a paragraph.
+  The error is at the `\bibliography` and names the `.bib` file, line
+  and column. Uncited entries and fields the list does not print, such
+  as `doi` and `abstract`, go unchecked.
+- `bib::Entry::fields` holds `bib::Field` values in place of name and
+  value pairs. A `Field` records where each piece of its value starts in
+  the `.bib` file. `doc::Bibitem` has a new field, `greek`.
 - The error for a typed character falx does not accept in text reads
   "falx does not accept a typed `α` in text" and no longer names pdflatex.
 - `CiteKind` has two variants, `Paren` and `Text`, in place of `Cite`,
@@ -238,8 +183,6 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `doc::Block::Figure` holds `rows` of `doc::Panel` in place of a flat
   list of `images`. `Panel::image` makes the panel of a plain image, and
   `Block::Image` is an image inside a panel.
-- Images in a figure are separated by an interword space, as in LaTeX,
-  where they were an em apart.
 - `latex::write` loads the packages its output uses and no others. It
   no longer copies the packages the source loads. A formula loads the
   package of each command and environment in it. `\mathbb` loads
@@ -252,12 +195,61 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Removed
 
+- `PartialEq` on `Document`. Use `Document::same_as`.
+- `latex::Profile`. `latex::write` takes the document alone and writes
+  the package form: `\eqref`, `\url`, `\citep` and `\citet`.
 - `doc::Document::packages` and `doc::Citation::needs_natbib`. A
   document no longer records the `\usepackage` names of its source, so
   two sources that differ only in their preamble build equal documents.
   `doc::build` still rejects a package falx does not implement.
 - The `package` field of `lang::Signature` and
   `lang::EnvironmentSignature`.
+
+### Fixed
+
+- `latex::write` loads natbib with `numbers`, so pdflatex sets numbered
+  citations under `plainnat` and `unsrtnat` as falx does. It set them
+  author-year before.
+- Text after floats that fill the top of a page goes to the next page.
+  It used to be set below the text block, over the page number.
+- A blank line between a heading and its first paragraph no longer
+  indents that paragraph. LaTeX leaves it unindented either way.
+- In a formula, the reader accepts the typed characters of a paragraph,
+  such as `é` and `·`, inside `\text`, `\textrm`, `\textbf`, `\textit`
+  and `\texttt`. The LaTeX writer leaves them as typed.
+- The reader refuses in a citation note the typed characters it refuses
+  in a paragraph. pdflatex could not compile a note with `&`, `#`, `^` or
+  `_`. A `%` there started a comment.
+- The LaTeX writer declares each Greek letter typed in a printed field
+  of a cited entry. pdflatex used to stop on such a letter once bibtex
+  copied it into the `.bbl`.
+- The reader refuses a typed `―` (U+2015), `⁎`, `◯`, `⟨`, `⟩`, `〈`
+  (U+2329) or `〉` (U+232A) in text. falx's text faces have no glyph for
+  them, so falx accepted them and could not draw them.
+- A sentence-case bibliography style lowercases only ASCII letters in a
+  title, as bibtex does. A typed `Ω` used to become `ω`.
+- The reference list gives each author's given names in full and a
+  `Jr` part after the last name, as `plain`, `unsrt`, `plainnat` and
+  `unsrtnat` do: "Temple F Smith". It used to give initials, "T. F.
+  Smith", and drop the `Jr`.
+- The reference list puts ", editor" or ", editors" after the names of
+  a book that has editors and no author, as the four styles do.
+- The reference list sets a book's `edition` in lower case after the
+  publisher or address, "second edition", as the four styles do. At the
+  start of a sentence it sets the edition in sentence case. falx used to
+  print the field as typed.
+- The reference list sets a `phdthesis` title in italic with its case as
+  typed, as the four styles do. falx used to set it upright in sentence
+  case.
+- Under `plain` and `unsrt` the reference list prints no `url` for a
+  `misc` entry, as those styles do. `plainnat` and `unsrtnat` still
+  print it. `cite::resolve` checks the `url` of a cited `misc` entry
+  only under the styles that print it.
+- Images in a figure are separated by an interword space, as in LaTeX,
+  where they were an em apart.
+- The date that `\today` sets breaks across lines between its words, as
+  other text does. So does the date `\maketitle` sets without a `\date`.
+  Each used to stay on one line.
 
 ## [0.1.0] - 2026-11-24
 

@@ -98,6 +98,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
                     number: i + 1,
                     inlines: bibitem(entry, style),
                     greek: greek(entry, style),
+                    url: prints_url(entry, style),
                 })
                 .collect();
         }
@@ -220,6 +221,12 @@ fn greek(entry: &Entry, style: BibStyle) -> Vec<char> {
     letters.sort_unstable();
     letters.dedup();
     letters
+}
+
+fn prints_url(entry: &Entry, style: BibStyle) -> bool {
+    identifiers(entry, style).iter().any(|&name| {
+        matches!(name, "url" | "doi") && entry.field(name).is_some_and(|v| !v.trim().is_empty())
+    })
 }
 
 /// The order of `plain`: author, then year, then title.

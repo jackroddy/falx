@@ -603,6 +603,9 @@ pub struct Bibitem {
     /// The Greek letters typed in the fields the entry prints, sorted,
     /// which the LaTeX writer declares.
     pub greek: Vec<char>,
+    /// Whether the entry prints a `url` or a `doi`, which the `.bbl`
+    /// sets with `\url` or `\doi`.
+    pub url: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -280,6 +280,11 @@ impl<'d> Writer<'d> {
                     .iter()
                     .flat_map(|item| &item.greek)
                     .for_each(|c| self.uses_letter(*c));
+                // without `url` the .bbl sets `\url` and `\doi` as
+                // plain text, where pdflatex stops at an `_`
+                if items.iter().any(|item| item.url) {
+                    self.uses("url");
+                }
                 let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
                 out.push_str(&format!(
                     "\\bibliographystyle{{{}}}\n\\bibliography{{{}}}\n",
@@ -1501,6 +1506,29 @@ mod tests {
                         \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
                         \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\n";
         assert!(tex.contains(declared), "{tex}");
+    }
+
+    #[test]
+    fn a_printed_url_or_doi_in_a_cited_entry_loads_url() {
+        let bib = "@misc{u, title={T}, url={http://x.org/a_b}}\n\
+                   @article{d, title={T}, doi={10.1/a_b}}\n\
+                   @book{n, title={T}, publisher={P}}";
+        let files = HashMap::from([("one".to_string(), bib.to_string())]);
+        for (style, keys, loads) in [
+            ("plainnat", "u", true),
+            ("unsrtnat", "d", true),
+            ("plainnat", "n", false),
+            ("plain", "u,d", false),
+        ] {
+            let source = format!(
+                "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\n\
+                 \\bibliographystyle{{{style}}}\n\\bibliography{{one}}\n\\end{{document}}\n"
+            );
+            let mut document = build(&source);
+            cite::resolve(&mut document, &files).unwrap();
+            let tex = write(&document);
+            assert_eq!(tex.contains("\\usepackage{url}\n"), loads, "{style} {keys}");
+        }
     }
 
     #[test]

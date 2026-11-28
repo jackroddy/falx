@@ -257,6 +257,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The date that `\today` sets breaks across lines between its words, as
   other text does. So does the date `\maketitle` sets without a `\date`.
   Each used to stay on one line.
+- The LaTeX writer loads `url` when a cited entry prints a `url` or a
+  `doi`. pdflatex used to stop at an `_` in either with "Missing $
+  inserted". A new field of `doc::Bibitem`, `url`, records whether the
+  entry prints one.
 
 ## [0.1.0] - 2026-11-24
 

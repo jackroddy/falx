@@ -7,6 +7,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 
 - Open… and Pages are commands in una's command palette as well as
@@ -51,6 +53,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The viewer builds on una 0.2.0 from crates.io.
 - The image of the pages reaches a view above and below the view, and
   half a view to each side. A scroll pans across it, and lays the pages
   out again only when the view nears its edge. Before, every scroll laid

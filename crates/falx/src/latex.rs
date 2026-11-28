@@ -859,7 +859,7 @@ mod tests {
     /// Check that `again`, built from `tex`, is the same document as
     /// `original`.
     fn assert_same(original: &Document, again: &Document, tex: &str) {
-        if !original.same_as(&again) {
+        if !original.same_as(again) {
             let diff = diff(&original.normalised(), &again.normalised());
             panic!("{diff}\n{tex}");
         }

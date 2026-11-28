@@ -304,6 +304,12 @@ impl App {
         if ui.command("editor.open_neovim", "Edit in neovim", None) {
             self.edit_in_neovim();
         }
+        if !self.editor.is_linked() && ui.command("file.open", "Open a document", None) {
+            self.picking = true;
+        }
+        if ui.command("view.pages", "Show or hide the pages sidebar", None) {
+            self.sidebar = !self.sidebar;
+        }
         if ui.close_requested() {
             self.closing = true;
         }

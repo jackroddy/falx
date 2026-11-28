@@ -28,6 +28,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Open… and Pages are commands in una's command palette as well as
+  buttons. The `[keys]` table of una's settings file can give them keys
+  by their ids, `file.open` and `view.pages`. Open… is not a command
+  while an editor is linked.
 - A spinner in the toolbar turns while the document typesets or a page
   draws.
 - A pinch on a touchpad zooms the pages about the middle of the pinch.

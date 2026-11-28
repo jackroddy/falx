@@ -300,8 +300,8 @@ impl<'a> Parser<'a> {
 
 /// A value as plain text: braces dropped, accents and escapes turned
 /// into the characters they write, `--` into a dash, and runs of space
-/// into one. With `sentence_case`, text outside braces is lower case
-/// except for the first letter and the letter after a colon.
+/// into one. With `sentence_case`, ASCII letters outside braces are
+/// lower case except for the first letter and the letter after a colon.
 pub fn text(value: &str, sentence_case: bool) -> String {
     let chars: Vec<char> = value.chars().collect();
     let mut out = String::new();
@@ -337,7 +337,7 @@ pub fn text(value: &str, sentence_case: bool) -> String {
             }
             c => {
                 if sentence_case && depth == 0 && !upper {
-                    out.extend(c.to_lowercase());
+                    out.push(c.to_ascii_lowercase());
                 } else {
                     out.push(c);
                 }
@@ -580,6 +580,14 @@ mod tests {
         assert_eq!(
             text("Hidden {M}arkov MODELS: {A}pplications to {DNA}", true),
             "Hidden Markov models: Applications to DNA"
+        );
+    }
+
+    #[test]
+    fn sentence_case_leaves_letters_outside_ascii() {
+        assert_eq!(
+            text("The Ω Constant and Élan", true),
+            "The Ω constant and Élan"
         );
     }
 }

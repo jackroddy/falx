@@ -55,6 +55,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The reader refuses a typed `―` (U+2015), `⁎`, `◯`, `⟨`, `⟩`, `〈`
   (U+2329) or `〉` (U+232A) in text. falx's text faces have no glyph for
   them, so falx accepted them and could not draw them.
+- A sentence-case bibliography style lowercases only ASCII letters in a
+  title, as bibtex does. A typed `Ω` used to become `ω`.
 
 ### Added
 

@@ -3,26 +3,29 @@
   "title": "Release falx, falx-cli and falx-gui 0.2.0 once una is released",
   "body": "Jack approved a 0.2.0 release of all three crates on 2026-11-28 and asked that it wait for una's first release. `falx-gui` names una by path only, and una has nothing released yet.\n\n## Proposal\n\n- Each crate goes from 0.1.0 to 0.2.0. The `falx` dependency in `falx-cli` and `falx-gui` moves to 0.2.0. `falx-gui` names una's released version beside its path.\n- Each changelog's `[Unreleased]` becomes a dated `[0.2.0]` section under an empty `[Unreleased]`.\n- `dev` merges into `main` with a merge commit, made in a separate git worktree so the working tree on `dev` stays as it is.\n- Annotated tags `falx-v0.2.0`, `falx-cli-v0.2.0` and `falx-gui-v0.2.0` go on the merge commit. Jack pushes.",
   "type": "task",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T08:30:36.39965076Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T07:35:32.238193312Z",
-  "updated_at": "2026-11-28T08:15:36.39965076Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T08:16:49.776469769Z",
+  "closed_at": "2026-11-28T08:16:49.776469769Z",
+  "close_reason": "Commit 2f100fe on dev bumps all three crates to 0.2.0, names una 0.2.0 in falx-gui and dates the changelogs. Merge 8714fb9 on main carries the annotated tags falx-v0.2.0, falx-cli-v0.2.0 and falx-gui-v0.2.0. Tests, the pdflatex check, clippy, the neovim tests and cargo package all passed first. Jack pushes and publishes.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "3154ac0",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "2f100fe",
+      "branch": "dev"
+    }
   }
 }

@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T11:14:50.648219665Z",
-  "updated_at": "2026-11-28T21:10:50.761477884Z",
+  "updated_at": "2026-11-28T21:13:16.106536016Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -23,6 +23,14 @@
       "at": "2026-11-28T21:10:50.761476914Z",
       "author": "Jack Roddy/1b37c524",
       "text": "Measured after 5b59a3d, which sets lines as deep as their glyphs. `examples/figures.falx`, through the floats suite, against `\\ht\\@currbox` from `\\@endfloatbox`:\n\n| figure | pdflatex | falx before | falx now |\n|---|---|---|---|\n| two subfigures with subcaptions | 160.40pt | 179.40pt | 176.07pt |\n| three panels on their tops | 194.26pt | 200.25pt | 199.75pt |\n| a minipage beside a tabular | 151.38pt | 154.38pt | 153.44pt |\n| a PDF page | 245.23pt | 248.24pt | 247.30pt |\n\nThe PDF page's own box is now 223.23pt in both. The figure's main difference is no longer the page.\n\n`\\showbox\\@currbox` shows the cause of the 2.06pt left in the last two. The document uses `subfigure`, so the LaTeX writer loads `subcaption`, which loads the `caption` package. With `caption` loaded, a caption is a box with `\\strut`, 8.4pt high and 3.6pt deep at 10pt. It sits on `\\abovecaptionskip` with no interline glue, since `caption` sets `\\prevdepth` to ignore. Without the package, `\\@makecaption` sets it a `\\baselineskip` below the image, as deep as its letters. falx sets every caption the second way. Here that leaves falx 2.06pt taller, the depth of the \"g\" in \"Figure\". To follow pdflatex, layout would have to know whether the document has a subfigure, which only the writer knows today. That is a choice for Jack.\n\nThe first two figures also differ in how `subcaption` spaces a subcaption below its panel, which this issue already lists as open.",
+      "commit": "2e71940",
+      "branch": "dev"
+    },
+    {
+      "id": "eafec458",
+      "at": "2026-11-28T21:13:16.106535326Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 to match pdflatex: `Document` carries a caption style, set when the source loads `subcaption`, and layout sets captions by that style as the `caption` package does. Layout reads the style, never a package name.",
       "commit": "2e71940",
       "branch": "dev"
     }

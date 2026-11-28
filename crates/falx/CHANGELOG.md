@@ -271,6 +271,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   order and punctuation, as in "In Big Book. Pub, 2005." and "Title,
   2014.". A `misc` entry no longer prints a `journal` or a `publisher`,
   which the styles leave out.
+- The reference list curls quotes typed in a `.bib` field, as pdflatex
+  does. `` ` `` and `'` become ‘ and ’, and two of each become “ and ”.
+  A `url` or `doi` keeps its quotes and its `--` as typed, where falx
+  used to set the `--` as a dash.
 
 ## [0.1.0] - 2026-11-24
 

@@ -299,8 +299,8 @@ impl<'a> Parser<'a> {
 }
 
 /// A value as plain text: braces dropped, accents and escapes turned
-/// into the characters they write, `--` into a dash, and runs of space
-/// into one. With `sentence_case`, ASCII letters outside braces are
+/// into the characters they write, `--` into a dash, quotes typed as
+/// `` ` `` and `'` curled, and runs of space into one. With `sentence_case`, ASCII letters outside braces are
 /// lower case except for the first letter and the letter after a colon.
 pub fn text(value: &str, sentence_case: bool) -> String {
     let chars: Vec<char> = value.chars().collect();
@@ -328,6 +328,19 @@ pub fn text(value: &str, sentence_case: bool) -> String {
                 } else {
                     out.push('\u{2013}');
                 }
+            }
+            '`' | '\'' => {
+                let double = chars.get(i) == Some(&c);
+                if double {
+                    i += 1;
+                }
+                out.push(match (c, double) {
+                    ('`', true) => '\u{201c}',
+                    ('`', false) => '\u{2018}',
+                    (_, true) => '\u{201d}',
+                    _ => '\u{2019}',
+                });
+                upper = false;
             }
             '~' => out.push(' '),
             c if c.is_whitespace() => {
@@ -573,6 +586,15 @@ mod tests {
             "pages 1\u{2013}5 and 6\u{2014}7"
         );
         assert_eq!(text("a\\&b  \n c~d \\emph{e}", false), "a&b c d e");
+    }
+
+    #[test]
+    fn quotes_curl_as_pdflatex_sets_them() {
+        assert_eq!(
+            text("O'Neil's ``best'' `single' {\\'e}", false),
+            "O\u{2019}Neil\u{2019}s \u{201c}best\u{201d} \u{2018}single\u{2019} \u{e9}"
+        );
+        assert_eq!(text("``Best'' Of", true), "\u{201c}best\u{201d} of");
     }
 
     #[test]

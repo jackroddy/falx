@@ -740,7 +740,17 @@ fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
     }
 
     for &name in identifiers(entry, style) {
-        let Some(value) = field(name) else { continue };
+        // `\url` and `\doi` set the address as typed, with no
+        // dashes or curled quotes
+        let value = match name {
+            "doi" | "url" => entry
+                .field(name)
+                .map(|v| v.split_whitespace().collect::<Vec<_>>().join(" ")),
+            _ => field(name),
+        };
+        let Some(value) = value.filter(|v| !v.is_empty()) else {
+            continue;
+        };
         let (label, style) = match name {
             "isbn" => ("ISBN", Style::default()),
             "issn" => ("ISSN", Style::default()),
@@ -1480,6 +1490,18 @@ mod tests {
                 assert_eq!(rendered(&d, key), *text, "{style} {key}");
             }
         }
+    }
+
+    #[test]
+    fn a_url_and_a_doi_keep_their_dashes_and_quotes() {
+        let bib = "@article{a, title={It's ``T''}, journal={J--K}, doi={10.1/a--b'c},
+  url={http://x.org/a--b'c}}";
+        let d = cite_from("plainnat", bib, "a").unwrap();
+        assert_eq!(
+            rendered(&d, "a"),
+            "It\u{2019}s \u{201c}t\u{201d}. J\u{2013}K. doi: 10.1/a--b'c. \
+             URL http://x.org/a--b'c."
+        );
     }
 
     #[test]

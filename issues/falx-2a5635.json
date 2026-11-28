@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-28T06:58:11.296853036Z",
   "defer_until": null,
   "created_at": "2026-11-28T06:35:50.659045571Z",
-  "updated_at": "2026-11-28T07:02:22.937347909Z",
+  "updated_at": "2026-11-28T07:02:22.94708085Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -31,6 +31,14 @@
       "at": "2026-11-28T07:02:22.937347289Z",
       "author": "Jack Roddy/1b37c524",
       "text": "Commit 3154ac0 drops the `date` fallback that `bibitem` had since 6a7dc90. With no `year`, falx printed the first four characters of `date`. None of the four styles reads `date`, so pdflatex printed no year there, and falx now matches it.",
+      "commit": "3154ac0",
+      "branch": "dev"
+    },
+    {
+      "id": "d4830650",
+      "at": "2026-11-28T07:02:22.94708027Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Two line-breaking differences remain, outside this issue. pdflatex can break a line after natbib's `\\penalty0` in a volume, as in \"12(3):\" then \"1--5\", and after an em dash. falx breaks at neither. The text of every entry matches.",
       "commit": "3154ac0",
       "branch": "dev"
     }

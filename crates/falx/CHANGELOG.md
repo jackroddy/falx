@@ -57,6 +57,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   them, so falx accepted them and could not draw them.
 - A sentence-case bibliography style lowercases only ASCII letters in a
   title, as bibtex does. A typed `Ω` used to become `ω`.
+- The reference list gives each author's given names in full and a
+  `Jr` part after the last name, as `plain`, `unsrt`, `plainnat` and
+  `unsrtnat` do: "Temple F Smith". It used to give initials, "T. F.
+  Smith", and drop the `Jr`.
 
 ### Added
 

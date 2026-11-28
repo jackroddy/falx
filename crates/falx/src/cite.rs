@@ -266,10 +266,12 @@ fn note_text(note: &str) -> String {
     note.replace("--", "\u{2013}").replace('~', "\u{a0}")
 }
 
-/// An author as BibTeX splits a name: `First von Last` or `von Last, First`.
+/// An author as BibTeX splits a name: `First von Last`, `von Last, First`
+/// or `von Last, Jr, First`.
 struct Person {
     first: String,
     last: String,
+    jr: String,
 }
 
 /// The names in an entry's `author` field, or its `editor` when it has
@@ -304,9 +306,14 @@ fn people(entry: &Entry) -> (Vec<Person>, bool) {
 fn person(name: &str) -> Person {
     let commas = top_level(name, ',');
     if let (Some(&first_comma), Some(&last_comma)) = (commas.first(), commas.last()) {
+        let jr = match first_comma == last_comma {
+            true => "",
+            false => &name[first_comma + 1..last_comma],
+        };
         return Person {
             last: name[..first_comma].trim().to_string(),
             first: name[last_comma + 1..].trim().to_string(),
+            jr: jr.trim().to_string(),
         };
     }
     let words = name_words(name);
@@ -323,6 +330,7 @@ fn person(name: &str) -> Person {
     Person {
         first: words[..start].join(" "),
         last: words[start..].join(" "),
+        jr: String::new(),
     }
 }
 
@@ -381,17 +389,18 @@ fn author_names(entry: &Entry) -> String {
     }
 }
 
-/// The names as the bibliography lists them: `A. Smith, B. Jones, and C. Lee`.
+/// The names as the bibliography lists them, as `{ff~}{vv~}{ll}{, jj}`
+/// in each `.bst` falx accepts: `Ann Smith, Bo Jones, and Cy Lee, Jr.`.
 fn author_list(entry: &Entry) -> String {
     let (people, others) = people(entry);
     let mut names: Vec<String> = people
         .iter()
         .map(|p| {
-            let last = bib::text(&p.last, false);
-            match initials(&p.first) {
-                first if first.is_empty() => last,
-                first => format!("{first} {last}"),
+            let mut name = bib::text(&format!("{} {}", p.first, p.last), false);
+            if !p.jr.is_empty() {
+                name = format!("{name}, {}", bib::text(&p.jr, false));
             }
+            name
         })
         .collect();
     match (names.len(), others) {
@@ -402,30 +411,6 @@ fn author_list(entry: &Entry) -> String {
         (2, false) => format!("{} and {}", names[0], names[1]),
         (n, false) => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
     }
-}
-
-/// `Jean-Paul Ann` as `J.-P. A.`.
-fn initials(first: &str) -> String {
-    let mut out = Vec::new();
-    for word in name_words(first) {
-        let word = bib::text(word, false);
-        let parts: Vec<String> = word
-            .split('-')
-            .filter(|part| !part.is_empty())
-            .map(|part| {
-                if part.ends_with('.') {
-                    part.to_string()
-                } else {
-                    format!(
-                        "{}.",
-                        part.chars().next().unwrap_or_default().to_uppercase()
-                    )
-                }
-            })
-            .collect();
-        out.push(parts.join("-"));
-    }
-    out.join(" ")
 }
 
 const ITALIC: Style = Style {
@@ -756,27 +741,47 @@ mod tests {
         );
         assert_eq!(
             rendered(&d, "smith1981"),
-            "T. F. Smith, M. S. Waterman, et al. Identification of common molecular \
+            "Temple F Smith, Michael S Waterman, et al. Identification of common molecular \
              subsequences. Journal of molecular biology, 147(1):195\u{2013}197, 1981."
         );
         assert_eq!(
             rendered(&d, "altschul1990"),
-            "S. F. Altschul, W. Gish, and W. Miller. Basic local alignment search tool. \
-             J. Mol. Biol., 215:403\u{2013}410, 1990."
+            "Stephen F Altschul, Warren Gish, and Webb Miller. Basic local alignment search \
+             tool. J. Mol. Biol., 215:403\u{2013}410, 1990."
         );
         assert_eq!(
             rendered(&d, "olson2018"),
-            "D. Olson and T. Wheeler. ULTRA: A model. In Proceedings of ACM, \
+            "Daniel Olson and Travis Wheeler. ULTRA: A model. In Proceedings of ACM, \
              pages 37\u{2013}46, 2018."
         );
         assert_eq!(
             rendered(&d, "durbin1998"),
-            "R. Durbin. Biological sequence analysis. Cambridge, 1998."
+            "Richard Durbin. Biological sequence analysis. Cambridge, 1998."
         );
         assert_eq!(
             rendered(&d, "eddy2017"),
-            "S. R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. Accessed: 2026."
+            "Sean R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. Accessed: 2026."
         );
+    }
+
+    #[test]
+    fn every_style_lists_given_names_in_full_with_von_and_jr() {
+        let bib = "@book{king, title={A}, publisher={P}, year={1960},
+  author={King, Jr., Martin Luther and von Neumann, John and Ann {de la} Mare}}";
+        for style in ["plain", "unsrt", "plainnat", "unsrtnat"] {
+            let source = format!(
+                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
+                 \\cite{{king}}\n\\bibliographystyle{{{style}}}\n\\bibliography{{refs}}\n\
+                 \\end{{document}}\n"
+            );
+            let mut d = doc::build(&source, "today").unwrap();
+            let bibs = HashMap::from([("refs".to_string(), bib.to_string())]);
+            resolve(&mut d, &bibs).unwrap();
+            assert_eq!(
+                rendered(&d, "king"),
+                "Martin Luther King, Jr., John von Neumann, and Ann de la Mare. A. P, 1960."
+            );
+        }
     }
 
     #[test]

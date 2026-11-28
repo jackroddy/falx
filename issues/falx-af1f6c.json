@@ -1,0 +1,28 @@
+{
+  "id": "falx-af1f6c",
+  "title": "Figures with panels or a PDF page set taller than pdflatex's",
+  "body": "`layout::figure` sets a figure's panels and subcaptions. For `examples/figures.falx`, pdflatex's height of each float box, printed with `\\typeout{\\the\\ht\\@currbox}` from `\\@endfloatbox`, differs from falx's:\n\n| figure | pdflatex | falx | difference |\n|---|---|---|---|\n| two subfigures with subcaptions | 160.40pt | 179.40pt | 19.00pt |\n| three panels on their tops | 194.26pt | 200.25pt | 5.99pt |\n| a minipage beside an image | 151.38pt | 154.38pt | 3.00pt |\n| a PDF page | 194.51pt | 248.24pt | 53.73pt |\n\nAbout 1pt of each comes from falx-5a6759, the depth of a line. The rest is the panels: the subcaptions wrap differently, and falx sets the PDF page larger than pdflatex does. The extra height moves Figure 3 of that example from pdflatex's page of floats to the next page in falx.\n\n## Open\n\n- Whether falx takes the PDF's crop box where pdflatex takes another box, or scales it differently.\n- How the `subcaption` package spaces a subcaption below its panel.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T11:14:50.648219665Z",
+  "updated_at": "2026-11-28T11:14:50.648219665Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "5ff08e2",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

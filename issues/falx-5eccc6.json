@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T10:40:21.860196707Z",
-  "updated_at": "2026-11-28T10:40:21.860196707Z",
+  "updated_at": "2026-11-28T21:54:57.290431375Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "fa945f74",
+      "at": "2026-11-28T21:54:57.290430745Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Commit b421949 added `Setter::add_vspace`, which keeps the larger of a skip and the skip just before it, as `\\addvspace` does. `Setter::heading` uses it for its skip above, except straight after another heading, where it still adds both skips. In LaTeX, `\\@startsection` adds no skip above at all after a heading, since `\\if@nobreak` is true there.",
+      "commit": "b421949",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "a0aca31",

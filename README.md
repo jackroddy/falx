@@ -3,7 +3,14 @@
 Filetype detection for `.falx` files, tex syntax, and `:FalxView`, which opens
 the falx viewer beside the buffer.
 
-Add this directory to neovim's runtime path, for example with lazy.nvim:
+Install it with lazy.nvim from the `nvim` branch, which holds this directory
+as released:
+
+```lua
+{ "jackroddy/falx", branch = "nvim", config = function() require("falx").setup({}) end }
+```
+
+To run the plugin from a checkout, point `dir` at this directory:
 
 ```lua
 { dir = "/path/to/falx/editors/nvim", config = function() require("falx").setup({}) end }

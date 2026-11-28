@@ -3,26 +3,29 @@
   "title": "A subscript on a letter sits lower than pdflatex's by the letter's depth",
   "body": "`math::layout` places a subscript in `Setter::scripts`. The shift down is the largest of `subscript_shift_down`, the base's depth plus `subscript_baseline_drop_min`, and the subscript's height less `subscript_top_max`, for every base. TeX's rule 18a sets the drop to 0 when the nucleus is a single character, so only the first and last of those apply to a letter.\n\nMeasured at 10pt with `\\hbox{$y_1$}` in the `scripts/pdflatex` container:\n\n| formula | pdflatex height | pdflatex depth | falx height | falx depth |\n|---|---|---|---|---|\n| `y_1` | 4.30554 | 1.94444 | 4.30555 | 3.94445 |\n\nfalx sets the subscript 2pt lower than pdflatex, and a line holding it 2pt deeper. Superscripts on a letter came out within 0.002pt in the same trial (`x^2`, `e^{-x}`, `x'`), since there the drop rule gives less than `superscript_shift_up`.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:34:10.272124276Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:29:24.550810659Z",
-  "updated_at": "2026-11-28T22:19:10.272124276Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T22:24:08.853340239Z",
+  "closed_at": "2026-11-28T22:24:08.853340239Z",
+  "close_reason": "5f87f0a places scripts by rules 18a, 18b and 18e with cmsy's and cmex10's parameters from new tfm tables. y_1 and the other subscripts measured agree with pdflatex within 0.002pt in text style, pinned in math/layout.rs.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "8c452d1",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "5f87f0a",
+      "branch": "dev"
+    }
   }
 }

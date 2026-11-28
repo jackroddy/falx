@@ -3,26 +3,29 @@
   "title": "scripts/pdflatex keeps a PDF whose references print as ??",
   "body": "`scripts/pdflatex` runs pdflatex once on a file that names no bibliography. A `\\ref` or `\\eqref` then prints `??`, and the script still passes, since it checks for undefined references only after the bibtex passes. The PDF that `--keep` keeps is not the one pdflatex sets after a second run: the `??` are narrower than the numbers, so lines and pages can break elsewhere. `examples/twocolumn.falx` shows `Section ??` and `Figure ??` in the kept PDF.\n\n## Proposal\n\nRun pdflatex a second time on every file, and fail on an undefined reference whether or not the file names a bibliography.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:14:18.438940494Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T20:31:53.630479275Z",
-  "updated_at": "2026-11-28T21:59:18.438940494Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T21:59:36.334091656Z",
+  "closed_at": "2026-11-28T21:59:36.334091656Z",
+  "close_reason": "e693235 reruns pdflatex while the log asks for a rerun, up to five passes, and fails on an undefined reference in every file. The kept PDFs of the examples print no ??. The saved pdflatex references the comparison suites read were compiled by the old script: 10 of them (the ex-* float documents and the pages examples) were set with ?? and want recompiling.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "d5b5f27",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "e693235",
+      "branch": "dev"
+    }
   }
 }

@@ -300,8 +300,9 @@ impl<'a> Parser<'a> {
 
 /// A value as plain text: braces dropped, accents and escapes turned
 /// into the characters they write, `--` into a dash, quotes typed as
-/// `` ` `` and `'` curled, and runs of space into one. With `sentence_case`, ASCII letters outside braces are
-/// lower case except for the first letter and the letter after a colon.
+/// `` ` ``, `'` and `"` curled, and runs of space into one. With
+/// `sentence_case`, ASCII letters outside braces are lower case except
+/// for the first letter and the letter after a colon.
 pub fn text(value: &str, sentence_case: bool) -> String {
     let chars: Vec<char> = value.chars().collect();
     let mut out = String::new();
@@ -340,6 +341,10 @@ pub fn text(value: &str, sentence_case: bool) -> String {
                     (_, true) => '\u{201d}',
                     _ => '\u{2019}',
                 });
+                upper = false;
+            }
+            '"' => {
+                out.push('\u{201d}');
                 upper = false;
             }
             '~' => out.push(' '),
@@ -595,6 +600,7 @@ mod tests {
             "O\u{2019}Neil\u{2019}s \u{201c}best\u{201d} \u{2018}single\u{2019} \u{e9}"
         );
         assert_eq!(text("``Best'' Of", true), "\u{201c}best\u{201d} of");
+        assert_eq!(text("{\"}Q{\"} x", false), "\u{201d}Q\u{201d} x");
     }
 
     #[test]

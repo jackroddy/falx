@@ -1678,7 +1678,7 @@ impl Builder {
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
         match node {
-            Node::Text(text, span) => push_text(out, &typography(text), style, span),
+            Node::Text(text, span) => push_text(out, &typography(text, style.mono), style, span),
             Node::Space(_) => {
                 if !matches!(
                     out.last(),
@@ -2371,14 +2371,21 @@ fn push_words(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
     }
 }
 
-// the TeX ligatures the fonts leave to the input: dashes and quotes
-fn typography(text: &str) -> String {
-    text.replace("---", "\u{2014}")
+// the TeX ligatures the fonts leave to the input: dashes and quotes.
+// a typed `"` is the closing quote in pdflatex's text fonts, and a
+// straight quote in its typewriter font
+fn typography(text: &str, mono: bool) -> String {
+    let text = text
+        .replace("---", "\u{2014}")
         .replace("--", "\u{2013}")
         .replace("``", "\u{201c}")
         .replace("''", "\u{201d}")
         .replace('`', "\u{2018}")
-        .replace('\'', "\u{2019}")
+        .replace('\'', "\u{2019}");
+    match mono {
+        true => text,
+        false => text.replace('"', "\u{201d}"),
+    }
 }
 
 #[cfg(test)]
@@ -2504,6 +2511,18 @@ mod tests {
             panic!()
         };
         assert_eq!(text(inlines), "See 2 and (1).");
+    }
+
+    #[test]
+    fn a_typed_double_quote_is_a_closing_quote_outside_typewriter_text() {
+        let d = doc("\"a\" b\"'' \\textbf{\"c\"} \\texttt{\"d\"}");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(
+            text(inlines),
+            "\u{201d}a\u{201d} b\u{201d}\u{201d} \u{201d}c\u{201d} \"d\""
+        );
     }
 
     #[test]

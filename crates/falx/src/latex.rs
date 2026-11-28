@@ -1332,6 +1332,15 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_double_quote_round_trips_as_a_closing_quote() {
+        let tex = check("A \"q\" and '\" and \"' \\texttt{\"t\"}");
+        assert!(
+            tex.contains("A ''q'' and '{}'' and ''{}' \\texttt{\"t\"}"),
+            "{tex}"
+        );
+    }
+
+    #[test]
     fn escaping() {
         let escaped = |text: &str| {
             let document = build(&source("{article}", ""));

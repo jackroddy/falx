@@ -275,6 +275,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   does. `` ` `` and `'` become ‘ and ’, and two of each become “ and ”.
   A `url` or `doi` keeps its quotes and its `--` as typed, where falx
   used to set the `--` as a dash.
+- A typed `"` is a closing quote, ”, in text and in a `.bib` field, as
+  pdflatex sets it. It used to stay straight. Inside `\texttt` it stays
+  straight, as in pdflatex.
 
 ## [0.1.0] - 2026-11-24
 

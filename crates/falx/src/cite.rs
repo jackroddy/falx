@@ -65,7 +65,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     }
     for entry in &cited {
         let file = sources[entry.key.as_str()];
-        check_printed(entry, file, &bibs[&file.name])?;
+        check_printed(entry, style, file, &bibs[&file.name])?;
     }
     if style.sorted() {
         cited.sort_by_cached_key(|entry| sort_key(entry));
@@ -96,8 +96,8 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
                 .map(|(i, entry)| Bibitem {
                     key: entry.key.clone(),
                     number: i + 1,
-                    inlines: bibitem(entry),
-                    greek: greek(entry),
+                    inlines: bibitem(entry, style),
+                    greek: greek(entry, style),
                 })
                 .collect();
         }
@@ -131,7 +131,7 @@ fn read_entries<'f>(
 }
 
 /// The fields of `entry` that [`bibitem`] and [`author_names`] print.
-fn printed(entry: &Entry) -> Vec<&'static str> {
+fn printed(entry: &Entry, style: BibStyle) -> Vec<&'static str> {
     let mut names = vec!["title", "month", "note"];
     names.push(match entry.field("author") {
         Some(_) => "author",
@@ -163,16 +163,26 @@ fn printed(entry: &Entry) -> Vec<&'static str> {
         ],
         _ => &["howpublished", "publisher"],
     });
-    if matches!(kind, "misc" | "online" | "url" | "electronic") {
+    if prints_url(entry, style) {
         names.push("url");
     }
     names
 }
 
+/// Whether the reference list prints the `url` of `entry`.
+fn prints_url(entry: &Entry, style: BibStyle) -> bool {
+    // `plain` and `unsrt` have no `format.url`
+    matches!(style, BibStyle::PlainNat | BibStyle::UnsrtNat)
+        && matches!(
+            entry.kind.as_str(),
+            "misc" | "online" | "url" | "electronic"
+        )
+}
+
 /// Check each typed character of the fields `entry` prints. `text` is
 /// the file the entry is from.
-fn check_printed(entry: &Entry, file: &BibFile, text: &str) -> Result<(), Error> {
-    let printed = printed(entry);
+fn check_printed(entry: &Entry, style: BibStyle, file: &BibFile, text: &str) -> Result<(), Error> {
+    let printed = printed(entry, style);
     for field in &entry.fields {
         if !printed.contains(&field.name.as_str()) {
             continue;
@@ -193,8 +203,8 @@ fn check_printed(entry: &Entry, file: &BibFile, text: &str) -> Result<(), Error>
 }
 
 /// The Greek letters typed in the fields `entry` prints, sorted, each once.
-fn greek(entry: &Entry) -> Vec<char> {
-    let printed = printed(entry);
+fn greek(entry: &Entry, style: BibStyle) -> Vec<char> {
+    let printed = printed(entry, style);
     let mut letters: Vec<char> = entry
         .fields
         .iter()
@@ -429,7 +439,7 @@ const MONO: Style = Style {
 
 /// The entry as BibTeX's `plain` style sets it: authors, title, where it
 /// appeared and when, each ending with a period.
-fn bibitem(entry: &Entry) -> Vec<Inline> {
+fn bibitem(entry: &Entry, style: BibStyle) -> Vec<Inline> {
     let field = |name: &str| {
         entry
             .field(name)
@@ -528,7 +538,7 @@ fn bibitem(entry: &Entry) -> Vec<Inline> {
         let style = if btitle { ITALIC } else { Style::default() };
         piece(&bib::text(title, !btitle), style)
     });
-    let address = matches!(kind, "misc" | "online" | "url" | "electronic")
+    let address = prints_url(entry, style)
         .then(|| field("url"))
         .flatten()
         .map(|url| {
@@ -798,8 +808,24 @@ mod tests {
         );
         assert_eq!(
             rendered(&d, "eddy2017"),
-            "Sean R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. Accessed: 2026."
+            "Sean R. Eddy. Thread count. Blog, 2017. Accessed: 2026."
         );
+    }
+
+    #[test]
+    fn only_the_natbib_styles_print_a_misc_url() {
+        let with_url = "Sean R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. \
+                        Accessed: 2026.";
+        let without = "Sean R. Eddy. Thread count. Blog, 2017. Accessed: 2026.";
+        for (style, expected) in [
+            ("plain", without),
+            ("unsrt", without),
+            ("plainnat", with_url),
+            ("unsrtnat", with_url),
+        ] {
+            let d = resolved(style, "\\cite{eddy2017}");
+            assert_eq!(rendered(&d, "eddy2017"), expected, "{style}");
+        }
     }
 
     #[test]
@@ -829,7 +855,7 @@ mod tests {
 @book{one, title={T}, editor={Cy Lee}, publisher={P}, year={2003}}
 @book{more, title={T}, editor={Dee Fox and others}, publisher={P}, year={2004}}
 @book{both, title={T}, author={Eve Moss}, editor={Cy Lee}, publisher={P}, year={2005}}";
-        let d = cite_from(bib, "two,one,more,both").unwrap();
+        let d = cite_from("plain", bib, "two,one,more,both").unwrap();
         assert_eq!(
             rendered(&d, "two"),
             "Ann Smith and Bo Jones, editors. T. P, 2001."
@@ -844,7 +870,7 @@ mod tests {
         let bib = "@book{a, title={T}, author={A B}, publisher={P}, edition={SECOND}, year={1998}}
 @book{b, title={T}, author={A B}, address={X}, edition={{F}irst}, year={1998}}
 @book{c, title={T}, author={A B}, edition={THIRD}, year={1999}}";
-        let d = cite_from(bib, "a,b,c").unwrap();
+        let d = cite_from("plain", bib, "a,b,c").unwrap();
         assert_eq!(rendered(&d, "a"), "A B. T. P, second edition, 1998.");
         assert_eq!(rendered(&d, "b"), "A B. T. X, First edition, 1998.");
         assert_eq!(rendered(&d, "c"), "A B. T. Third edition, 1999.");
@@ -854,7 +880,7 @@ mod tests {
     fn a_phd_thesis_title_keeps_its_case_and_is_italic() {
         let bib = "@phdthesis{phd, title={Deep Thoughts}, author={G H}, school={S}, year={2010}}
 @mastersthesis{ms, title={Shallow Thoughts}, author={H I}, school={S}, year={2011}}";
-        let d = cite_from(bib, "phd,ms").unwrap();
+        let d = cite_from("plain", bib, "phd,ms").unwrap();
         assert_eq!(
             rendered(&d, "phd"),
             "G H. Deep Thoughts. PhD thesis, S, 2010."
@@ -950,9 +976,10 @@ mod tests {
         assert_eq!(error.display(source), "3:1: no text for `more.bib`");
     }
 
-    fn cite_from(bib: &str, keys: &str) -> Result<Document, String> {
+    fn cite_from(style: &str, bib: &str, keys: &str) -> Result<Document, String> {
         let source = format!(
-            "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\n\
+            "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\
+             \\bibliographystyle{{{style}}}\n\
              \\bibliography{{refs}}\n\\end{{document}}\n"
         );
         let mut document = doc::build(&source, "today").unwrap();
@@ -968,17 +995,18 @@ mod tests {
         let bib = "@article{a,\n  title = {Over \u{436}},\n  year = 2000}\n\
                    @misc{b, url = {http://x.org/\u{436}}}";
         assert_eq!(
-            cite_from(bib, "a").unwrap_err(),
+            cite_from("plain", bib, "a").unwrap_err(),
             "4:1: refs.bib:2:17: falx does not accept a typed `\u{436}` in text"
         );
-        // the url of a misc entry is printed
+        // the natbib styles print the url of a misc entry
         assert_eq!(
-            cite_from(bib, "b").unwrap_err(),
+            cite_from("plainnat", bib, "b").unwrap_err(),
             "4:1: refs.bib:4:30: falx does not accept a typed `\u{436}` in text"
         );
+        assert!(cite_from("plain", bib, "b").is_ok());
         let macro_bib = "@string{s = {x \u{436}}}\n@book{a, title = {A } # s}";
         assert_eq!(
-            cite_from(macro_bib, "a").unwrap_err(),
+            cite_from("plain", macro_bib, "a").unwrap_err(),
             "4:1: refs.bib:1:16: falx does not accept a typed `\u{436}` in text"
         );
     }
@@ -988,7 +1016,7 @@ mod tests {
         let bib = "@article{a, title = {A}, url = {http://x.org/\u{436}}, \
                    abstract = {\u{436}}, year = 2000}\n\
                    @article{b, title = {\u{436}}}";
-        let d = cite_from(bib, "a").unwrap();
+        let d = cite_from("plain", bib, "a").unwrap();
         assert_eq!(rendered(&d, "a"), "A. 2000.");
     }
 
@@ -996,7 +1024,7 @@ mod tests {
     fn a_greek_letter_in_a_cited_title_is_set_and_listed() {
         let bib = "@article{a, title = {On \u{3b1}-helices}, journal = {\u{3a9}}, \
                    url = {\u{3b2}}, year = 2000}";
-        let d = cite_from(bib, "a").unwrap();
+        let d = cite_from("plain", bib, "a").unwrap();
         assert_eq!(rendered(&d, "a"), "On \u{3b1}-helices. \u{3a9}, 2000.");
         let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
             panic!()

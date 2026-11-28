@@ -76,6 +76,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The reference list sets a `phdthesis` title in italic with its case as
   typed, as the four styles do. falx used to set it upright in sentence
   case.
+- Under `plain` and `unsrt` the reference list prints no `url` for a
+  `misc` entry, as those styles do. `plainnat` and `unsrtnat` still
+  print it. `cite::resolve` checks the `url` of a cited `misc` entry
+  only under the styles that print it.
 
 ### Added
 

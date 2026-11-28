@@ -3,7 +3,7 @@
   "title": "Paragraphs break without hyphenation",
   "body": "`layout::lines::breaks` breaks only at glue and penalties. `layout::paragraph::set` adds no hyphenation points, so a long word that does not fit leaves a loose line or an overfull one, mostly in narrow columns such as the abstract and lists.\n\n## Proposal\n\nLiang's hyphenation patterns, the US English set TeX uses (`hyph-en-us`), insert flagged penalties at each hyphen point with `\\hyphenpenalty` 50. The line breaker charges `\\doublehyphendemerits` and `\\finalhyphendemerits` as TeX does. Patterns load once and are embedded like the fonts.\n\n## Open\n\nThe license of the pattern file must allow bundling in a MIT or Apache crate.",
   "type": "feature",
-  "status": "closed",
+  "status": "open",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -16,10 +16,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-28T10:09:53.514020958Z",
-  "closed_at": "2026-11-28T10:09:36.702292384Z",
-  "close_reason": "Hyphenation landed in 2481b24, after the space factor fix in 7a4ceb1 and TeX's final pass in d2c6960. The note on this issue lists the choices made, the verification against pdflatex and the gaps that remain.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.160156277Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "e920bf19",
@@ -44,9 +44,6 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "2481b24",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

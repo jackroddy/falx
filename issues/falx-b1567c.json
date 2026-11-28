@@ -1,0 +1,28 @@
+{
+  "id": "falx-b1567c",
+  "title": "What is falx's own syntax?",
+  "body": "falx reads a LaTeX inspired syntax into `doc::Document` and writes it back out. The model recorded on falx-a2a793 plans a second syntax of falx's own, read into and written from the same `Document`. Its design is open. Jack has been reading Typst's syntax and may take many of its ideas. Math stays in LaTeX's syntax either way. A falx writer comes with it, held to the same rule as the LaTeX writer: a second trip reproduces the first byte for byte.",
+  "type": "decision",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T09:18:32.302999724Z",
+  "updated_at": "2026-11-28T09:18:32.302999724Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "e0d3800",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

@@ -7,8 +7,22 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- `Document::same_as`, true when two documents are the same document.
+  It ignores byte spans. It compares each formula trimmed and
+  with its typed characters as commands. `Document::normalised` returns
+  the form it compares.
+
+### Changed
+
+- The LaTeX writer writes a length in `bp` with all the digits it needs
+  to read back unchanged. It used to round to three decimals.
+- The reader takes a length in `bp` as exactly that many PDF points.
+
 ### Removed
 
+- `PartialEq` on `Document`. Use `Document::same_as`.
 - `latex::Profile`. `latex::write` takes the document alone and writes
   the package form: `\eqref`, `\url`, `\citep` and `\citet`.
 

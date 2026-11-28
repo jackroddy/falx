@@ -1,6 +1,5 @@
 //! Writes a `Document` as a LaTeX source file.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -558,7 +557,7 @@ impl<'d> Writer<'d> {
     /// Write a formula's source, and record the package of each command
     /// and environment in it.
     fn formula(&self, source: &str, out: &mut String) {
-        let source = typed_as_commands(source);
+        let source = math::typed_as_commands(source);
         // what is left outside ASCII is the text of `\text` and its kin
         self.typed(&source, out);
         let mut rest = &source[..];
@@ -659,67 +658,6 @@ fn colour_name(colour: Colour) -> String {
         Some(name) => name.to_string(),
         None => format!("falx{}", colour.hex()),
     }
-}
-
-/// The formula with each typed character written as its command, since
-/// pdflatex reads math only in ASCII. The argument of `\text` and its
-/// kin is text and keeps its characters.
-fn typed_as_commands(source: &str) -> Cow<'_, str> {
-    if source.is_ascii() {
-        return Cow::Borrowed(source);
-    }
-    let mut out = String::with_capacity(source.len());
-    let mut i = 0;
-    while let Some(c) = source[i..].chars().next() {
-        if c == '\\' {
-            let len = math::text_argument_start(&source[i..]).map_or_else(
-                || escape_len(&source[i..]),
-                |start| start + text_len(&source[i + start..]),
-            );
-            out.push_str(&source[i..i + len]);
-            i += len;
-            continue;
-        }
-        i += c.len_utf8();
-        let Some(name) = math::command_for(c).filter(|_| !c.is_ascii()) else {
-            out.push(c);
-            continue;
-        };
-        out.push('\\');
-        out.push_str(name);
-        // a letter after the name would read as part of it
-        if source[i..].starts_with(|c: char| c.is_ascii_alphabetic()) {
-            out.push(' ');
-        }
-    }
-    Cow::Owned(out)
-}
-
-/// The length of the `\` at the start of `source` and the character
-/// after it.
-fn escape_len(source: &str) -> usize {
-    1 + source[1..].chars().next().map_or(0, char::len_utf8)
-}
-
-/// The length of a text argument's text and its closing `}`, which
-/// `source` starts after the `{`.
-fn text_len(source: &str) -> usize {
-    let mut depth = 0usize;
-    let mut i = 0;
-    while let Some(c) = source[i..].chars().next() {
-        match c {
-            '\\' => {
-                i += escape_len(&source[i..]);
-                continue;
-            }
-            '{' => depth += 1,
-            '}' if depth == 0 => return i + 1,
-            '}' => depth -= 1,
-            _ => {}
-        }
-        i += c.len_utf8();
-    }
-    source.len()
 }
 
 /// Write a `\label` on its own line for each key.
@@ -826,7 +764,7 @@ fn styled(style: Style, out: &mut String, inner: impl FnOnce(&mut String)) {
 /// A length as `\includegraphics` and `\hspace` take it.
 fn length(width: Width) -> String {
     match width {
-        Width::Points(points) => format!("{}bp", (points * 1000.0).round() / 1000.0),
+        Width::Points(points) => format!("{points}bp"),
         Width::Line(fraction) => format!("{fraction}\\linewidth"),
     }
 }
@@ -895,141 +833,58 @@ mod tests {
         doc::build(source, TODAY).unwrap_or_else(|e| panic!("{}\n{source}", e.display(source)))
     }
 
-    /// Drop what the LaTeX cannot keep: byte offsets into the source, the
-    /// whitespace around a formula, and the last bits of a width.
-    fn clean(document: &mut Document) {
-        clean_blocks(&mut document.blocks);
+    /// Check that `again`, built from `tex`, is the same document as
+    /// `original`.
+    fn assert_same(original: &Document, again: &Document, tex: &str) {
+        let original = date_as_one_text(original);
+        let again = date_as_one_text(again);
+        if !original.same_as(&again) {
+            let diff = diff(&original.normalised(), &again.normalised());
+            panic!("{diff}\n{tex}");
+        }
     }
 
-    fn clean_blocks(blocks: &mut [Block]) {
-        for block in blocks {
-            match block {
-                Block::Title {
-                    title,
-                    authors,
-                    date,
-                } => {
-                    clean_inlines(title);
-                    authors.iter_mut().for_each(|a| clean_inlines(a));
-                    // `\today` is one text, and a date written out is
-                    // words and spaces
-                    let text: String = date
-                        .iter()
-                        .map(|i| match i {
-                            Inline::Text(t, ..) => t.as_str(),
-                            _ => " ",
-                        })
-                        .collect();
-                    *date = vec![Inline::Text(text, Style::default(), 0..0)];
-                }
-                Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
-                    clean_inlines(inlines)
-                }
-                Block::Equation { formula, .. } => clean_formula(formula),
-                Block::Align { rows, .. } => {
-                    for row in rows {
-                        clean_formula(&mut row.formula);
-                    }
-                }
-                Block::Figure { rows, caption, .. } => {
-                    for panel in rows.iter_mut().flatten() {
-                        round_gap(&mut panel.gap);
-                        round_width(&mut panel.width);
-                        clean_blocks(&mut panel.content);
-                        if let Some(caption) = &mut panel.caption {
-                            clean_inlines(caption);
-                        }
-                    }
-                    if let Some(caption) = caption {
-                        clean_inlines(caption);
-                    }
-                }
-                Block::Image(image) => {
-                    image.span = 0..0;
-                    round_width(&mut image.width);
-                }
-                Block::Table { table, caption, .. } => {
-                    clean_table(table);
-                    if let Some(caption) = caption {
-                        clean_inlines(caption);
-                    }
-                }
-                Block::Tabular(table) => clean_table(table),
-                Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-                    clean_blocks(inner)
-                }
-                Block::List { items, .. } => {
-                    for item in items {
-                        if let Some(label) = &mut item.label {
-                            clean_inlines(label);
-                        }
-                        clean_blocks(&mut item.blocks);
-                    }
-                }
-                Block::Bibliography { files, .. } => {
-                    files.iter_mut().for_each(|file| file.span = 0..0)
-                }
-                Block::PageBreak => {}
+    // `\today` builds one text, spaces and all, and the date the
+    // writer writes out reads back as words and spaces
+    fn date_as_one_text(document: &Document) -> Document {
+        let mut document = document.clone();
+        for block in &mut document.blocks {
+            if let Block::Title { date, .. } = block {
+                let text: String = date
+                    .iter()
+                    .map(|i| match i {
+                        Inline::Text(t, ..) => t.as_str(),
+                        _ => " ",
+                    })
+                    .collect();
+                *date = vec![Inline::Text(text, Style::default(), 0..0)];
             }
         }
+        document
     }
 
-    fn round_width(width: &mut Option<Width>) {
-        if let Some(Width::Points(w)) = width {
-            *w = (*w * 1000.0).round() / 1000.0;
-        }
-    }
-
-    fn round_gap(gap: &mut Spacing) {
-        if let Spacing::Width(Width::Points(w)) = gap {
-            *w = (*w * 1000.0).round() / 1000.0;
-        }
-    }
-
-    fn clean_table(table: &mut Table) {
-        table.span = 0..0;
-        let round = |spec: &mut Spec| {
-            for column in &mut spec.columns {
-                if let Some(Width::Points(w)) = &mut column.width {
-                    *w = (*w * 1000.0).round() / 1000.0;
-                }
-            }
+    /// The lines around the first difference between the debug forms of
+    /// two documents.
+    fn diff(original: &Document, again: &Document) -> String {
+        let original = format!("{original:#?}");
+        let again = format!("{again:#?}");
+        let original: Vec<&str> = original.lines().collect();
+        let again: Vec<&str> = again.lines().collect();
+        let at = original
+            .iter()
+            .zip(&again)
+            .position(|(a, b)| a != b)
+            .unwrap_or(original.len().min(again.len()));
+        let around = |lines: &[&str]| {
+            let from = at.saturating_sub(10).min(lines.len());
+            lines[from..(at + 10).min(lines.len())].join("\n")
         };
-        round(&mut table.spec);
-        for row in &mut table.rows {
-            let cells = match row {
-                Row::Cells(cells) => cells,
-                Row::Rule(_, span) => {
-                    *span = 0..0;
-                    continue;
-                }
-            };
-            for cell in cells {
-                cell.span = 0..0;
-                if let Some(own) = &mut cell.spec {
-                    round(own);
-                }
-                clean_inlines(&mut cell.inlines);
-            }
-        }
-    }
-
-    fn clean_inlines(inlines: &mut [Inline]) {
-        for inline in inlines {
-            match inline {
-                Inline::Math(formula, _) => clean_formula(formula),
-                Inline::Ref(r) => r.span = 0..0,
-                Inline::Cite(c) => c.span = 0..0,
-                Inline::Text(_, _, span) => *span = 0..0,
-                Inline::Skip(Width::Points(w)) => *w = (*w * 1000.0).round() / 1000.0,
-                _ => {}
-            }
-        }
-    }
-
-    fn clean_formula(formula: &mut Formula) {
-        formula.start = 0;
-        formula.source = typed_as_commands(formula.source.trim()).into_owned();
+        format!(
+            "the documents differ at line {}\nwritten:\n{}\nread back:\n{}",
+            at + 1,
+            around(&original),
+            around(&again)
+        )
     }
 
     /// Write the document, build the result, and check that it is the
@@ -1040,10 +895,7 @@ mod tests {
         if !document.bibliographies().is_empty() {
             cite::resolve(&mut again, &bibs()).unwrap();
         }
-        let mut original = document.clone();
-        clean(&mut original);
-        clean(&mut again);
-        assert_eq!(original, again, "\n{tex}");
+        assert_same(document, &again, &tex);
         assert_eq!(tex, write(&build(&tex)), "writing is not stable");
         tex
     }
@@ -1358,10 +1210,7 @@ mod tests {
         let tex = write(&document);
         let mut again = build(&tex);
         cite::resolve(&mut again, &files).unwrap();
-        let mut original = document.clone();
-        clean(&mut original);
-        clean(&mut again);
-        assert_eq!(original, again, "\n{tex}");
+        assert_same(&document, &again, &tex);
         assert!(tex.contains("\\bibliographystyle{plain}\n\\bibliography{citations}\n"));
     }
 
@@ -1381,10 +1230,7 @@ mod tests {
         assert!(tex.contains("\\bibliographystyle{unsrt}\n\\bibliography{one,two}\n"));
         let mut again = build(&tex);
         cite::resolve(&mut again, &both).unwrap();
-        let (mut original, mut rebuilt) = (document.clone(), again);
-        clean(&mut original);
-        clean(&mut rebuilt);
-        assert_eq!(original, rebuilt, "\n{tex}");
+        assert_same(&document, &again, &tex);
         assert_eq!(tex, write(&build(&tex)));
     }
 
@@ -1399,10 +1245,7 @@ mod tests {
         assert!(tex.contains("\\textcolor{red}{\\citep{a} and \\citep{b}} and \\citep{c}"));
         let mut again = build(&tex);
         cite::resolve(&mut again, &bibs()).unwrap();
-        let (mut original, mut rebuilt) = (document.clone(), again);
-        clean(&mut original);
-        clean(&mut rebuilt);
-        assert_eq!(original, rebuilt, "\n{tex}");
+        assert_same(&document, &again, &tex);
 
         let fonts = crate::fonts::Fonts::embedded();
         let pages = crate::layout::layout(&document, &fonts, &HashMap::new()).unwrap();

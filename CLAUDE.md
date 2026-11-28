@@ -14,8 +14,8 @@ Work and facts live in foam, not here. `foam ready` lists what is open, and
 A falx document is a `doc::Document`. falx typesets a `Document`. falx reads
 each syntax it knows into a `Document` and writes a `Document` back out in
 it. Today that is a LaTeX inspired syntax. falx's own syntax is
-still to be designed. Two sources are the same document when they build the
-same `Document`.
+still to be designed. Two sources are the same document when the
+`Document`s they build pass `Document::same_as`.
 
 The core rule is that the LaTeX writer's output compiles with `pdflatex`. The
 writer is the only code that reads which LaTeX package a command needs. The

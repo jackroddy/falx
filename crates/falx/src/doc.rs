@@ -9,7 +9,7 @@ use crate::lang::{self, Arg, Body, Command, Environment, Error, Label, Math, Nod
 use crate::math;
 
 /// A typeset-ready document.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
@@ -36,6 +36,113 @@ impl Document {
             .flatten()
             .collect()
     }
+
+    /// True when the two are the same document: equal once both are
+    /// [`normalised`](Document::normalised).
+    pub fn same_as(&self, other: &Document) -> bool {
+        let Document {
+            paper,
+            size,
+            blocks,
+        } = self.normalised();
+        let other = other.normalised();
+        paper == other.paper && size == other.size && blocks == other.blocks
+    }
+
+    /// The document with every byte span empty and each formula's source
+    /// trimmed, with its typed characters written as commands.
+    pub fn normalised(&self) -> Document {
+        let mut document = self.clone();
+        normalise_blocks(&mut document.blocks);
+        document
+    }
+}
+
+fn normalise_blocks(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Title {
+                title,
+                authors,
+                date,
+            } => {
+                normalise_inlines(title);
+                authors.iter_mut().for_each(|a| normalise_inlines(a));
+                normalise_inlines(date);
+            }
+            Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
+                normalise_inlines(inlines)
+            }
+            Block::Equation { formula, .. } => normalise_formula(formula),
+            Block::Align { rows, .. } => {
+                for row in rows {
+                    normalise_formula(&mut row.formula);
+                }
+            }
+            Block::Figure { rows, caption, .. } => {
+                for panel in rows.iter_mut().flatten() {
+                    normalise_blocks(&mut panel.content);
+                    normalise_inlines(panel.caption.as_deref_mut().unwrap_or_default());
+                }
+                normalise_inlines(caption.as_deref_mut().unwrap_or_default());
+            }
+            Block::Image(image) => image.span = 0..0,
+            Block::Table { table, caption, .. } => {
+                normalise_table(table);
+                normalise_inlines(caption.as_deref_mut().unwrap_or_default());
+            }
+            Block::Tabular(table) => normalise_table(table),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                normalise_blocks(inner)
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    normalise_inlines(item.label.as_deref_mut().unwrap_or_default());
+                    normalise_blocks(&mut item.blocks);
+                }
+            }
+            Block::Bibliography { files, items, .. } => {
+                files.iter_mut().for_each(|file| file.span = 0..0);
+                items
+                    .iter_mut()
+                    .for_each(|item| normalise_inlines(&mut item.inlines));
+            }
+            Block::PageBreak => {}
+        }
+    }
+}
+
+fn normalise_table(table: &mut Table) {
+    table.span = 0..0;
+    for row in &mut table.rows {
+        match row {
+            Row::Cells(cells) => {
+                for cell in cells {
+                    cell.span = 0..0;
+                    normalise_inlines(&mut cell.inlines);
+                }
+            }
+            Row::Rule(_, span) => *span = 0..0,
+        }
+    }
+}
+
+fn normalise_inlines(inlines: &mut [Inline]) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(_, _, span) => *span = 0..0,
+            Inline::Math(formula, _) => normalise_formula(formula),
+            Inline::Ref(r) => r.span = 0..0,
+            Inline::Cite(c) => c.span = 0..0,
+            Inline::Space | Inline::Tie | Inline::LineBreak => {}
+            Inline::Kern(_) | Inline::Skip(_) => {}
+        }
+    }
+}
+
+fn normalise_formula(formula: &mut Formula) {
+    formula.start = 0;
+    formula.source = math::typed_as_commands(formula.source.trim()).into_owned();
 }
 
 /// Call `f` on each citation in `blocks`, in document order.
@@ -2135,18 +2242,20 @@ fn parse_width(value: &str) -> Option<Width> {
             return Some(Width::Line(factor));
         }
     }
+    // the PDF points in each unit: a TeX point is 1/72.27
+    // inch and a PDF point, `bp`, is 1/72, so a width the
+    // writer writes in `bp` reads back unchanged
     let units = [
-        ("pt", 1.0),
-        ("in", 72.27),
-        ("cm", 28.4528),
-        ("mm", 2.84528),
-        ("bp", 1.00375),
+        ("pt", 72.0 / 72.27),
+        ("in", 72.0),
+        ("cm", 72.0 / 2.54),
+        ("mm", 72.0 / 25.4),
+        ("bp", 1.0),
     ];
     for (unit, points) in units {
         if let Some(number) = value.strip_suffix(unit) {
             let number: f32 = number.trim().parse().ok()?;
-            // TeX points are 1/72.27 inch and PDF points 1/72
-            return Some(Width::Points(number * points * 72.0 / 72.27));
+            return Some(Width::Points(number * points));
         }
     }
     None
@@ -2262,6 +2371,35 @@ mod tests {
                 Inline::Math(f, _) => format!("${}$", f.source),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_typed_character_in_math_is_the_same_as_its_command() {
+        assert!(doc("$α + β$").same_as(&doc("$\\alpha + \\beta$")));
+        assert!(doc("$\\text{α} α$").same_as(&doc("$\\text{α} \\alpha$")));
+    }
+
+    #[test]
+    fn a_typed_character_in_math_text_is_not_its_command() {
+        assert!(!doc("$\\text{α}$").same_as(&doc("$\\alpha$")));
+    }
+
+    #[test]
+    fn spaces_around_a_formula_are_the_same_document() {
+        assert!(doc("$x$").same_as(&doc("$ x $")));
+    }
+
+    #[test]
+    fn a_paragraph_at_another_offset_is_the_same_document() {
+        let here = doc("A $x$ and a \\ref{x}.\n\n\\section{S}\\label{x}");
+        let later = doc("\n\n\n\nA $x$ and a \\ref{x}.\n\n\\section{S}\\label{x}");
+        assert!(here.same_as(&later));
+    }
+
+    #[test]
+    fn different_text_or_math_is_another_document() {
+        assert!(!doc("A $x$.").same_as(&doc("B $x$.")));
+        assert!(!doc("A $x$.").same_as(&doc("A $y$.")));
     }
 
     #[test]

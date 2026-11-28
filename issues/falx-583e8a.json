@@ -1,0 +1,28 @@
+{
+  "id": "falx-583e8a",
+  "title": "falx's plainnat reference list gives initials where pdflatex gives first names",
+  "body": "With `\\bibliographystyle{plainnat}`, the reference list pdflatex sets from the LaTeX writer's output gives authors' full first names. falx's own list gives initials. Commit 4462425 found this while comparing pages in the `scripts/pdflatex` container. Either falx's plainnat list follows the `.bst`, or the difference is a choice to record.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T04:41:37.498418941Z",
+  "updated_at": "2026-11-28T04:41:37.498418941Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "4462425",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

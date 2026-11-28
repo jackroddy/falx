@@ -6,7 +6,7 @@
   "status": "open",
   "priority": 2,
   "labels": [],
-  "parent": null,
+  "parent": "falx-06ec21",
   "blocked_by": [
     "falx-064bf7"
   ],
@@ -15,7 +15,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.761504981Z",
-  "updated_at": "2026-11-28T09:16:16.811995089Z",
+  "updated_at": "2026-11-28T09:16:16.821348849Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,

@@ -101,6 +101,10 @@ for one.
 
 `main` carries releases and nothing else.
 
+`nvim` holds `editors/nvim/` from `main` at its root, so lazy.nvim can
+install the plugin. `scripts/push-release` writes it. Never commit to it by
+hand.
+
 ## Releases
 
 Each crate follows [semantic versioning](https://semver.org/spec/v2.0.0.html)
@@ -109,6 +113,9 @@ number. A change moves only the version of the crate it changes.
 
 Tag every release, annotated, as `<crate>-vMAJOR.MINOR.PATCH`, on the commit
 that was published.
+
+Push a release with `scripts/push-release`, never with a plain `git push`.
+The script pushes `main`, its tags and `nvim` in one atomic push.
 
 ## Formatting
 

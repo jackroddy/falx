@@ -1,0 +1,30 @@
+{
+  "id": "falx-8198a9",
+  "title": "The multicols environment with balanced columns",
+  "body": "The `multicol` package's `\\begin{multicols}{n}[preface]` sets its content in n columns and balances them at the end. Plain floats inside it are an error, and starred floats work. Its spacing is `\\multicolsep` 12pt plus 4 minus 3.",
+  "type": "feature",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [
+    "falx-cc4819"
+  ],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T09:16:16.860293288Z",
+  "updated_at": "2026-11-28T09:16:16.860293288Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "e882c31",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

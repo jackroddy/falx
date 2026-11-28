@@ -1,10 +1,10 @@
 {
   "slug": "cargo-fmt-all-reaches-una",
-  "text": "`cargo fmt --all` in falx also formats ../una, since `--all` covers path dependencies and `crates/falx-gui/Cargo.toml` names una by path. It can rewrite another session's uncommitted una work. `cargo fmt -p falx -p falx-cli -p falx-gui` formats falx alone. For the same reason, falx-gui fails to build whenever ../una's working tree does not compile.",
+  "text": "crates/falx-gui/Cargo.toml names una by path beside its crates.io version, so a local build of falx-gui uses ../una's working tree and fails whenever ../una does not compile. cargo fmt --all also reaches ../una for the same reason, which is why CLAUDE.md says to format the falx crates by name.",
   "created_at": "2026-11-27T02:52:42.969968259Z",
-  "updated_at": "2026-11-27T02:52:42.969968259Z",
+  "updated_at": "2026-11-28T09:02:35.452560342Z",
   "stamp": {
-    "commit": "63f0873",
+    "commit": "0854c60",
     "branch": "dev"
   }
 }

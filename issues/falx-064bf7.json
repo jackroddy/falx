@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-28T10:25:41.193351383Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.725794279Z",
-  "updated_at": "2026-11-28T10:10:41.193351383Z",
+  "updated_at": "2026-11-28T10:39:54.982588294Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -26,6 +26,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Planned as a page builder that fills one box of a given height, cost badness plus penalty, keeping the last best break, with clubpenalty and widowpenalty 150, brokenpenalty 100 and displaywidowpenalty 50. The same builder fills each column in two-column mode.",
       "commit": "e882c31",
+      "branch": "dev"
+    },
+    {
+      "id": "d375d2dd",
+      "at": "2026-11-28T10:39:54.982587534Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Landed in `e148814` and `a0aca31`. `pages::fill` fills one box of a given height, and `pages::cut` places the leftover floats at the top of each page and calls `fill` for the text below them.\n\nChoices made while Jack was away, each the one that kept today's behaviour or followed pdflatex:\n\n- `\\raggedbottom` does not zero the badness. LaTeX adds its fil glue in the output routine, after the page builder has chosen a break, so pdflatex's `\\tracingpages` shows a short page costing the badness of its `\\parskip` stretch. The 1pt stretch per paragraph is what lets a widow penalty move a line. `fill` follows pdflatex here, not the plan in the first note.\n- A page whose best break holds more than the box shrinks its glue to fit. No glue stretches yet. The two-column step adds stretch for `\\flushbottom`.\n- `latex::write` puts a blank line before every display. In pdflatex that starts an empty paragraph, which allows a page break before the display and makes TeX use the short display skips. falx keeps `\\predisplaypenalty` 10000 before a display and gives the paragraph before it `\\displaywidowpenalty`, as if the display sat inside the paragraph. Jack should decide whether the writer drops that blank line.\n- `doc` does not record whether a display sits inside a paragraph, so a paragraph followed by a display always takes `\\displaywidowpenalty` 50 in place of `\\widowpenalty`.\n\nMeasured against pdflatex on 66 constructed documents at 10pt and 11pt on letter paper (paragraphs of random length, with sections, lists, hyphenated words or displays), 378 of 385 pages end on the same line. Before, 165 pages ended on a different line. Of the seven mismatched pages:\n\n- one has a paragraph whose lines falx breaks differently from pdflatex\n- six follow a display after a short line, where pdflatex uses `\\abovedisplayshortskip` and falx does not have the short skips\n\nThe examples still end their pages differently, for reasons outside the page builder:\n\n- falx's title block sits 40pt higher than pdflatex's. falx drops the `\\vskip 2em` at the top of the page, which LaTeX keeps below `\\null`.\n- floats go elsewhere, which `falx-cf6f0d` covers\n- displays, as above\n\nA heading right after another heading still sums the two skips, where `\\addvspace` keeps the larger. None of the measured documents hit that case.\n\nLayout of the 150 KB benchmark from the hyphenation work takes 329 ms, against 332 ms before.",
+      "commit": "a0aca31",
       "branch": "dev"
     }
   ],

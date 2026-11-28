@@ -15,7 +15,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.761504981Z",
-  "updated_at": "2026-11-28T09:16:16.821348849Z",
+  "updated_at": "2026-11-28T09:16:16.831023701Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -26,6 +26,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Jack chose on 2026-11-28 to honour h, t, b and p from the placement argument, with LaTeX's tbp as the default. It lands with the two-column layout, where figure* and table* span both columns at the top of a page.",
       "commit": "0854c60",
+      "branch": "dev"
+    },
+    {
+      "id": "2d68a4a0",
+      "at": "2026-11-28T09:16:16.831023071Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Correction: LaTeX can put a float at the top of the current page after text has been set there, through `\\@addtotoporbot` when `\\@topnum` and the top room allow. A float waits while an earlier one of its type waits. Jack also chose on 2026-11-28 to accept `!` in the placement argument. The writer writes the stored placement and nothing for the default, in place of today's fixed `[t]`. The limits are article's: topnumber 2, topfraction .7, bottomnumber 1, bottomfraction .3, totalnumber 3, textfraction .2, floatpagefraction .5.",
+      "commit": "e882c31",
       "branch": "dev"
     }
   ],

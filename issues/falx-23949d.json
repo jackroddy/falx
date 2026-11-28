@@ -3,26 +3,29 @@
   "title": "Inside an l, c or r cell, linewidth is unbounded where LaTeX gives the outer line",
   "body": "falx sets `l`, `c` and `r` table cells at an unbounded width, so `\\linewidth` inside one has no finite value. LaTeX gives it the width of the line outside the tabular. Noted in commit a290723, which left it as it was.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:32:13.544357184Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T21:17:19.364351279Z",
-  "updated_at": "2026-11-28T22:17:13.544357184Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T22:19:05.676839136Z",
+  "closed_at": "2026-11-28T22:19:05.676839136Z",
+  "close_reason": "6c09d91 adds Widths::hsize, the width lines break at, so an l, c or r cell stays unbroken while \\linewidth keeps the outer line's width. A test in table.rs pins \\hspace{0.2\\linewidth} in an l cell to pdflatex's width.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "a290723",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "6c09d91",
+      "branch": "dev"
+    }
   }
 }

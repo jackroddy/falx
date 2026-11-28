@@ -1,0 +1,10 @@
+{
+  "slug": "newcm-widths-differ-from-cmr10",
+  "text": "The NewCM fonts in crates/falx/assets/fonts differ from pdflatex's cmr10 in some advances and kerns. At 10pt, \"remarkably\" is 0.57pt wider in falx (no k-a kern) and \"Authors\" 0.27pt narrower (an A-u kern cmr10 lacks). Most words are within 0.03pt. A paragraph whose best breaks win by under about 150 demerits can end its lines differently from pdflatex's. Measured with text::shape against \\setbox0\\hbox{...}\\wd0 in pdflatex.",
+  "created_at": "2026-11-28T10:09:58.712629241Z",
+  "updated_at": "2026-11-28T10:09:58.712629241Z",
+  "stamp": {
+    "commit": "2481b24",
+    "branch": "dev"
+  }
+}

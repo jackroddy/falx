@@ -581,18 +581,25 @@ pub struct Style {
     pub colour: Colour,
 }
 
-/// The packages falx implements. A document may load only these.
-const PACKAGES: &[&str] = &[
-    "amsmath",
-    "amssymb",
-    "graphicx",
-    "url",
-    "hyperref",
-    "booktabs",
-    "natbib",
-    "xcolor",
-    "upgreek",
-    "subcaption",
+/// The packages falx implements, each with the options it accepts. A
+/// document may load only these.
+//
+// an option is listed only when pdflatex sets the page with it as
+// falx sets it, checked by compiling with scripts/pdflatex
+const PACKAGES: &[(&str, &[&str])] = &[
+    ("amsmath", &["reqno"]),
+    ("amssymb", &[]),
+    ("graphicx", &[]),
+    ("url", &[]),
+    (
+        "hyperref",
+        &["hidelinks", "pdfusetitle", "unicode", "breaklinks"],
+    ),
+    ("booktabs", &[]),
+    ("natbib", &["numbers"]),
+    ("xcolor", &["rgb"]),
+    ("upgreek", &[]),
+    ("subcaption", &[]),
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -734,12 +741,6 @@ impl Builder {
     }
 
     fn packages(&self, c: &Command<'_>) -> Result<(), Error> {
-        if let Some(options) = &c.args[0] {
-            return Err(Error::new(
-                "falx takes no package options yet",
-                options.span(),
-            ));
-        }
         let names = required(c, 1);
         for name in names
             .raw()
@@ -747,11 +748,31 @@ impl Builder {
             .map(str::trim)
             .filter(|n| !n.is_empty())
         {
-            if !PACKAGES.contains(&name) {
+            let Some((_, accepted)) = PACKAGES.iter().find(|(known, _)| *known == name) else {
                 return Err(Error::new(
                     format!("falx does not implement the package `{name}`"),
                     names.span(),
                 ));
+            };
+            let Some(options) = &c.args[0] else {
+                continue;
+            };
+            // LaTeX passes each option to every package the
+            // command names
+            for option in options
+                .raw()
+                .split(',')
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+            {
+                if !accepted.contains(&option) {
+                    return Err(Error::new(
+                        format!(
+                            "falx does not take the option `{option}` for the package `{name}`"
+                        ),
+                        options.span(),
+                    ));
+                }
             }
         }
         Ok(())
@@ -3163,6 +3184,50 @@ mod tests {
         assert_eq!(
             error(source),
             "3:11: `\u{e9}` is not a character falx knows in math"
+        );
+    }
+
+    #[test]
+    fn a_package_takes_the_options_falx_sets_the_same() {
+        for preamble in [
+            "\\usepackage[numbers]{natbib}",
+            "\\usepackage[ hidelinks , unicode ]{hyperref}",
+            "\\usepackage[reqno]{amsmath}",
+            "\\usepackage[rgb]{xcolor}",
+            "\\usepackage[]{url}",
+        ] {
+            let source = format!(
+                "\\documentclass{{article}}\n{preamble}\n\\begin{{document}}\n\\end{{document}}\n"
+            );
+            let built =
+                build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)));
+            assert!(built.blocks.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_package_option_falx_does_not_set_is_an_error() {
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[authoryear]{natbib}"),
+            "2:12: falx does not take the option `authoryear` for the package `natbib`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[numbers,sort]{natbib}"),
+            "2:12: falx does not take the option `sort` for the package `natbib`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[leqno]{amsmath}"),
+            "2:12: falx does not take the option `leqno` for the package `amsmath`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[dvipsnames]{xcolor}"),
+            "2:12: falx does not take the option `dvipsnames` for the package `xcolor`"
+        );
+        // LaTeX passes the option to both packages, and url
+        // has no option `numbers`
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[numbers]{natbib,url}"),
+            "2:12: falx does not take the option `numbers` for the package `url`"
         );
     }
 

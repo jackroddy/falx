@@ -22,6 +22,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- The reader accepts a package option when pdflatex sets the page with
+  it as falx does. The options are `numbers` for `natbib`, `reqno` for
+  `amsmath`, `rgb` for `xcolor`, and `hidelinks`, `pdfusetitle`,
+  `unicode` and `breaklinks` for `hyperref`. The reader refuses any
+  other option with an error that names the option and the package.
+  The LaTeX writer writes no options.
 - The reader accepts in text the typed Greek letters that it reads in a
   formula as commands, such as `α` for `\alpha`. This holds in a
   paragraph, a caption, `\text` in math and a citation note. falx sets

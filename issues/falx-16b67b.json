@@ -1,0 +1,30 @@
+{
+  "id": "falx-16b67b",
+  "title": "A second trip through the LaTeX writer reproduces the first",
+  "body": "Under the model recorded on falx-a2a793, a source and its transpiled form are the same document when they build the same `doc::Document`. Their bytes may differ. After one trip through a writer, the bytes should stop changing.\n\n## Proposal\n\nA test reads each example, writes it with `latex::write`, reads that output, writes it again, and checks that the two outputs match byte for byte. It covers LaTeX to LaTeX until falx has its own syntax and writer.",
+  "type": "task",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": "falx-a2a793",
+  "blocked_by": [
+    "falx-9d0a8f"
+  ],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T02:24:23.343125027Z",
+  "updated_at": "2026-11-28T02:24:23.343125027Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "63f0873",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

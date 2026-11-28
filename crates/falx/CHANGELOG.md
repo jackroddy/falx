@@ -73,6 +73,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   publisher or address, "second edition", as the four styles do. At the
   start of a sentence it sets the edition in sentence case. falx used to
   print the field as typed.
+- The reference list sets a `phdthesis` title in italic with its case as
+  typed, as the four styles do. falx used to set it upright in sentence
+  case.
 
 ### Added
 

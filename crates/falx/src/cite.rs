@@ -521,9 +521,12 @@ fn bibitem(entry: &Entry) -> Vec<Inline> {
         }
     };
 
+    // these kinds set the title with `format.btitle`, which emphasizes
+    // it and keeps its case
+    let btitle = book || kind == "phdthesis";
     let title = entry.field("title").map(|title| {
-        let style = if book { ITALIC } else { Style::default() };
-        piece(&bib::text(title, !book), style)
+        let style = if btitle { ITALIC } else { Style::default() };
+        piece(&bib::text(title, !btitle), style)
     });
     let address = matches!(kind, "misc" | "online" | "url" | "electronic")
         .then(|| field("url"))
@@ -845,6 +848,33 @@ mod tests {
         assert_eq!(rendered(&d, "a"), "A B. T. P, second edition, 1998.");
         assert_eq!(rendered(&d, "b"), "A B. T. X, First edition, 1998.");
         assert_eq!(rendered(&d, "c"), "A B. T. Third edition, 1999.");
+    }
+
+    #[test]
+    fn a_phd_thesis_title_keeps_its_case_and_is_italic() {
+        let bib = "@phdthesis{phd, title={Deep Thoughts}, author={G H}, school={S}, year={2010}}
+@mastersthesis{ms, title={Shallow Thoughts}, author={H I}, school={S}, year={2011}}";
+        let d = cite_from(bib, "phd,ms").unwrap();
+        assert_eq!(
+            rendered(&d, "phd"),
+            "G H. Deep Thoughts. PhD thesis, S, 2010."
+        );
+        assert_eq!(
+            rendered(&d, "ms"),
+            "H I. Shallow thoughts. Master's thesis, S, 2011."
+        );
+        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+            panic!()
+        };
+        let italic: Vec<_> = items
+            .iter()
+            .flat_map(|i| &i.inlines)
+            .filter_map(|i| match i {
+                Inline::Text(t, s, _) if s.italic => Some(t.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(italic, ["Deep", "Thoughts."]);
     }
 
     #[test]

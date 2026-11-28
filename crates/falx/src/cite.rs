@@ -8,16 +8,18 @@ use crate::colour::Colour;
 use crate::doc::{
     BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
 };
-use crate::lang::Error;
+use crate::lang::{self, Error};
 
 /// Resolve every citation in `document`: give each the text it sets,
 /// and fill the `\bibliography` with the entries cited.
 ///
 /// `bibs` holds the text of each `.bib` file that `Document::bibliographies`
 /// lists, by the name as written. A key that no file defines is an error
-/// at the citation. Entries are numbered in order of first citation for
-/// `unsrt` and `unsrtnat`, and by author, year and title for `plain` and
-/// `plainnat`.
+/// at the citation. A character that text does not accept is an error
+/// in a field that a cited entry prints. That error is at the
+/// `\bibliography` and names the line and column in the `.bib` file.
+/// Entries are numbered in order of first citation for `unsrt` and
+/// `unsrtnat`, and by author, year and title for `plain` and `plainnat`.
 pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Result<(), Error> {
     let (style, files) = document
         .blocks
@@ -29,9 +31,11 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
         .unwrap_or((BibStyle::Plain, Vec::new()));
     let read = read_entries(&files, bibs)?;
     let mut entries: HashMap<&str, &Entry> = HashMap::new();
-    for entry in &read {
+    let mut sources: HashMap<&str, &BibFile> = HashMap::new();
+    for (file, entry) in &read {
         // BibTeX keeps the first of two entries with one key
         entries.entry(entry.key.as_str()).or_insert(entry);
+        sources.entry(entry.key.as_str()).or_insert(file);
     }
 
     let mut cited: Vec<&Entry> = Vec::new();
@@ -58,6 +62,10 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     });
     if let Some(error) = failure {
         return Err(error);
+    }
+    for entry in &cited {
+        let file = sources[entry.key.as_str()];
+        check_printed(entry, file, &bibs[&file.name])?;
     }
     if style.sorted() {
         cited.sort_by_cached_key(|entry| sort_key(entry));
@@ -89,6 +97,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
                     key: entry.key.clone(),
                     number: i + 1,
                     inlines: bibitem(entry),
+                    greek: greek(entry),
                 })
                 .collect();
         }
@@ -96,7 +105,10 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     Ok(())
 }
 
-fn read_entries(files: &[BibFile], bibs: &HashMap<String, String>) -> Result<Vec<Entry>, Error> {
+fn read_entries<'f>(
+    files: &'f [BibFile],
+    bibs: &HashMap<String, String>,
+) -> Result<Vec<(&'f BibFile, Entry)>, Error> {
     let mut entries = Vec::new();
     for file in files {
         let Some(text) = bibs.get(&file.name) else {
@@ -106,7 +118,7 @@ fn read_entries(files: &[BibFile], bibs: &HashMap<String, String>) -> Result<Vec
             ));
         };
         match bib::parse(text) {
-            Ok(parsed) => entries.extend(parsed),
+            Ok(parsed) => entries.extend(parsed.into_iter().map(|entry| (file, entry))),
             Err(e) => {
                 return Err(Error::new(
                     format!("{}.bib:{}", file.name, e.display(text)),
@@ -116,6 +128,83 @@ fn read_entries(files: &[BibFile], bibs: &HashMap<String, String>) -> Result<Vec
         }
     }
     Ok(entries)
+}
+
+/// The fields of `entry` that [`bibitem`] and [`author_names`] print.
+fn printed(entry: &Entry) -> Vec<&'static str> {
+    let mut names = vec!["title", "month", "note"];
+    names.push(match entry.field("author") {
+        Some(_) => "author",
+        None => "editor",
+    });
+    names.push(match entry.field("year") {
+        Some(_) => "year",
+        None => "date",
+    });
+    if people(entry).0.is_empty() {
+        names.push("organization");
+    }
+    let kind = entry.kind.as_str();
+    names.extend_from_slice(match kind {
+        "article" => &["journal", "volume", "number", "pages"],
+        "inproceedings" | "conference" | "incollection" => {
+            &["booktitle", "pages", "address", "organization", "publisher"]
+        }
+        "book" | "inbook" => &["publisher", "address", "edition"],
+        "techreport" => &["number", "institution", "address"],
+        "phdthesis" | "mastersthesis" => &["school", "address"],
+        _ if entry.field("journal").is_some() => &[
+            "howpublished",
+            "journal",
+            "volume",
+            "number",
+            "pages",
+            "publisher",
+        ],
+        _ => &["howpublished", "publisher"],
+    });
+    if matches!(kind, "misc" | "online" | "url" | "electronic") {
+        names.push("url");
+    }
+    names
+}
+
+/// Check each typed character of the fields `entry` prints. `text` is
+/// the file the entry is from.
+fn check_printed(entry: &Entry, file: &BibFile, text: &str) -> Result<(), Error> {
+    let printed = printed(entry);
+    for field in &entry.fields {
+        if !printed.contains(&field.name.as_str()) {
+            continue;
+        }
+        if let Some((i, c)) = field
+            .value
+            .char_indices()
+            .find(|&(_, c)| !lang::sets_in_text(c))
+        {
+            let error = lang::untypeable(c, field.offset(i));
+            return Err(Error::new(
+                format!("{}.bib:{}", file.name, error.display(text)),
+                file.span.clone(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The Greek letters typed in the fields `entry` prints, sorted, each once.
+fn greek(entry: &Entry) -> Vec<char> {
+    let printed = printed(entry);
+    let mut letters: Vec<char> = entry
+        .fields
+        .iter()
+        .filter(|field| printed.contains(&field.name.as_str()))
+        .flat_map(|field| field.value.chars())
+        .filter(|c| crate::math::upgreek(*c).is_some())
+        .collect();
+    letters.sort_unstable();
+    letters.dedup();
+    letters
 }
 
 /// The order of `plain`: author, then year, then title.
@@ -761,5 +850,59 @@ mod tests {
         let missing = HashMap::from([("refs".to_string(), String::new())]);
         let error = resolve(&mut document, &missing).expect_err("an error");
         assert_eq!(error.display(source), "3:1: no text for `more.bib`");
+    }
+
+    fn cite_from(bib: &str, keys: &str) -> Result<Document, String> {
+        let source = format!(
+            "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\n\
+             \\bibliography{{refs}}\n\\end{{document}}\n"
+        );
+        let mut document = doc::build(&source, "today").unwrap();
+        let bibs = HashMap::from([("refs".to_string(), bib.to_string())]);
+        match resolve(&mut document, &bibs) {
+            Ok(()) => Ok(document),
+            Err(e) => Err(e.display(&source)),
+        }
+    }
+
+    #[test]
+    fn a_printed_field_of_a_cited_entry_follows_the_text_rule() {
+        let bib = "@article{a,\n  title = {Over \u{436}},\n  year = 2000}\n\
+                   @misc{b, url = {http://x.org/\u{436}}}";
+        assert_eq!(
+            cite_from(bib, "a").unwrap_err(),
+            "4:1: refs.bib:2:17: falx does not accept a typed `\u{436}` in text"
+        );
+        // the url of a misc entry is printed
+        assert_eq!(
+            cite_from(bib, "b").unwrap_err(),
+            "4:1: refs.bib:4:30: falx does not accept a typed `\u{436}` in text"
+        );
+        let macro_bib = "@string{s = {x \u{436}}}\n@book{a, title = {A } # s}";
+        assert_eq!(
+            cite_from(macro_bib, "a").unwrap_err(),
+            "4:1: refs.bib:1:16: falx does not accept a typed `\u{436}` in text"
+        );
+    }
+
+    #[test]
+    fn uncited_entries_and_unprinted_fields_are_not_checked() {
+        let bib = "@article{a, title = {A}, url = {http://x.org/\u{436}}, \
+                   abstract = {\u{436}}, year = 2000}\n\
+                   @article{b, title = {\u{436}}}";
+        let d = cite_from(bib, "a").unwrap();
+        assert_eq!(rendered(&d, "a"), "A. 2000.");
+    }
+
+    #[test]
+    fn a_greek_letter_in_a_cited_title_is_set_and_listed() {
+        let bib = "@article{a, title = {On \u{3b1}-helices}, journal = {\u{3a9}}, \
+                   url = {\u{3b2}}, year = 2000}";
+        let d = cite_from(bib, "a").unwrap();
+        assert_eq!(rendered(&d, "a"), "On \u{3b1}-helices. \u{3a9}, 2000.");
+        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+            panic!()
+        };
+        assert_eq!(items[0].greek, ['\u{3a9}', '\u{3b1}']);
     }
 }

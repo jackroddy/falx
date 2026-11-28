@@ -8,18 +8,39 @@ pub struct Entry {
     /// The entry type in lower case, such as `article`.
     pub kind: String,
     pub key: String,
-    /// The fields in file order, with lower case names. A value is the
-    /// text between its delimiters, with `@string` macros expanded and
-    /// pieces joined by `#`. Braces inside it are kept.
-    pub fields: Vec<(String, String)>,
+    /// The fields in file order.
+    pub fields: Vec<Field>,
 }
 
 impl Entry {
     pub fn field(&self, name: &str) -> Option<&str> {
         self.fields
             .iter()
-            .find(|(n, _)| n == name)
-            .map(|(_, value)| value.as_str())
+            .find(|f| f.name == name)
+            .map(|f| f.value.as_str())
+    }
+}
+
+/// A field of an entry, or the value of a `@string` macro.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Field {
+    /// The name in lower case.
+    pub name: String,
+    /// The text between the delimiters, with `@string` macros expanded
+    /// and pieces joined by `#`. Braces inside it are kept.
+    pub value: String,
+    /// Where each piece of `value` starts in it, and the byte offset in
+    /// the file it was copied from, in order.
+    pub sources: Vec<(usize, usize)>,
+}
+
+impl Field {
+    /// The byte offset in the file of the byte at `at` in `value`.
+    pub fn offset(&self, at: usize) -> usize {
+        match self.sources.iter().rev().find(|(start, _)| *start <= at) {
+            Some((start, from)) => from + at - start,
+            None => 0,
+        }
     }
 }
 
@@ -47,7 +68,11 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, Error> {
         at: 0,
         strings: MONTHS
             .iter()
-            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .map(|(name, value)| Field {
+                name: name.to_string(),
+                value: value.to_string(),
+                sources: Vec::new(),
+            })
             .collect(),
     };
     let mut entries = Vec::new();
@@ -63,11 +88,11 @@ pub fn parse(text: &str) -> Result<Vec<Entry>, Error> {
 struct Parser<'a> {
     text: &'a str,
     at: usize,
-    /// The `@string` macros, by lower case name.
-    strings: Vec<(String, String)>,
+    /// The `@string` macros.
+    strings: Vec<Field>,
 }
 
-impl Parser<'_> {
+impl<'a> Parser<'a> {
     fn peek(&self) -> Option<u8> {
         self.text.as_bytes().get(self.at).copied()
     }
@@ -87,7 +112,7 @@ impl Parser<'_> {
     }
 
     /// A run of bytes up to one that `stop` names.
-    fn word(&mut self, stop: impl Fn(u8) -> bool) -> &str {
+    fn word(&mut self, stop: impl Fn(u8) -> bool) -> &'a str {
         let start = self.at;
         while self.peek().is_some_and(|b| !stop(b)) {
             self.at += 1;
@@ -114,15 +139,19 @@ impl Parser<'_> {
         self.at += 1;
         match kind.as_str() {
             "preamble" => {
-                self.value()?;
+                let mut ignored = Field {
+                    name: String::new(),
+                    value: String::new(),
+                    sources: Vec::new(),
+                };
+                self.value(&mut ignored)?;
                 self.finish(close, open)?;
                 Ok(None)
             }
             "string" => {
                 self.skip_space();
-                let name = self.field_name()?;
-                let value = self.assignment()?;
-                self.strings.push((name, value));
+                let field = self.field()?;
+                self.strings.push(field);
                 self.finish(close, open)?;
                 Ok(None)
             }
@@ -139,9 +168,7 @@ impl Parser<'_> {
                     if self.peek() == Some(close) {
                         break;
                     }
-                    let name = self.field_name()?;
-                    let value = self.assignment()?;
-                    fields.push((name, value));
+                    fields.push(self.field()?);
                     self.skip_space();
                 }
                 self.finish(close, open)?;
@@ -172,55 +199,79 @@ impl Parser<'_> {
         Ok(name)
     }
 
-    fn assignment(&mut self) -> Result<String, Error> {
+    // `name = value`
+    fn field(&mut self) -> Result<Field, Error> {
+        let name = self.field_name()?;
         self.skip_space();
         if self.peek() != Some(b'=') {
             return Err(self.error("expected `=` after the field name"));
         }
         self.at += 1;
-        self.value()
+        let mut field = Field {
+            name,
+            value: String::new(),
+            sources: Vec::new(),
+        };
+        self.value(&mut field)?;
+        Ok(field)
     }
 
-    // pieces joined by `#`
-    fn value(&mut self) -> Result<String, Error> {
-        let mut value = String::new();
+    // pieces joined by `#`, added to `field`
+    fn value(&mut self, field: &mut Field) -> Result<(), Error> {
         loop {
             self.skip_space();
-            value.push_str(&self.piece()?);
+            self.piece(field)?;
             self.skip_space();
             if self.peek() != Some(b'#') {
-                return Ok(value);
+                return Ok(());
             }
             self.at += 1;
         }
     }
 
-    fn piece(&mut self) -> Result<String, Error> {
-        match self.peek() {
-            Some(b'{') => self.delimited(b'}'),
-            Some(b'"') => self.delimited(b'"'),
-            Some(b) if b.is_ascii_digit() => Ok(self.word(|b| !b.is_ascii_digit()).to_string()),
+    fn piece(&mut self, field: &mut Field) -> Result<(), Error> {
+        let start = self.at;
+        let (from, text) = match self.peek() {
+            Some(b'{') => (start + 1, self.delimited(b'}')?),
+            Some(b'"') => (start + 1, self.delimited(b'"')?),
+            Some(b) if b.is_ascii_digit() => (start, self.word(|b| !b.is_ascii_digit())),
             Some(b) if b.is_ascii_alphabetic() => {
-                let start = self.at;
                 let name = self
                     .word(|b| b.is_ascii_whitespace() || matches!(b, b',' | b'#' | b'}' | b')'))
                     .to_ascii_lowercase();
                 // a later definition replaces an earlier one
-                match self.strings.iter().rev().find(|(n, _)| *n == name) {
-                    Some((_, value)) => Ok(value.clone()),
-                    None => Err(Error::new(
+                let Some(string) = self.strings.iter().rev().find(|s| s.name == name) else {
+                    return Err(Error::new(
                         format!("no `@string` defines `{name}`"),
                         start..self.at,
-                    )),
+                    ));
+                };
+                let len = field.value.len();
+                field.value.push_str(&string.value);
+                if string.sources.is_empty() {
+                    // a month has no text in the file, so it
+                    // points at the name that wrote it
+                    field.sources.push((len, start));
+                } else {
+                    let sources = string.sources.iter().map(|(at, from)| (len + at, *from));
+                    field.sources.extend(sources);
                 }
+                return Ok(());
             }
-            _ => Err(self.error("a value goes here: `{...}`, `\"...\"`, a number or a macro")),
-        }
+            _ => {
+                return Err(
+                    self.error("a value goes here: `{...}`, `\"...\"`, a number or a macro")
+                );
+            }
+        };
+        field.sources.push((field.value.len(), from));
+        field.value.push_str(text);
+        Ok(())
     }
 
     // the text up to the `close` that matches the delimiter at the
     // cursor, with braces inside balanced
-    fn delimited(&mut self, close: u8) -> Result<String, Error> {
+    fn delimited(&mut self, close: u8) -> Result<&'a str, Error> {
         let open = self.at;
         self.at += 1;
         let start = self.at;
@@ -230,9 +281,8 @@ impl Parser<'_> {
                 b'{' => depth += 1,
                 b'}' if depth > 0 => depth -= 1,
                 b if b == close && depth == 0 => {
-                    let text = &self.text[start..self.at];
                     self.at += 1;
-                    return Ok(text.to_string());
+                    return Ok(&self.text[start..self.at - 1]);
                 }
                 _ => {}
             }
@@ -396,7 +446,7 @@ mod tests {
         entry
             .fields
             .iter()
-            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .map(|f| (f.name.as_str(), f.value.as_str()))
             .collect()
     }
 
@@ -466,6 +516,20 @@ mod tests {
         .unwrap();
         let keys: Vec<_> = entries.iter().map(|e| e.key.as_str()).collect();
         assert_eq!(keys, ["a", "b"]);
+    }
+
+    #[test]
+    fn a_field_knows_where_each_piece_came_from() {
+        let text = "@string{s = \"xy\"}\n@misc{k,\n  a = {ab} # s # 12 # \"cd\",\n  b = jan}";
+        let entries = parse(text).unwrap();
+        let a = &entries[0].fields[0];
+        assert_eq!(a.value, "abxy12cd");
+        let found: String = (0..a.value.len())
+            .map(|i| text.as_bytes()[a.offset(i)] as char)
+            .collect();
+        assert_eq!(found, "abxy12cd");
+        let b = &entries[0].fields[1];
+        assert_eq!(&text[b.offset(0)..b.offset(0) + 3], "jan");
     }
 
     #[test]

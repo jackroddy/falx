@@ -261,7 +261,17 @@ impl<'d> Writer<'d> {
                 }
                 out.push_str(&format!("\\end{{{name}}}\n"));
             }
-            Block::Bibliography { style, files, .. } => {
+            Block::Bibliography {
+                style,
+                files,
+                items,
+            } => {
+                // bibtex copies the letters into the .bbl,
+                // which pdflatex reads after the preamble
+                items
+                    .iter()
+                    .flat_map(|item| &item.greek)
+                    .for_each(|c| self.uses_letter(*c));
                 let names: Vec<&str> = files.iter().map(|f| f.name.as_str()).collect();
                 out.push_str(&format!(
                     "\\bibliographystyle{{{}}}\n\\bibliography{{{}}}\n",
@@ -1487,6 +1497,23 @@ mod tests {
         assert!(tex.contains("[\u{3b3}]{a}"));
         assert!(tex.contains("$\\text{\u{3b1}} \\delta$ \u{3b2}"));
         assert!(tex.contains("\\texttt{https://x.org/\u{3b2}}"));
+    }
+
+    #[test]
+    fn greek_in_a_cited_entry_is_declared() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\u{3b1} \\cite{a}\n\
+                      \\bibliography{one}\n\\end{document}\n";
+        let bib = "@article{a, title={On \u{3b2}-sheets}, journal={\u{3a9}}, url={\u{3b3}}}\n\
+                   @article{b, title={\u{3b4}}}";
+        let files = HashMap::from([("one".to_string(), bib.to_string())]);
+        let mut document = build(source);
+        cite::resolve(&mut document, &files).unwrap();
+        let tex = write(&document);
+        let declared = "\\usepackage{upgreek}\n\
+                        \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
+                        \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
+                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\n";
+        assert!(tex.contains(declared), "{tex}");
     }
 
     #[test]

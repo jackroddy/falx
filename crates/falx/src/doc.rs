@@ -600,6 +600,9 @@ pub struct Bibitem {
     pub key: String,
     pub number: usize,
     pub inlines: Vec<Inline>,
+    /// The Greek letters typed in the fields the entry prints, sorted,
+    /// which the LaTeX writer declares.
+    pub greek: Vec<char>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, anyhow, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use falx::doc::Document;
 use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
@@ -149,18 +150,7 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
             }
         };
     }
-    let mut bibs = HashMap::new();
-    for file in document.bibliographies() {
-        let path = dir.join(format!("{}.bib", file.name));
-        match fs::read_to_string(&path) {
-            Ok(text) => bibs.insert(file.name.clone(), text),
-            Err(e) => {
-                let error = Error::new(format!("{}.bib: {e}", file.name), file.span.clone());
-                return Err(at(error).into());
-            }
-        };
-    }
-    cite::resolve(&mut document, &bibs).map_err(at)?;
+    cite_from_files(&mut document, dir).map_err(at)?;
     let fonts = Fonts::embedded();
     let (pages, warnings) = layout::layout_with_warnings(&document, &fonts, &images).map_err(at)?;
     for warning in warnings {
@@ -178,11 +168,32 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
     })
 }
 
+/// Resolve the citations of `document` from the `.bib` files it names,
+/// read from `dir`.
+fn cite_from_files(document: &mut Document, dir: &Path) -> Result<(), Error> {
+    let mut bibs = HashMap::new();
+    for file in document.bibliographies() {
+        let path = dir.join(format!("{}.bib", file.name));
+        match fs::read_to_string(&path) {
+            Ok(text) => bibs.insert(file.name.clone(), text),
+            Err(e) => {
+                return Err(Error::new(
+                    format!("{}.bib: {e}", file.name),
+                    file.span.clone(),
+                ));
+            }
+        };
+    }
+    cite::resolve(document, &bibs)
+}
+
 fn latex_file(args: LatexArgs) -> anyhow::Result<()> {
     let file = &args.file;
     let source = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
-    let document = doc::build(&source, &today())
-        .map_err(|e| Located(format!("{}:{}", file.display(), e.display(&source))))?;
+    let at = |e: Error| Located(format!("{}:{}", file.display(), e.display(&source)));
+    let mut document = doc::build(&source, &today()).map_err(at)?;
+    // the writer declares the Greek letters of the cited entries
+    cite_from_files(&mut document, file.parent().unwrap_or(Path::new(""))).map_err(at)?;
     let out = args.out.unwrap_or_else(|| file.with_extension("tex"));
     let tex = latex::write(&document);
     fs::write(&out, tex).with_context(|| format!("writing {}", out.display()))

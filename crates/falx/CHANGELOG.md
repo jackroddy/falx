@@ -19,6 +19,14 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The LaTeX writer writes a length in `bp` with all the digits it needs
   to read back unchanged. It used to round to three decimals.
 - The reader takes a length in `bp` as exactly that many PDF points.
+- `cite::resolve` refuses a character in a field that the reference list
+  prints for a cited entry when the reader refuses it in a paragraph.
+  The error is at the `\bibliography` and names the `.bib` file, line
+  and column. Uncited entries and fields the list does not print, such
+  as `doi` and `abstract`, go unchecked.
+- `bib::Entry::fields` holds `bib::Field` values in place of name and
+  value pairs. A `Field` records where each piece of its value starts in
+  the `.bib` file. `doc::Bibitem` has a new field, `greek`.
 
 ### Removed
 
@@ -38,6 +46,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The reader refuses in a citation note the typed characters it refuses
   in a paragraph. pdflatex could not compile a note with `&`, `#`, `^` or
   `_`. A `%` there started a comment.
+- The LaTeX writer declares each Greek letter typed in a printed field
+  of a cited entry. pdflatex used to stop on such a letter once bibtex
+  copied it into the `.bbl`.
 
 ### Added
 

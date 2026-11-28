@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::env;
 use std::fs;
 use std::path::Path;
@@ -26,7 +27,15 @@ fn the_latex_of_every_example_compiles_with_pdflatex() {
             continue;
         }
         let source = fs::read_to_string(&path).expect("a readable example");
-        let document = falx::doc::build(&source, "today")
+        let mut document = falx::doc::build(&source, "today")
+            .unwrap_or_else(|e| panic!("{}: {}", path.display(), e.display(&source)));
+        let mut bibs = HashMap::new();
+        for file in document.bibliographies() {
+            let text = fs::read_to_string(root.join(format!("examples/{}.bib", file.name)))
+                .expect("a readable .bib file");
+            bibs.insert(file.name.clone(), text);
+        }
+        falx::cite::resolve(&mut document, &bibs)
             .unwrap_or_else(|e| panic!("{}: {}", path.display(), e.display(&source)));
         let tex = out.join(name).with_extension("tex");
         fs::write(&tex, latex::write(&document)).expect("a written .tex");

@@ -30,6 +30,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   package the source loads that the output does not use is left out.
 - `falx check` and `falx render` accept a command falx knows without
   the `\usepackage` that LaTeX needs for it.
+- `falx latex` reads the `.bib` files that `\bibliography` names and
+  resolves citations, as `falx check` does. A missing file, an unknown
+  key and a refused character are errors. The output declares the
+  Greek letters typed in cited entries.
+- `falx check` and `falx render` reject a character in a printed field
+  of a cited entry when they reject it in a paragraph. The message names
+  the `.bib` file, line and column.
 
 ## [0.1.0] - 2026-11-24
 

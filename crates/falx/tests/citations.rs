@@ -6,7 +6,8 @@ use falx::{cite, doc};
 
 const BIB: &str = "@article{a, title={A title}, author={Smith, Ann}, journal={Nature}, \
                    volume={3}, pages={1--2}, year={1999}}\n\
-                   @book{b, title={A book}, author={Jones, Bo}, publisher={Press}, year={2001}}";
+                   @book{b, title={A book}, author={Jones, Bo}, publisher={Press}, year={2001}}\n\
+                   @misc{c, title={On \u{3b1}-helices}, year={2002}}";
 
 fn typeset(body: &str) -> Vec<Page> {
     let source = format!(
@@ -48,4 +49,10 @@ fn a_citation_in_a_table_cell_is_set() {
     let pages = typeset("\\begin{tabular}{l}\\cite{a}\\end{tabular}");
     // once in the cell and once as the entry's label
     assert_eq!(words(&pages).iter().filter(|w| *w == "[1]").count(), 2);
+}
+
+#[test]
+fn a_greek_letter_in_a_cited_title_is_set() {
+    let pages = typeset("See \\cite{c}.");
+    assert!(words(&pages).contains(&"\u{3b1}-helices.".to_string()));
 }

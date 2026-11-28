@@ -1,0 +1,28 @@
+{
+  "id": "falx-64f708",
+  "title": "Alignment rows keep a fixed strut where TeX measures their boxes",
+  "body": "Commit 5b59a3d made a line of text as tall and deep as its glyphs. Rows of an `align` or `gather` still take a fixed height of 0.7em and depth of 0.3em, because nobody has measured amsmath's rows against pdflatex. A TODO comment marks the place, and it goes with the fix.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T21:13:16.11847576Z",
+  "updated_at": "2026-11-28T21:13:16.11847576Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "2e71940",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

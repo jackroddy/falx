@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T20:31:48.726627516Z",
-  "updated_at": "2026-11-28T20:31:48.726627516Z",
+  "updated_at": "2026-11-28T20:42:29.750013193Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "6ff7be01",
+      "at": "2026-11-28T20:42:29.750012483Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 to match LaTeX. `\\textwidth`, `\\columnwidth` and `\\linewidth` stay distinct widths in `Document`, since they differ in two columns. Layout gives each LaTeX's value: `\\textwidth` the full text block, `\\columnwidth` one column, `\\linewidth` the current line. The writer writes each back by its own name, where today it turns `\\textwidth` into `1\\linewidth`. A source and both renders are in tmp-claude/2026-11-28-textwidth/.",
+      "commit": "d5b5f27",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "d5b5f27",

@@ -1,0 +1,28 @@
+{
+  "id": "falx-53d7dc",
+  "title": "The title block sits 40pt higher than pdflatex's",
+  "body": "article.cls's `\\@maketitle` starts with `\\null\\vskip 2em`. The `\\null` keeps the skip at the top of the page, and falx drops it, so the title block from `\\maketitle` sits 40pt higher than pdflatex sets it. Found while comparing page breaks for commit a0aca31.",
+  "type": "bug",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T10:40:21.840658682Z",
+  "updated_at": "2026-11-28T10:40:21.840658682Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "a0aca31",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

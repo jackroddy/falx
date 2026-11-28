@@ -32,11 +32,11 @@ const THUMB: i32 = 120;
 /// The glyph of the close button, from the icon font.
 const CLOSE_ICON: char = '\u{f0156}';
 
-/// The zoom commands, with their default chords.
-const ZOOM_COMMANDS: [(&str, &str, Zoom); 3] = [
-    ("Zoom in", "ctrl+=", Zoom::In),
-    ("Zoom out", "ctrl+-", Zoom::Out),
-    ("Fit width", "ctrl+0", Zoom::Fit),
+/// The zoom commands' ids, titles and default chords.
+const ZOOM_COMMANDS: [(&str, &str, &str, Zoom); 3] = [
+    ("view.zoom_in", "Zoom in", "ctrl+=", Zoom::In),
+    ("view.zoom_out", "Zoom out", "ctrl+-", Zoom::Out),
+    ("view.fit_width", "Fit width", "ctrl+0", Zoom::Fit),
 ];
 
 pub struct App {
@@ -306,12 +306,12 @@ impl App {
     pub fn frame(&mut self, ui: &mut Ui) {
         let start = Instant::now();
         let mut zoom = None;
-        for (title, chord, step) in ZOOM_COMMANDS {
-            if ui.command(title, Some(chord)) {
+        for (id, title, chord, step) in ZOOM_COMMANDS {
+            if ui.command(id, title, Some(chord)) {
                 zoom = Some(step);
             }
         }
-        if ui.command("Edit in neovim", None) {
+        if ui.command("editor.open_neovim", "Edit in neovim", None) {
             self.edit_in_neovim();
         }
         if ui.close_requested() {
@@ -533,12 +533,10 @@ impl App {
         let choices = [
             Choice {
                 label: "Close",
-                key: 'c',
                 destructive: true,
             },
             Choice {
                 label: "Keep open",
-                key: 'k',
                 destructive: false,
             },
         ];

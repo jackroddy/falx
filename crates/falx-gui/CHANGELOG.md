@@ -37,7 +37,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   terminal, linked to the viewer over the socket. Inside decade the
   terminal is ghostty in a pane split beside the viewer. Elsewhere it
   comes from `xdg-terminal-exec`. The command shows in una's command
-  palette, and una's settings file can give it a key. When it cannot
+  palette. The `[keys]` table of una's settings file can give it a key
+  by its id, `editor.open_neovim`. When it cannot
   run, the bar shows the reason. An editor may be linked already, the
   viewer may have no file, or it may run with `--stdio`. A terminal that
   fails to start shows its error in the bar too.
@@ -63,8 +64,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - The viewer draws its window with una in place of eframe and egui. Its
   colours and font come from una's theme and settings files.
 - Zoom in, Zoom out and Fit width are commands on Ctrl+=, Ctrl+- and
-  Ctrl+0. They show in una's command palette, and una's settings file
-  can give them other keys. Ctrl+Shift+= no longer zooms in.
+  Ctrl+0. They show in una's command palette. The `[keys]` table of
+  una's settings file can give them other keys by their ids,
+  `view.zoom_in`, `view.zoom_out` and `view.fit_width`. Ctrl+Shift+= no
+  longer zooms in.
 - The zoom in the toolbar counts screen pixels for each page point. On
   a display scaled by 1.25, 100% shows a page at 0.8 of its old size.
 - The window keeps drawing while the open dialog shows. It used to

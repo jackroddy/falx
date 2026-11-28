@@ -1,0 +1,28 @@
+{
+  "id": "falx-8788a6",
+  "title": "Typewriter text sets dashes and quotes that pdflatex leaves alone",
+  "body": "In `\\texttt` and other monospace text, pdflatex leaves `--` as two hyphens and sets `'` and a backquote as the typewriter font's quote glyphs. falx sets an en dash there and keeps `'` straight, including in a printed url. Found while comparing reference lists for commit 3154ac0.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T07:02:47.362853539Z",
+  "updated_at": "2026-11-28T07:02:47.362853539Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "3154ac0",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

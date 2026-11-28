@@ -3,20 +3,20 @@
   "title": "plainnat and unsrtnat print url, isbn, issn and doi that falx leaves out",
   "body": "Under `plainnat` and `unsrtnat`, every entry type calls `format.url`, and the styles print `isbn`, `issn` and `doi`. falx's reference list in `cite.rs` prints a `url` only for `misc` and leaves the other three out. pdflatex also sets \"Master's thesis\" with a curly apostrophe (U+2019) where falx sets a straight one. The comparison behind commit 77aff2b found these, recorded in a note on falx-158c6c.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:37:43.92684437Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T06:19:08.554966388Z",
-  "updated_at": "2026-11-28T06:25:56.700432671Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T06:25:56.709717723Z",
+  "closed_at": "2026-11-28T06:25:56.709717723Z",
+  "close_reason": "Fixed on dev in c7a13d9. Under plainnat and unsrtnat the reference list prints isbn, issn, doi and url in the entry types where those styles print them, and cite::resolve checks those fields. \"Master’s thesis\" has a curly apostrophe. The note lists the differences the comparison found outside this issue.",
+  "resolution": "done",
   "notes": [
     {
       "id": "7b6ad7b3",
@@ -32,6 +32,9 @@
       "commit": "730c9cf",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "c7a13d9",
+      "branch": "dev"
+    }
   }
 }

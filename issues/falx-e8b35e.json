@@ -1,0 +1,28 @@
+{
+  "id": "falx-e8b35e",
+  "title": "Should large operators follow cmex as amsmath loads it, or as LaTeX does without amsmath?",
+  "body": "Commit d7d1791 gives large operators and `\\left`/`\\right` delimiters the boxes of cmex10, scaled to the formula's size, through `tfm::large_op`, `tfm::delimiter` and `tfm::ex`. pdflatex loads cmex in one of two ways, depending on the preamble:\n\n| preamble | cmex at 10pt text | at 10.95pt or 12pt text | in script style at 10pt |\n|---|---|---|---|\n| without amsmath | cmex10 at 10pt (`omxcmex.fd`, `sfixed`) | cmex10 at 10pt | cmex10 at 10pt |\n| with amsmath | cmex10 at 10pt | cmex10 scaled to the size | cmex7 at 7pt |\n\n`latex::write` loads amsmath only when the document uses something from it, such as `align`, `\\eqref` or `\\text`. So the same falx document gets either row from pdflatex. At 11pt `\\sum_i a_i` is 8.21pt high with amsmath and 7.74pt without.\n\n## Options\n\n- Scale with the size, as amsmath does, which falx does now. Documents without amsmath at 11pt and 12pt get operators 9.5% and 20% larger than pdflatex's.\n- Keep cmex10 at 10pt, as LaTeX does without amsmath. Documents that load amsmath at 11pt and 12pt get smaller operators than pdflatex's.\n- Have `latex::write` always load amsmath when a document has math, and scale. falx and pdflatex then agree everywhere, at the cost of a package in every output with a formula.\n- Decide by whether the written LaTeX loads amsmath. Layout would have to know what the writer will load.\n\nI lean to the third: one behaviour, and pdflatex matches it. Script-style operators would also want cmex7 to cmex9 tables from `scripts/tfm-table`.",
+  "type": "decision",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T22:34:42.225483899Z",
+  "updated_at": "2026-11-28T22:34:42.225483899Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "d7d1791",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

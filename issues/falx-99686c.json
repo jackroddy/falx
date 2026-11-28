@@ -3,26 +3,29 @@
   "title": "Straight quotes in bibliography fields stay straight where pdflatex curls them",
   "body": "`bib::text` leaves a typed `'` or a pair of backquotes as typed. pdflatex sets them as curly quotes, as falx's own text reader does through `typography` in `doc.rs`. Found by reading the code while working on c7a13d9. It has not been checked with pdflatex.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:48:30.908899943Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T06:26:22.504280418Z",
-  "updated_at": "2026-11-28T06:33:30.908899943Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T06:35:27.46498324Z",
+  "closed_at": "2026-11-28T06:35:27.46498324Z",
+  "close_reason": "Fixed on dev in b8580ed. bib::text curls a typed quote and the pairs of quotes as pdflatex sets them, and a url or doi keeps its quotes and its -- as typed. A typed \" stays straight in fields and in body text, where pdflatex sets a closing double quote; no issue tracks that yet.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "c7a13d9",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "b8580ed",
+      "branch": "dev"
+    }
   }
 }

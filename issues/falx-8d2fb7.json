@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-28T09:21:28.07133662Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.711003669Z",
-  "updated_at": "2026-11-28T09:06:28.07133662Z",
+  "updated_at": "2026-11-28T09:12:21.789328012Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "086c55cf",
+      "at": "2026-11-28T09:12:21.789327032Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Implemented on branch `worktree-agent-ac8f194b500081959` in commit 502da1b, which is not merged into `dev` yet.\n\n- `Image::new` reads a PDF. Its size is `Page::render_dimensions` from hayro-syntax: the crop box clipped to the media box, with width and height swapped for `/Rotate` 90 or 270. krilla's `Surface::draw_pdf_page` scales the page into the same box.\n- `render::pdf` embeds the first page as a form XObject. krilla's `pdf` feature adds `hayro-write` and `hayro-syntax`.\n- No crate in the tree rasterises PDF pages, so `render::raster` fills the figure's box with grey `#d0d0d0`.\n- `examples/falx-page.pdf` is falx's render of a one-page document. `examples/figures.falx` embeds it in a fourth section. `FALX_PDFLATEX=1 cargo test -p falx --test pdflatex` passes with it.\n\nThe commit does not update `Cargo.lock`. The worktree could not load the workspace, because the path from `falx-gui` to `una` does not resolve from it. The first build after the merge adds `hayro-write` to the lock. falx-gui was not built or tested.",
+      "commit": "502da1b",
+      "branch": "worktree-agent-ac8f194b500081959"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "6b32781",

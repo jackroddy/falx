@@ -279,7 +279,7 @@ impl Pages {
     }
 
     /// Show the pane with its scroll bars, scrolled by the bars and the
-    /// wheel and zoomed by Ctrl+wheel. The answer is the source offset
+    /// wheel and zoomed by Ctrl+wheel and a pinch. The answer is the source offset
     /// under a click, if there was one.
     pub fn show(
         &mut self,
@@ -302,7 +302,11 @@ impl Pages {
 
         let signal = pane.signal;
         let (across, down) = (signal.scrolled.0 as f32, signal.scrolled.1 as f32);
-        if ui.mods().ctrl && down != 0.0 {
+        if let Some(pinch) = signal.pinched {
+            let zoom = clamp_zoom(self.shown_zoom * pinch.scale as f32);
+            let anchor = Point::new(pinch.at.0 as f32, pinch.at.1 as f32);
+            self.zoom_to(Some(zoom), anchor, pages);
+        } else if ui.mods().ctrl && down != 0.0 {
             let zoom = clamp_zoom(self.shown_zoom * ZOOM_STEP.powf(-down));
             let anchor = signal.at.map_or(self.view.rect.center(), |(x, y)| {
                 Point::new(x as f32, y as f32)

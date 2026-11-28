@@ -3,7 +3,7 @@
   "title": "A square root sets taller than pdflatex's",
   "body": "`Setter::radical` in `crates/falx/src/math/layout.rs` sizes the radical sign and the gap above the radicand from NewCM Math's MATH constants (`radical_vertical_gap`, `radical_rule_thickness`, `radical_extra_ascender`). TeX's rule 11 takes the clearance from cmex's default rule thickness θ and cmsy's x-height, and the sign from the delimiter sizes of cmsy and cmex10 that `tfm::delimiter` now holds for other delimiters.\n\nMeasured at 10pt with `\\hbox{$\\sqrt{x^2}$}` in pdflatex against `math::layout` after commit d7d1791:\n\n| style | pdflatex height | pdflatex depth | falx height | falx depth |\n|---|---|---|---|---|\n| text | 9.54994 | 0.85002 | 9.67 | 0.81 |\n| display | 10.03815 | 0.36182 | 10.16 | 0.32 |\n\n## Proposal\n\nFollow rule 11 with θ from `tfm::ex` and the sign's size from `tfm::delimiter`, adding cmex10's radical sizes to `scripts/tfm-table`.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,16 +13,19 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T22:34:42.236561532Z",
-  "updated_at": "2026-11-28T22:34:42.236561532Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.449592858Z",
+  "closed_at": "2026-11-28T23:48:19.449592858Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "d7d1791",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

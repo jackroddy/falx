@@ -3,26 +3,29 @@
   "title": "Paragraphs in a quote are indented where pdflatex sets them flush",
   "body": "`Setter::block` in `layout/mod.rs` sets the paragraphs of a `Block::Quote` with the document's paragraph indent, 15pt at 10pt. article.cls defines `quote` as a list. `\\list` in latex.ltx sets `\\listparindent` and `\\itemindent` to zero and then `\\parindent` to `\\listparindent`, and `quote` changes neither. pdflatex therefore indents no paragraph inside a quote. This was read from article.cls and latex.ltx in the `scripts/pdflatex` container and not yet measured in a PDF.\n\nThe abstract is a `quotation`, which sets `\\listparindent` to 1.5em. falx indents its paragraphs by 1.5em of the abstract's type since commit 06fc21a, through `Setter::par_indent`.\n\n## Proposal\n\nSet `Setter::par_indent` to zero while the blocks of a quote are set, as the abstract sets it to 1.5em. itemize, enumerate and thebibliography are lists with the same zero `\\listparindent`. Whether falx indents a second paragraph in a list item has not been checked.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T22:24:39.919723126Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:32:53.463657689Z",
-  "updated_at": "2026-11-28T22:09:39.919723126Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T22:11:54.947539804Z",
+  "closed_at": "2026-11-28T22:11:54.947539804Z",
+  "close_reason": "88865e7 sets the paragraph indent to 0 inside every list, quote included, as \\list does, and restores it at the end. tests/pages.rs pins the left edges of a quote and of a list item of two paragraphs at 10pt. falx has no quotation environment apart from the abstract, which keeps its 1.5em.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "3f3d25e",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "88865e7",
+      "branch": "dev"
+    }
   }
 }

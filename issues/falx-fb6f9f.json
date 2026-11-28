@@ -1,0 +1,28 @@
+{
+  "id": "falx-fb6f9f",
+  "title": "A typed double quote stays straight where pdflatex sets a closing quote",
+  "body": "pdflatex sets a typed `\"` as ” in body text and in `.bib` fields. falx leaves it straight in both, through `typography` in `doc.rs` and `bib::text`. Found while comparing output for commit b8580ed.",
+  "type": "bug",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-28T06:35:50.668694079Z",
+  "updated_at": "2026-11-28T06:35:50.668694079Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "b8580ed",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

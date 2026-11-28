@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T07:02:47.372348869Z",
-  "updated_at": "2026-11-28T09:02:35.472625499Z",
+  "updated_at": "2026-11-28T09:05:49.126086555Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -23,6 +23,14 @@
       "at": "2026-11-28T09:02:35.472624839Z",
       "author": "Jack Roddy/1b37c524",
       "text": "The comparison harness used for commits fa842e2 and 3154ac0 is in tmp-claude/2026-11-27-reflist/ on Jack's checkout: gen.py writes .bib files that exercise every type and field, and compare2.sh compiles them under the four styles and diffs pdftotext output against falx render. Reuse it for crossref.",
+      "commit": "0854c60",
+      "branch": "dev"
+    },
+    {
+      "id": "98a57d8a",
+      "at": "2026-11-28T09:05:49.126085875Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 to refuse crossref for now: a cited entry with a crossref field is an error at its .bib line and column, until falx reads it as bibtex does.",
       "commit": "0854c60",
       "branch": "dev"
     }

@@ -13,7 +13,7 @@
   "lease_expires": "2026-11-28T20:54:38.097742697Z",
   "defer_until": null,
   "created_at": "2026-11-28T11:14:40.255157429Z",
-  "updated_at": "2026-11-28T20:39:38.097742697Z",
+  "updated_at": "2026-11-28T21:10:43.035628498Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -24,6 +24,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "This also moves the columns of a two-column page 1. Since d5b5f27, falx sets the title of a two-column document in a box across the columns, and the box ends with the date line's depth. pdflatex sets \"28 November 2026\" with no depth, and falx gives it 3.6pt at 10pt (0.3em of 12pt type). Both columns of the first page start 3.6pt lower than pdflatex's, and a column can hold one line fewer. In the comparison for falx-cc4819, this and the float heights left 839 of 1052 columns ending on pdflatex's line, against 1038 given pdflatex's heights.",
       "commit": "d5b5f27",
+      "branch": "dev"
+    },
+    {
+      "id": "06ce05db",
+      "at": "2026-11-28T21:10:43.035627598Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Landed in 5b59a3d and 2e71940 on `dev`.\n\n- 5b59a3d sets each line as tall and deep as its glyphs' outlines, through `Fonts::glyph_bounds` and `text::extent`. Captions follow TeX's interline glue through `pages::baseline_distance` and end at their last line's depth. A tabular is one line centred on the math axis, in a table and in the text, so a caption above it sits a `\\lineskip` from it. A `p` cell ends with `\\@arstrut`'s depth.\n- 2e71940 sets the title's authors with `\\@arstrut`, as the tabular of `\\@maketitle` does, and the date on the body's `\\baselineskip`. pdflatex ends the date's paragraph outside its `\\large` group.\n\nThe page builder, `figure::stack` and a float set in the text already followed `\\prevdepth`, `\\lineskip` and `\\maxdepth`. They now see the real depths.\n\n## Comparison with pdflatex, falx's own float heights\n\n| suite | before | after |\n|---|---|---|\n| two-column documents set alike | 25 of 72 | 63 of 72 |\n| two-column columns ending on pdflatex's line | 839 of 1052 | 1026 of 1052 |\n| two-column floats on pdflatex's page and column | 708 of 734 | 730 of 734 |\n| one-column float documents set alike | 19 of 40 | 36 of 40 |\n| one-column floats on pdflatex's page and place | 310 of 320 | 320 of 320 |\n| one-column pages ending on pdflatex's line | 388 of 398 | 389 of 398 |\n\nGiven pdflatex's float and title heights, the two-column suite stays at 66 of 72. Layout of the 150 KB benchmark takes 332 ms, against 333 ms before.\n\n## Choices made without Jack\n\n- falx takes a glyph's height and depth from NewCM's outlines, as this issue proposed. They differ from cmr10's TFM by up to about 0.03em: round letters and digits overshoot the baseline, and `g` and `y` reach 0.205em where cmr10 has 0.194em. A trial with cmr10's metrics set 65 two-column documents alike, against 63. falx-73ee33 asks whether to take them.\n- A row of an alignment keeps the strut of 0.7em and 0.3em, since its rows were not measured against pdflatex. A `TODO` in `Setter::block` marks it.\n- An empty line has no height or depth, as TeX's empty hbox. A line of only math takes the formula's box.\n\nfalx-af1f6c had about 1pt of its difference from this. The rest has other causes, noted there.",
+      "commit": "2e71940",
       "branch": "dev"
     }
   ],

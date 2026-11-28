@@ -12,7 +12,7 @@ const BIB: &str = "@article{a, title={A title}, author={Smith, Ann}, journal={Na
 fn typeset(body: &str) -> Vec<Page> {
     let source = format!(
         "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n{body}\n\
-         \\bibliographystyle{{plain}}\n\\bibliography{{refs}}\n\\end{{document}}\n"
+         \\bibliographystyle{{plainnat}}\n\\bibliography{{refs}}\n\\end{{document}}\n"
     );
     let mut document =
         doc::build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)));

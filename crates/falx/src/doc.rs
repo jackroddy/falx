@@ -772,7 +772,29 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
+    check_citet(&mut document.blocks, builder.bib_style)?;
     Ok(document)
+}
+
+// plain.bst and unsrt.bst give natbib no author names, so pdflatex
+// sets a `\citet` under them as "(author?) [1]"
+fn check_citet(blocks: &mut [Block], style: Option<BibStyle>) -> Result<(), Error> {
+    if matches!(style, Some(BibStyle::PlainNat | BibStyle::UnsrtNat)) {
+        return Ok(());
+    }
+    let mut citet = None;
+    for_each_cite(blocks, &mut |c| {
+        if c.kind == CiteKind::Text && citet.is_none() {
+            citet = Some(c.span.clone());
+        }
+    });
+    match citet {
+        Some(span) => Err(Error::new(
+            "`\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`",
+            span,
+        )),
+        None => Ok(()),
+    }
 }
 
 #[derive(Default)]
@@ -2795,8 +2817,8 @@ mod tests {
 
     #[test]
     fn citations_keep_their_keys_notes_and_style() {
-        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
-            \\textbf{\\citep[see][p.~3]{a, b}} \\cite{c} \\citet[x]{d}\n\\end{document}\n";
+        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\bibliographystyle{plainnat}\n\
+            \\begin{document}\n\\textbf{\\citep[see][p.~3]{a, b}} \\cite{c} \\citet[x]{d}\n\\end{document}\n";
         let d = build(source, "today").unwrap();
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!()
@@ -2947,6 +2969,25 @@ mod tests {
             error(&body("\\bibliographystyle{ieee}")),
             "1:58: falx knows the bibliography styles `plain`, `unsrt`, `plainnat` and `unsrtnat`, not `ieee`"
         );
+    }
+
+    #[test]
+    fn citet_needs_a_natbib_style() {
+        let source = |style: &str| {
+            format!(
+                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
+                 \\cite{{a}} and\n  \\citet{{b}} \\citet{{c}}\n{style}\\bibliography{{r}}\n\
+                 \\end{{document}}\n"
+            )
+        };
+        let needs = "5:3: `\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`";
+        assert_eq!(error(&source("")), needs);
+        assert_eq!(error(&source("\\bibliographystyle{plain}\n")), needs);
+        assert_eq!(error(&source("\\bibliographystyle{unsrt}\n")), needs);
+        for style in ["plainnat", "unsrtnat"] {
+            let named = source(&format!("\\bibliographystyle{{{style}}}\n"));
+            assert!(build(&named, "today").is_ok(), "{style}");
+        }
     }
 
     #[test]

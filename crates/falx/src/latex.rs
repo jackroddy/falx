@@ -1229,7 +1229,7 @@ mod tests {
         let mut again = build(&tex);
         cite::resolve(&mut again, &files).unwrap();
         assert_same(&document, &again, &tex);
-        assert!(tex.contains("\\bibliographystyle{plain}\n\\bibliography{citations}\n"));
+        assert!(tex.contains("\\bibliographystyle{plainnat}\n\\bibliography{citations}\n"));
     }
 
     #[test]
@@ -1237,7 +1237,7 @@ mod tests {
         let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\begin{document}\n\
             See \\cite{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c} and \\textbf{\\citep[x][y]{b}}.\n\
             \\begin{tabular}{l}\\citet{b} \\\\\\end{tabular}\n\
-            \\bibliographystyle{unsrt}\n\\bibliography{one,two}\n\\end{document}\n";
+            \\bibliographystyle{unsrtnat}\n\\bibliography{one,two}\n\\end{document}\n";
         let mut document = doc::build(source, TODAY).unwrap();
         let mut both = bibs();
         both.insert("two".into(), String::new());
@@ -1245,7 +1245,7 @@ mod tests {
         let tex = write(&document);
         assert!(tex.contains("\\citep{a} and \\citep[p.~3]{a,b}, \\citet[see][]{c}"));
         assert!(tex.contains("\\textbf{\\citep[x][y]{b}}"));
-        assert!(tex.contains("\\bibliographystyle{unsrt}\n\\bibliography{one,two}\n"));
+        assert!(tex.contains("\\bibliographystyle{unsrtnat}\n\\bibliography{one,two}\n"));
         let mut again = build(&tex);
         cite::resolve(&mut again, &both).unwrap();
         assert_same(&document, &again, &tex);
@@ -1278,7 +1278,7 @@ mod tests {
 
     #[test]
     fn natbib_citations_write_citep_and_citet() {
-        let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliography{one}\n\\end{document}\n";
+        let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliographystyle{plainnat}\n\\bibliography{one}\n\\end{document}\n";
         let tex = write(&build(source));
         assert!(tex.contains("\\citep{a} \\citet{a}"));
         assert!(tex.contains("\\usepackage[numbers]{natbib}\n"));

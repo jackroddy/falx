@@ -32,6 +32,6 @@ BLAST & \cite{altschul1990basic} \\
 \end{tabular}
 \end{table}
 
-\bibliographystyle{plain}
+\bibliographystyle{plainnat}
 \bibliography{citations}
 \end{document}

@@ -689,7 +689,7 @@ mod tests {
     #[test]
     fn citet_names_the_authors() {
         let d = resolved(
-            "plain",
+            "plainnat",
             "\\citet{durbin1998} \\citet{olson2018} \\citet{altschul1990} \\citet{smith1981} \
              \\citet{eddy2017}",
         );
@@ -704,7 +704,7 @@ mod tests {
     #[test]
     fn notes_go_around_the_numbers() {
         let d = resolved(
-            "plain",
+            "plainnat",
             "\\citep[p.~3]{smith1981} \\citep[see][]{smith1981} \\citep[see][pp.~3--4]{smith1981} \
              \\citet[p.~3]{smith1981,olson2018}",
         );

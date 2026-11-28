@@ -16,6 +16,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `\citet` is an error unless `\bibliographystyle` names `plainnat` or
+  `unsrtnat`. Under `plain` and `unsrt`, pdflatex sets it as
+  "(author?) [1]". The citations example uses `plainnat`.
 - The LaTeX writer writes a length in `bp` with all the digits it needs
   to read back unchanged. It used to round to three decimals.
 - The reader takes a length in `bp` as exactly that many PDF points.

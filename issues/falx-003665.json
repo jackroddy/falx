@@ -3,26 +3,29 @@
   "title": "Math commands pass without the packages they need",
   "body": "`doc::Builder::needs` checks that the preamble loads the package a text command needs, from the `package` field of `lang::COMMANDS`. Formulas go to `math::layout` as strings, and no check covers the commands inside them. `$\\mathbb{R}$` renders without `\\usepackage{amssymb}`, and `$\\text{x}$` renders without `amsmath`, although pdflatex rejects both.\n\n## Proposal\n\n`math` exposes the package each of its commands needs, and `math::layout` returns the packages a formula used, or takes the loaded set and fails at the command's byte range.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T01:53:00.648037765Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.740117171Z",
-  "updated_at": "2026-11-28T01:38:00.648037765Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T02:24:32.62925232Z",
+  "closed_at": "2026-11-28T02:24:32.62925232Z",
+  "close_reason": "Its premise was the old rule that a falx source compiles with pdflatex as written. Under the model on falx-a2a793 the reader requires no packages. The writer loading amsmath and amssymb for math commands is part of falx-9d0a8f.",
+  "resolution": "dropped",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "63f0873",
+      "branch": "dev"
+    }
   }
 }

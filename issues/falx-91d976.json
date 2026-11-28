@@ -3,7 +3,7 @@
   "title": "scripts/pdflatex can keep the PDF it compiles",
   "body": "`scripts/pdflatex` compiles in a scratch directory and deletes it, so nobody can compare pdflatex's pages with falx's without running the container by hand. An option such as `--keep DIR` copies each PDF out before the scratch directory goes.",
   "type": "task",
-  "status": "closed",
+  "status": "open",
   "priority": 1,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,19 +13,16 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.737383512Z",
-  "updated_at": "2026-11-28T09:17:04.191206241Z",
-  "closed_at": "2026-11-28T09:17:04.191206241Z",
-  "close_reason": "Landed in e0d3800. `scripts/pdflatex --keep DIR` copies each compiled PDF into `DIR` under its job name. The CLAUDE.md section \"Running falx\" mentions the option.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.22745049Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [],
   "stamps": {
     "created": {
       "commit": "e882c31",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "e0d3800",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

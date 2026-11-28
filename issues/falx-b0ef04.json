@@ -3,26 +3,29 @@
   "title": "Text accepts seven characters its fonts cannot draw",
   "body": "`lang::sets_in_text` accepts seven characters that none of the four text faces has a glyph for: NewCM10 Book, Bold and Italic, and NewCMMono. They are `―` (U+2015), `⁎`, `◯`, `⟨`, `⟩`, `〈` (U+2329) and `〉` (U+232A). A paragraph or a `\\text` argument that types one of them is accepted, but falx cannot draw the character. A test that set every accepted character in each face found this while working on df84468.\n\nThe list came from what pdflatex sets, so it holds characters falx's own fonts lack. Either the seven leave the list, or falx sets them from another font.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T05:53:11.140254166Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T03:51:50.078916628Z",
-  "updated_at": "2026-11-28T05:38:11.140254166Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T05:38:59.299670527Z",
+  "closed_at": "2026-11-28T05:38:59.299670527Z",
+  "close_reason": "Fixed in 039aeb5. Jack chose to remove the seven characters from lang::sets_in_text rather than set them from another font. The reader now refuses them like any other character outside the list, and a test in lang.rs checks each one.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "df84468",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "039aeb5",
+      "branch": "dev"
+    }
   }
 }

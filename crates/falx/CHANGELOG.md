@@ -67,6 +67,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `Jr` part after the last name, as `plain`, `unsrt`, `plainnat` and
   `unsrtnat` do: "Temple F Smith". It used to give initials, "T. F.
   Smith", and drop the `Jr`.
+- The reference list puts ", editor" or ", editors" after the names of
+  a book that has editors and no author, as the four styles do.
 
 ### Added
 

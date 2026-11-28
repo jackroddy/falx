@@ -534,8 +534,17 @@ fn bibitem(entry: &Entry) -> Vec<Inline> {
             words(&mut out, &url, MONO);
             out
         });
+    let mut names = author_list(entry);
+    if book && entry.field("author").is_none() && !names.is_empty() {
+        // `num.names$` counts `others` as a name
+        let (people, others) = people(entry);
+        match people.len() + others as usize {
+            1 => names.push_str(", editor"),
+            _ => names.push_str(", editors"),
+        }
+    }
     let sections = [
-        plain(Some(author_list(entry)).filter(|a| !a.is_empty())),
+        plain(Some(names).filter(|a| !a.is_empty())),
         title,
         join(venue.into_iter().flatten().collect()),
         address,
@@ -782,6 +791,23 @@ mod tests {
                 "Martin Luther King, Jr., John von Neumann, and Ann de la Mare. A. P, 1960."
             );
         }
+    }
+
+    #[test]
+    fn a_book_with_only_editors_names_them_as_editors() {
+        let bib =
+            "@book{two, title={T}, editor={Ann Smith and Bo Jones}, publisher={P}, year={2001}}
+@book{one, title={T}, editor={Cy Lee}, publisher={P}, year={2003}}
+@book{more, title={T}, editor={Dee Fox and others}, publisher={P}, year={2004}}
+@book{both, title={T}, author={Eve Moss}, editor={Cy Lee}, publisher={P}, year={2005}}";
+        let d = cite_from(bib, "two,one,more,both").unwrap();
+        assert_eq!(
+            rendered(&d, "two"),
+            "Ann Smith and Bo Jones, editors. T. P, 2001."
+        );
+        assert_eq!(rendered(&d, "one"), "Cy Lee, editor. T. P, 2003.");
+        assert_eq!(rendered(&d, "more"), "Dee Fox et al., editors. T. P, 2004.");
+        assert_eq!(rendered(&d, "both"), "Eve Moss. T. P, 2005.");
     }
 
     #[test]

@@ -10,8 +10,8 @@
 
 \begin{abstract}
 This document exercises what the first version of falx sets: sections,
-paragraphs, inline and display math, a figure, lists and references. It
-also compiles with \texttt{pdflatex}.
+paragraphs, inline and display math, a figure, lists and references. Run
+\texttt{falx latex} on it to get LaTeX that \texttt{pdflatex} compiles.
 \end{abstract}
 
 \section{Introduction}

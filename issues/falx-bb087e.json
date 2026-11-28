@@ -3,7 +3,7 @@
   "title": "scripts/pdflatex keeps a PDF whose references print as ??",
   "body": "`scripts/pdflatex` runs pdflatex once on a file that names no bibliography. A `\\ref` or `\\eqref` then prints `??`, and the script still passes, since it checks for undefined references only after the bibtex passes. The PDF that `--keep` keeps is not the one pdflatex sets after a second run: the `??` are narrower than the numbers, so lines and pages can break elsewhere. `examples/twocolumn.falx` shows `Section ??` and `Figure ??` in the kept PDF.\n\n## Proposal\n\nRun pdflatex a second time on every file, and fail on an undefined reference whether or not the file names a bibliography.",
   "type": "bug",
-  "status": "open",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,16 +13,19 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T20:31:53.630479275Z",
-  "updated_at": "2026-11-28T23:45:01.236933155Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T23:48:19.489778024Z",
+  "closed_at": "2026-11-28T23:48:19.489778024Z",
+  "close_reason": "Dropped on 2026-11-28. Matching how LaTeX renders a document is a non-goal (CLAUDE.md, commit 56dc077), and this issue exists only to match pdflatex's output.",
+  "resolution": "dropped",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "d5b5f27",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "56dc077",
+      "branch": "dev"
+    }
   }
 }

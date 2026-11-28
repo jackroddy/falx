@@ -4,7 +4,7 @@
 
 ## about
 
-`falx` typesets documents written in a strict subset of LaTeX. It reads a file
+`falx` typesets documents written in a LaTeX inspired syntax. It reads a file
 into a document, then renders the document to PDF or writes it back as LaTeX
 that `pdflatex` compiles. falx keeps LaTeX's math syntax and its structure
 commands. It leaves out user macros, catcodes, the package system and repeated

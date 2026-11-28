@@ -1,6 +1,6 @@
 # falx
 
-falx is almost latex. It reads a document written in a strict subset of LaTeX
+falx is almost latex. It reads a document written in a LaTeX inspired syntax
 and typesets it to PDF. It is a cargo workspace of three crates under
 `crates/`. `falx` is the library. `falx-cli` builds the `falx` command, which
 checks and renders files. `falx-gui` builds `falx-gui`, a viewer that redraws a
@@ -13,7 +13,7 @@ Work and facts live in foam, not here. `foam ready` lists what is open, and
 
 A falx document is a `doc::Document`. falx typesets a `Document`. falx reads
 each syntax it knows into a `Document` and writes a `Document` back out in
-it. Today that syntax is a strict subset of LaTeX. falx's own syntax is
+it. Today that is a LaTeX inspired syntax. falx's own syntax is
 still to be designed. Two sources are the same document when they build the
 same `Document`.
 

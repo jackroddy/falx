@@ -1,4 +1,4 @@
-//! The source language: a strict subset of LaTeX, read into a tree of
+//! The source language: a LaTeX inspired syntax, read into a tree of
 //! nodes that borrow from the source and carry byte spans.
 
 use std::fmt;

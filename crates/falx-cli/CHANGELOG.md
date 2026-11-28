@@ -17,6 +17,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `falx --help` says falx typesets documents in a LaTeX inspired
+  syntax, not a strict subset of LaTeX.
 - `falx check` and `falx render` reject a typed character in text that
   pdflatex cannot set, such as `α`. The message gives the command to
   write instead. In math, a typed character that a command sets, such

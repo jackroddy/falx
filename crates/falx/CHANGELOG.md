@@ -125,6 +125,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- The crate description says falx reads a LaTeX inspired syntax, not a
+  strict subset of LaTeX. The reader accepts files that pdflatex rejects.
 - falx rejects a typed character in text that pdflatex cannot set. In
   text, falx reads the accented Latin letters, quotes, dashes and other
   symbols that pdflatex sets with its default encodings. Any other

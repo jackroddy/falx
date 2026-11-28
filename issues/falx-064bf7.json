@@ -3,7 +3,7 @@
   "title": "Pages break without regard to widows and orphans",
   "body": "`layout::pages::cut` breaks a page before the first line that does not fit, unless an `Entry::Keep` ties that line to the one before it. Headings and displays use `Keep`. Paragraph lines carry no penalty, so a page can end on the first line of a paragraph or start with its last.\n\n## Proposal\n\nLaTeX charges `\\clubpenalty` and `\\widowpenalty`, both 150, for those breaks. The page cutter gives each break a cost and picks the cheapest break that fits, as TeX's page builder does. Moving a line to the next page leaves the page short, which `\\raggedbottom` permits and `\\flushbottom` would stretch away. The article class uses `\\raggedbottom` in one-column mode, so a short page is correct.",
   "type": "feature",
-  "status": "closed",
+  "status": "open",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -15,10 +15,10 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.725794279Z",
-  "updated_at": "2026-11-28T10:39:54.992550982Z",
-  "closed_at": "2026-11-28T10:39:54.992550982Z",
-  "close_reason": "Landed in e148814 (headings on LaTeX's baselineskip) and a0aca31 (TeX's page builder in pages::fill, with penalties, glue and list spacing). The note before this one lists the choices made, the pdflatex comparison and the mismatches left.",
-  "resolution": "done",
+  "updated_at": "2026-11-28T23:45:01.17026146Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
   "notes": [
     {
       "id": "416a48c2",
@@ -42,9 +42,6 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": {
-      "commit": "a0aca31",
-      "branch": "dev"
-    }
+    "closed": null
   }
 }

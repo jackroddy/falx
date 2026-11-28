@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:32:53.452525642Z",
-  "updated_at": "2026-11-28T09:32:53.452525642Z",
+  "updated_at": "2026-11-28T22:02:29.361388647Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "58eae7ed",
+      "at": "2026-11-28T22:02:29.361387977Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 to switch the text and math fonts to Latin Modern with its optical sizes, picking a design by size as pdflatex picks cmr5 to cmr17. Latin Modern's widths and kerns follow Computer Modern's, which should also remove most of the line-break differences recorded in the memory newcm-widths-differ-from-cmr10. The fonts are in the scripts/pdflatex container under texmf-dist/fonts/opentype/public/lm, under the GUST font licence that NewCM already uses. falx-7d85d9, the em from the font's quad, lands with it. Waits for the layout-bug batch now running, since both touch fonts and tfm.",
+      "commit": "e693235",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "3f3d25e",

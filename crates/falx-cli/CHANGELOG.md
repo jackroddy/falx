@@ -7,8 +7,50 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
 ### Added
 
+- `falx check` and `falx render` read the `.bib` files that
+  `\bibliography` names, next to the document, and set citations and the
+  reference list. A missing file is an error at the `\bibliography`.
+- `falx check` and `falx render` print a warning to stderr for a table
+  wider than the text.
+
+### Changed
+
+- `falx latex` writes `\citep` for a `\cite` and loads natbib for any
+  citation.
+- `falx --help` says falx typesets documents in a LaTeX inspired
+  syntax, not a strict subset of LaTeX.
+- `falx check` and `falx render` reject a typed character in text that
+  pdflatex cannot set, such as `α`. The message gives the command to
+  write instead. In math, a typed character that a command sets, such
+  as `α` or `→`, reads as that command.
+- `falx latex` writes a typed character in math as its command.
+- `falx latex` loads the packages its output uses and no others. A
+  package the source loads that the output does not use is left out.
+- `falx check` and `falx render` accept a command falx knows without
+  the `\usepackage` that LaTeX needs for it.
+- `falx latex` reads the `.bib` files that `\bibliography` names and
+  resolves citations, as `falx check` does. A missing file, an unknown
+  key and a refused character are errors. The output declares the
+  Greek letters typed in cited entries.
+- `falx check` and `falx render` reject a character in a printed field
+  of a cited entry when they reject it in a paragraph. The message names
+  the `.bib` file, line and column.
+
+### Fixed
+
+- `falx latex` loads natbib with `numbers`, so pdflatex sets numbered
+  citations under `plainnat` and `unsrtnat` as falx does.
+
+## [0.1.0] - 2026-11-24
+
+### Added
+
+- `falx latex <file>` writes the document as a LaTeX file, to `--out` or
+  the input path with the extension `tex`.
 - `falx check <file>` builds and lays out a document, and prints
   `path:line:column: message` to stderr and exits 1 on an error.
 - `falx render <file>` writes a PDF, or with `--format png` or a `.png`

@@ -1,10 +1,14 @@
 //! Setting a run of inline content into lines.
 
-use crate::doc::{Inline, Style};
+use std::borrow::Cow;
+
+use crate::colour::Colour;
+use crate::doc::{Inline, Style, Width};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
+use crate::lang::Span;
 use crate::layout::lines::{self, FIL, FORBIDDEN, FORCED, Item};
-use crate::layout::{Line, Mark};
+use crate::layout::{Kind, Line, Mark};
 use crate::math::{self, MathBox};
 use crate::text;
 
@@ -35,6 +39,7 @@ pub fn set(
     align: Align,
 ) -> Result<Vec<Line>, Error> {
     let rigid = align != Align::Justify;
+    let inlines = &*words_of_citations(inlines);
     let mut items = Vec::new();
     let mut pieces: Vec<Option<Piece>> = Vec::new();
     let mut push = |item: Item, piece: Option<Piece>| {
@@ -69,26 +74,23 @@ pub fn set(
     let mut last_text: Option<(&str, Style)> = None;
     for inline in inlines {
         match inline {
-            Inline::Text(t, style) => {
-                let shaped = text::shape(fonts, face(*style), size, t);
-                let piece = Piece {
-                    marks: vec![Mark::Glyphs {
-                        x: 0.0,
-                        y: 0.0,
-                        glyphs: shaped.glyphs,
-                        text: shaped.text,
-                    }],
-                    height: size * STRUT_HEIGHT,
-                    depth: size * STRUT_DEPTH,
-                };
-                push(
-                    Item::Box {
-                        width: shaped.width,
-                    },
-                    Some(piece),
-                );
+            Inline::Text(t, style, source) => {
+                let (item, piece) = text_box(fonts, size, t, *style, source);
+                push(item, Some(piece));
                 last_text = Some((t, *style));
             }
+            Inline::Ref(r) => {
+                let number = if r.paren {
+                    format!("({})", r.number)
+                } else {
+                    r.number.clone()
+                };
+                let (item, piece) = text_box(fonts, size, &number, r.style, &r.span);
+                push(item, Some(piece));
+                // a number does not end a sentence
+                last_text = Some(("", r.style));
+            }
+            Inline::Cite(_) => unreachable!("`words_of_citations` replaced it"),
             Inline::Space | Inline::Tie => {
                 if matches!(inline, Inline::Tie) {
                     push(penalty(FORBIDDEN), None);
@@ -97,13 +99,19 @@ pub fn set(
                 push(glue(w, y, z), None);
             }
             Inline::Kern(ems) => push(Item::Box { width: ems * size }, None),
-            Inline::Ref(_) => unreachable!("doc::build resolves every reference"),
+            Inline::Skip(skip) => {
+                let skip = match skip {
+                    Width::Points(points) => *points,
+                    Width::Line(fraction) => fraction * width,
+                };
+                push(Item::Box { width: skip }, None);
+            }
             Inline::LineBreak => {
                 push(penalty(FORBIDDEN), None);
                 push(fil, None);
                 push(penalty(FORCED), None);
             }
-            Inline::Math(formula) => {
+            Inline::Math(formula, colour) => {
                 let set = math::layout(fonts, &formula.source, false, size).map_err(|e| {
                     Error::new(
                         e.message,
@@ -111,7 +119,13 @@ pub fn set(
                     )
                 })?;
                 let width = set.width;
-                push(Item::Box { width }, Some(math_piece(set)));
+                let (height, depth) = (set.height, set.depth);
+                let piece = Piece {
+                    marks: math_marks(set, formula.span(), *colour),
+                    height,
+                    depth,
+                };
+                push(Item::Box { width }, Some(piece));
                 last_text = None;
             }
         }
@@ -179,33 +193,47 @@ pub fn set(
     Ok(lines)
 }
 
+/// The inlines with each citation as the words of its text.
+fn words_of_citations(inlines: &[Inline]) -> Cow<'_, [Inline]> {
+    if !inlines.iter().any(|i| matches!(i, Inline::Cite(_))) {
+        return Cow::Borrowed(inlines);
+    }
+    let mut out = Vec::with_capacity(inlines.len());
+    for inline in inlines {
+        match inline {
+            Inline::Cite(c) => out.extend(c.inlines()),
+            other => out.push(other.clone()),
+        }
+    }
+    Cow::Owned(out)
+}
+
 /// The marks of a formula, relative to its start on the baseline.
-pub fn math_marks(set: MathBox) -> Vec<Mark> {
+pub fn math_marks(set: MathBox, source: Span, colour: Colour) -> Vec<Mark> {
     let mut marks = Vec::with_capacity(1 + set.rules.len());
-    marks.push(Mark::Glyphs {
+    marks.push(Mark {
         x: 0.0,
         y: 0.0,
-        glyphs: set.glyphs,
-        text: set.text,
+        source: source.clone(),
+        colour,
+        kind: Kind::Glyphs {
+            glyphs: set.glyphs,
+            text: set.text,
+        },
     });
     for rule in set.rules {
-        marks.push(Mark::Rule {
+        marks.push(Mark {
             x: rule.x,
             y: rule.y,
-            width: rule.width,
-            height: rule.height,
+            source: source.clone(),
+            colour,
+            kind: Kind::Rule {
+                width: rule.width,
+                height: rule.height,
+            },
         });
     }
     marks
-}
-
-fn math_piece(set: MathBox) -> Piece {
-    let (height, depth) = (set.height, set.depth);
-    Piece {
-        marks: math_marks(set),
-        height,
-        depth,
-    }
 }
 
 // the extent of plain TeX's \strut, which every line has at least
@@ -226,6 +254,30 @@ pub fn face(style: Style) -> Face {
 // and shrinking by a third of it, as in CM's fontdimens 2 to 4. after
 // a sentence, TeX's space factor of 3000 adds CM's extra space
 // (fontdimen 7, a ninth of an em) and triples the stretch
+fn text_box(fonts: &Fonts, size: f32, text: &str, style: Style, source: &Span) -> (Item, Piece) {
+    let shaped = text::shape(fonts, face(style), size, text);
+    let piece = Piece {
+        marks: vec![Mark {
+            x: 0.0,
+            y: 0.0,
+            source: source.clone(),
+            colour: style.colour,
+            kind: Kind::Glyphs {
+                glyphs: shaped.glyphs,
+                text: shaped.text,
+            },
+        }],
+        height: size * STRUT_HEIGHT,
+        depth: size * STRUT_DEPTH,
+    };
+    (
+        Item::Box {
+            width: shaped.width,
+        },
+        piece,
+    )
+}
+
 fn space(fonts: &Fonts, size: f32, before: Option<(&str, Style)>) -> (f32, f32, f32) {
     let style = before.map_or(Style::default(), |(_, s)| s);
     let width = text::shape(fonts, face(style), size, " ").width;

@@ -2,19 +2,26 @@
 //! a vertical list, and the list onto pages. The dimensions are LaTeX's
 //! `article` class and its `size10.clo` to `size12.clo`.
 
+mod figure;
 mod lines;
 mod pages;
 mod paragraph;
+mod source;
+mod table;
 
 use std::collections::HashMap;
 
-use crate::doc::{Block, Document, Image as Figure, Inline, Item, Style, Width};
+use crate::colour::Colour;
+use crate::doc::{
+    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table,
+};
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
-use crate::lang::Error;
-use crate::math;
+use crate::lang::{Error, Span};
+use crate::math::{self, baseline_skip};
 use crate::text::{self, Glyph};
 use paragraph::Align;
+pub use source::{Rect, place_of, source_at};
 
 /// One page of a typeset document, in points with y down from the top.
 #[derive(Clone, Debug)]
@@ -24,29 +31,47 @@ pub struct Page {
     pub marks: Vec<Mark>,
 }
 
+impl Page {
+    /// Whether the page draws the same as `other`: the same size, and the
+    /// same marks in the same places. The source span of a mark is not
+    /// compared, so an edit above the page that only shifts its spans
+    /// leaves it equal.
+    pub fn draws_like(&self, other: &Page) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.marks.len() == other.marks.len()
+            && self
+                .marks
+                .iter()
+                .zip(&other.marks)
+                .all(|(a, b)| a.x == b.x && a.y == b.y && a.colour == b.colour && a.kind == b.kind)
+    }
+}
+
 /// Something drawn on a page.
 #[derive(Clone, Debug)]
-pub enum Mark {
-    /// Glyphs whose positions are relative to `x` and the baseline `y`.
+pub struct Mark {
+    pub x: f32,
+    pub y: f32,
+    /// The bytes of the source this mark sets. Marks that falx adds,
+    /// such as page numbers, have an empty span.
+    pub source: Span,
+    /// The colour of the glyphs or the rule. An image ignores it.
+    pub colour: Colour,
+    pub kind: Kind,
+}
+
+/// What a mark draws.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// Glyphs placed relative to the mark's `x` and its baseline `y`.
     /// Each glyph's `text` is a range into `text`.
-    Glyphs {
-        x: f32,
-        y: f32,
-        glyphs: Vec<Glyph>,
-        text: String,
-    },
-    /// A filled rectangle with its top-left corner at `x`, `y`.
-    Rule {
-        x: f32,
-        y: f32,
-        width: f32,
-        height: f32,
-    },
+    Glyphs { glyphs: Vec<Glyph>, text: String },
+    /// A filled rectangle with its top-left corner at the mark's `x`, `y`.
+    Rule { width: f32, height: f32 },
     /// An image from the document's images, with its top-left corner at
-    /// `x`, `y`.
+    /// the mark's `x`, `y`.
     Image {
-        x: f32,
-        y: f32,
         width: f32,
         height: f32,
         path: String,
@@ -54,39 +79,20 @@ pub enum Mark {
 }
 
 impl Mark {
-    pub fn shifted(self, dx: f32, dy: f32) -> Mark {
-        match self {
-            Mark::Glyphs { x, y, glyphs, text } => Mark::Glyphs {
-                x: x + dx,
-                y: y + dy,
-                glyphs,
-                text,
-            },
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => Mark::Rule {
-                x: x + dx,
-                y: y + dy,
-                width,
-                height,
-            },
-            Mark::Image {
-                x,
-                y,
-                width,
-                height,
-                path,
-            } => Mark::Image {
-                x: x + dx,
-                y: y + dy,
-                width,
-                height,
-                path,
-            },
+    fn glyphs(x: f32, y: f32, glyphs: Vec<Glyph>, text: String, source: Span) -> Mark {
+        Mark {
+            x,
+            y,
+            source,
+            colour: Colour::BLACK,
+            kind: Kind::Glyphs { glyphs, text },
         }
+    }
+
+    pub fn shifted(mut self, dx: f32, dy: f32) -> Mark {
+        self.x += dx;
+        self.y += dy;
+        self
     }
 }
 
@@ -157,14 +163,11 @@ impl Sizes {
     }
 }
 
-// the baselineskip LaTeX pairs with each type size
-fn baseline_skip(size: f32) -> f32 {
-    match size {
-        10.0 => 12.0,
-        11.0 => 13.6,
-        12.0 => 14.5,
-        _ => size * 1.2,
-    }
+/// A problem that does not stop typesetting, at a place in the source.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Warning {
+    pub message: String,
+    pub span: Span,
 }
 
 /// Typeset `document` onto pages. `images` holds each image a figure
@@ -174,6 +177,16 @@ pub fn layout(
     fonts: &Fonts,
     images: &HashMap<String, Image>,
 ) -> Result<Vec<Page>, Error> {
+    layout_with_warnings(document, fonts, images).map(|(pages, _)| pages)
+}
+
+/// Typeset `document` as [`layout`] does, and report what overflowed
+/// the text block, such as a table wider than the text.
+pub fn layout_with_warnings(
+    document: &Document,
+    fonts: &Fonts,
+    images: &HashMap<String, Image>,
+) -> Result<(Vec<Page>, Vec<Warning>), Error> {
     let sizes = Sizes::new(document.size);
     let mut setter = Setter {
         fonts,
@@ -182,6 +195,7 @@ pub fn layout(
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
+        warnings: Vec::new(),
     };
     setter.blocks(&document.blocks, 0.0, sizes.text_width, sizes.normal)?;
     let (width, height) = document.paper.size();
@@ -205,15 +219,16 @@ pub fn layout(
             sizes.normal,
             &(number + 1).to_string(),
         );
-        page.marks.push(Mark::Glyphs {
-            x: (width - shaped.width) / 2.0,
+        page.marks.push(Mark::glyphs(
+            (width - shaped.width) / 2.0,
             // LaTeX's footskip is 30pt below the text block
-            y: top + sizes.text_height + 30.0,
-            glyphs: shaped.glyphs,
-            text: shaped.text,
-        });
+            top + sizes.text_height + 30.0,
+            shaped.glyphs,
+            shaped.text,
+            0..0,
+        ));
     }
-    Ok(pages)
+    Ok((pages, setter.warnings))
 }
 
 struct Setter<'a> {
@@ -224,6 +239,7 @@ struct Setter<'a> {
     align: Align,
     /// How deep the lists being set are nested.
     lists: usize,
+    warnings: Vec<Warning>,
 }
 
 impl Setter<'_> {
@@ -265,7 +281,7 @@ impl Setter<'_> {
                     ..Style::default()
                 };
                 self.set(
-                    &[Inline::Text("Abstract".into(), bold)],
+                    &[Inline::Text("Abstract".into(), bold, 0..0)],
                     small,
                     left,
                     width,
@@ -281,6 +297,7 @@ impl Setter<'_> {
                 level,
                 number,
                 title,
+                ..
             } => self.heading(*level, number.as_deref(), title, left, width)?,
             Block::Paragraph { indent, inlines } => {
                 let indent = if *indent && self.align == Align::Justify {
@@ -290,7 +307,9 @@ impl Setter<'_> {
                 };
                 self.set(inlines, size, left, width, indent, self.align)?;
             }
-            Block::Equation { number, formula } => {
+            Block::Equation {
+                number, formula, ..
+            } => {
                 let set = math::layout(self.fonts, &formula.source, true, size).map_err(|e| {
                     Error::new(
                         e.message,
@@ -299,42 +318,72 @@ impl Setter<'_> {
                 })?;
                 let (height, depth) = (set.height, set.depth);
                 let x = left + (width - set.width) / 2.0;
-                let mut marks: Vec<Mark> = paragraph::math_marks(set)
-                    .into_iter()
-                    .map(|m| m.shifted(x, 0.0))
-                    .collect();
+                let mut marks: Vec<Mark> =
+                    paragraph::math_marks(set, formula.span(), Colour::BLACK)
+                        .into_iter()
+                        .map(|m| m.shifted(x, 0.0))
+                        .collect();
                 if let Some(number) = number {
-                    let shaped =
-                        text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
-                    marks.push(Mark::Glyphs {
-                        x: left + width - shaped.width,
-                        y: 0.0,
-                        glyphs: shaped.glyphs,
-                        text: shaped.text,
-                    });
+                    marks.push(self.equation_number(number, left + width, 0.0, size));
                 }
-                // LaTeX's \predisplaypenalty forbids a page break just
-                // before a display
-                self.entries.push(Entry::Keep);
-                self.entries.push(Entry::Skip(size));
-                self.entries.push(Entry::Line(
-                    Line {
-                        height: height.max(0.7 * size),
-                        depth: depth.max(0.3 * size),
-                        marks,
+                self.display(height, depth, marks, size);
+            }
+            Block::Align { kind, rows } => {
+                let sources: Vec<&str> = rows.iter().map(|r| r.formula.source.as_str()).collect();
+                let gather = *kind == AlignKind::Gather;
+                let set = math::layout_rows(self.fonts, &sources, gather, width, size).map_err(
+                    |(i, e)| {
+                        let start = rows[i].formula.start;
+                        Error::new(e.message, start + e.span.start..start + e.span.end)
                     },
-                    baseline_skip(size),
-                ));
-                self.entries.push(Entry::Skip(size));
+                )?;
+                let (height, depth) = (set.math.height, set.math.depth);
+                let source = rows[0].formula.start..rows[rows.len() - 1].formula.span().end;
+                let mut marks: Vec<Mark> = paragraph::math_marks(set.math, source, Colour::BLACK)
+                    .into_iter()
+                    .map(|m| m.shifted(left, 0.0))
+                    .collect();
+                for (row, &y) in rows.iter().zip(&set.baselines) {
+                    if let Some(number) = &row.number {
+                        marks.push(self.equation_number(number, left + width, y, size));
+                    }
+                }
+                self.display(height, depth, marks, size);
             }
             Block::Figure {
                 number,
-                images,
+                rows,
                 caption,
+                ..
             } => {
-                let float = self.figure(number, images, caption.as_deref(), width, size)?;
+                let float = self.figure(number, rows, caption.as_deref(), width, size)?;
                 self.entries.push(Entry::Float(float));
             }
+            Block::Image(image) => {
+                let centred = self.align == Align::Center;
+                let line = self.image_line(image, width, centred)?;
+                self.push_line(line, left, size);
+            }
+            Block::Table {
+                number,
+                table,
+                caption,
+                caption_above,
+                centered,
+                ..
+            } => {
+                let caption = match caption {
+                    Some(text) => {
+                        Some(self.caption(&format!("Table {number}:"), text, width, size)?)
+                    }
+                    None => None,
+                };
+                let float =
+                    self.table_float(table, caption, *caption_above, *centered, width, size)?;
+                self.entries.push(Entry::Float(float));
+            }
+            Block::Tabular(table) => self.tabular(table, left, width, size)?,
+            Block::Bibliography { items, .. } => self.bibliography(items, left, width, size)?,
             Block::List { ordered, items } => self.list(*ordered, items, left, width, size)?,
             Block::Quote(blocks) => {
                 let margin = 2.5 * em;
@@ -352,6 +401,31 @@ impl Setter<'_> {
             Block::PageBreak => self.entries.push(Entry::NewPage),
         }
         Ok(())
+    }
+
+    /// The `(number)` of an equation, its right end at `right` and its
+    /// baseline `y` below the line's.
+    fn equation_number(&self, number: &str, right: f32, y: f32, size: f32) -> Mark {
+        let shaped = text::shape(self.fonts, Face::Regular, size, &format!("({number})"));
+        Mark::glyphs(right - shaped.width, y, shaped.glyphs, shaped.text, 0..0)
+    }
+
+    /// A displayed formula's `marks` as a line of its own, with a skip
+    /// above and below.
+    fn display(&mut self, height: f32, depth: f32, marks: Vec<Mark>, size: f32) {
+        // LaTeX's \predisplaypenalty forbids a page break just before a
+        // display
+        self.entries.push(Entry::Keep);
+        self.entries.push(Entry::Skip(size));
+        self.entries.push(Entry::Line(
+            Line {
+                height: height.max(0.7 * size),
+                depth: depth.max(0.3 * size),
+                marks,
+            },
+            baseline_skip(size),
+        ));
+        self.entries.push(Entry::Skip(size));
     }
 
     fn set(
@@ -405,13 +479,28 @@ impl Setter<'_> {
         let title: Vec<Inline> = title
             .iter()
             .map(|i| match i {
-                Inline::Text(t, style) => Inline::Text(
+                Inline::Text(t, style, source) => Inline::Text(
                     t.clone(),
                     Style {
                         bold: true,
                         ..*style
                     },
+                    source.clone(),
                 ),
+                Inline::Ref(r) => Inline::Ref(Reference {
+                    style: Style {
+                        bold: true,
+                        ..r.style
+                    },
+                    ..r.clone()
+                }),
+                Inline::Cite(c) => Inline::Cite(Citation {
+                    style: Style {
+                        bold: true,
+                        ..c.style
+                    },
+                    ..c.clone()
+                }),
                 other => other.clone(),
             })
             .collect();
@@ -420,12 +509,9 @@ impl Setter<'_> {
         self.entries.push(Entry::Skip(above));
         let mut lines = paragraph::set(self.fonts, &title, size, width, indent, Align::Left)?;
         if let (Some(lead), Some(first)) = (lead, lines.first_mut()) {
-            first.marks.push(Mark::Glyphs {
-                x: 0.0,
-                y: 0.0,
-                glyphs: lead.glyphs,
-                text: lead.text,
-            });
+            first
+                .marks
+                .push(Mark::glyphs(0.0, 0.0, lead.glyphs, lead.text, 0..0));
         }
         for line in lines {
             self.push_line(line, left, size);
@@ -446,9 +532,53 @@ impl Setter<'_> {
         width: f32,
         size: f32,
     ) -> Result<(), Error> {
-        let em = size;
-        let margin = 2.5 * em;
-        let sep = 0.5 * em;
+        self.list_with_margin(ordered, items, left, width, size, 2.5 * size)
+    }
+
+    // article's thebibliography: a starred \section "References" and a
+    // list whose \leftmargin is the widest label, [99] for up to 99
+    // entries, and a \labelsep
+    fn bibliography(
+        &mut self,
+        items: &[Bibitem],
+        left: f32,
+        width: f32,
+        size: f32,
+    ) -> Result<(), Error> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let title = [Inline::Text("References".into(), Style::default(), 0..0)];
+        self.heading(1, None, &title, left, width)?;
+        let widest = format!("[{}]", "9".repeat(items.len().to_string().len()));
+        let margin = text::shape(self.fonts, Face::Regular, size, &widest).width + 0.5 * size;
+        let entries: Vec<Item> = items
+            .iter()
+            .map(|item| Item {
+                label: Some(vec![Inline::Text(
+                    format!("[{}]", item.number),
+                    Style::default(),
+                    0..0,
+                )]),
+                blocks: vec![Block::Paragraph {
+                    indent: false,
+                    inlines: item.inlines.clone(),
+                }],
+            })
+            .collect();
+        self.list_with_margin(false, &entries, left, width, size, margin)
+    }
+
+    fn list_with_margin(
+        &mut self,
+        ordered: bool,
+        items: &[Item],
+        left: f32,
+        width: f32,
+        size: f32,
+        margin: f32,
+    ) -> Result<(), Error> {
+        let sep = 0.5 * size;
         let depth = self.lists;
         self.lists += 1;
         self.entries.push(Entry::Skip(0.8 * size));
@@ -475,12 +605,7 @@ impl Setter<'_> {
                     let shaped = text::shape(self.fonts, Face::Regular, size, &text);
                     let w = shaped.width;
                     Some((
-                        vec![Mark::Glyphs {
-                            x: 0.0,
-                            y: 0.0,
-                            glyphs: shaped.glyphs,
-                            text: shaped.text,
-                        }],
+                        vec![Mark::glyphs(0.0, 0.0, shaped.glyphs, shaped.text, 0..0)],
                         w,
                     ))
                 }
@@ -513,88 +638,149 @@ impl Setter<'_> {
         Ok(())
     }
 
-    fn figure(
+    // the caption's marks from its top, and its height
+    fn caption(
+        &self,
+        label: &str,
+        caption: &[Inline],
+        width: f32,
+        size: f32,
+    ) -> Result<(Vec<Mark>, f32), Error> {
+        let mut marks = Vec::new();
+        let mut y = 0.0;
+        // \abovecaptionskip
+        y += 10.0;
+        let mut inlines = vec![
+            Inline::Text(label.to_string(), Style::default(), 0..0),
+            Inline::Space,
+        ];
+        inlines.extend(caption.iter().cloned());
+        // \@makecaption centers a caption that fits on one line
+        let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
+        if lines.len() == 1 {
+            lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
+        }
+        let skip = baseline_skip(size);
+        for (i, line) in lines.into_iter().enumerate() {
+            let baseline = y + if i == 0 { line.height } else { skip };
+            marks.extend(line.marks.into_iter().map(|m| m.shifted(0.0, baseline)));
+            y = baseline;
+        }
+        y += 0.3 * size;
+        Ok((marks, y))
+    }
+
+    fn set_table(&mut self, table: &Table, width: f32, size: f32) -> Result<table::Set, Error> {
+        let set = table::set(self.fonts, table, size, width)?;
+        if set.width > width + 0.5 {
+            self.warnings.push(Warning {
+                message: format!(
+                    "this table is {:.1}pt wide and runs past the {width:.1}pt text",
+                    set.width
+                ),
+                span: table.span.clone(),
+            });
+        }
+        Ok(set)
+    }
+
+    // a table float, with the caption (its marks and height) where the
+    // source puts it
+    fn table_float(
         &mut self,
-        number: &str,
-        images: &[Figure],
-        caption: Option<&[Inline]>,
+        table: &Table,
+        mut caption: Option<(Vec<Mark>, f32)>,
+        caption_above: bool,
+        centered: bool,
         width: f32,
         size: f32,
     ) -> Result<Float, Error> {
+        let set = self.set_table(table, width, size)?;
         let mut marks = Vec::new();
         let mut y = 0.0;
-        let gap = size;
-        let mut row: Vec<(f32, f32, &str)> = Vec::new();
-        let flush = |row: &mut Vec<(f32, f32, &str)>, y: &mut f32, marks: &mut Vec<Mark>| {
-            if row.is_empty() {
-                return;
+        let mut put_caption = |y: &mut f32, marks: &mut Vec<Mark>| {
+            if let Some((caption, height)) = caption.take() {
+                marks.extend(caption.into_iter().map(|m| m.shifted(0.0, *y)));
+                *y += height;
             }
-            let total: f32 = row.iter().map(|r| r.0).sum::<f32>() + gap * (row.len() - 1) as f32;
-            let tallest = row.iter().map(|r| r.1).fold(0.0, f32::max);
-            let mut x = (width - total).max(0.0) / 2.0;
-            for (w, h, path) in row.drain(..) {
-                marks.push(Mark::Image {
-                    x,
-                    y: *y + tallest - h,
-                    width: w,
-                    height: h,
-                    path: path.to_string(),
-                });
-                x += w + gap;
-            }
-            *y += tallest;
         };
-        for figure in images {
-            let Some(image) = self.images.get(&figure.path) else {
-                return Err(Error::new(
-                    format!("falx cannot read the image `{}`", figure.path),
-                    figure.span.clone(),
-                ));
-            };
-            let w = match figure.width {
-                Some(Width::Points(points)) => points,
-                Some(Width::Line(fraction)) => fraction * width,
-                None => image.width,
-            };
-            let h = w * image.height / image.width;
-            let used: f32 = row.iter().map(|r| r.0 + gap).sum();
-            if !row.is_empty() && used + w > width {
-                flush(&mut row, &mut y, &mut marks);
-            }
-            row.push((w, h, &figure.path));
+        if caption_above {
+            put_caption(&mut y, &mut marks);
         }
-        flush(&mut row, &mut y, &mut marks);
-        if let Some(caption) = caption {
-            // \abovecaptionskip
-            y += 10.0;
-            let mut inlines = vec![
-                Inline::Text(format!("Figure {number}:"), Style::default()),
-                Inline::Space,
-            ];
-            inlines.extend(caption.iter().cloned());
-            // \@makecaption centers a caption that fits on one line
-            let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
-            if lines.len() == 1 {
-                lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
-            }
-            let skip = baseline_skip(size);
-            for (i, line) in lines.into_iter().enumerate() {
-                let baseline = y + if i == 0 { line.height } else { skip };
-                marks.extend(line.marks.into_iter().map(|m| m.shifted(0.0, baseline)));
-                y = baseline;
-            }
-            y += 0.3 * size;
+        let x = if centered {
+            (width - set.width) / 2.0
+        } else {
+            0.0
+        };
+        for row in set.rows {
+            y += row.above + row.height;
+            marks.extend(row.marks.into_iter().map(|m| m.shifted(x, y)));
+            y += row.depth;
         }
+        y += set.below;
+        put_caption(&mut y, &mut marks);
         Ok(Float { height: y, marks })
+    }
+
+    // a tabular in the text, one line to a row. LaTeX never breaks a
+    // tabular, so the rows are kept together unless they fill a page
+    fn tabular(&mut self, table: &Table, left: f32, width: f32, size: f32) -> Result<(), Error> {
+        let set = self.set_table(table, width, size)?;
+        let x = left
+            + if self.align == Align::Center {
+                (width - set.width) / 2.0
+            } else {
+                0.0
+            };
+        // the first row sits a line below the text before it, and each
+        // later row exactly the gap above it and its own height below
+        // the row before. The hair keeps rounding from taking a `lineskip`.
+        let mut above = None;
+        for row in set.rows {
+            let skip = match above {
+                None => baseline_skip(size),
+                Some(depth) => {
+                    self.entries.push(Entry::Keep);
+                    depth + row.height + 0.001
+                }
+            };
+            above = Some(row.depth);
+            self.entries.push(Entry::Skip(row.above));
+            let marks = row.marks.into_iter().map(|m| m.shifted(x, 0.0)).collect();
+            let line = Line {
+                height: row.height,
+                depth: row.depth,
+                marks,
+            };
+            self.entries.push(Entry::Line(line, skip));
+        }
+        self.entries.push(Entry::Skip(set.below));
+        Ok(())
     }
 }
 
 fn label_width(line: &Line) -> f32 {
-    line.marks
+    extent(&line.marks)
+}
+
+/// The right edge of the marks, from the origin they are placed against.
+fn extent(marks: &[Mark]) -> f32 {
+    marks
         .iter()
         .map(|m| match m {
-            Mark::Glyphs { x, glyphs, .. } => glyphs.last().map_or(0.0, |g| x + g.x + g.advance),
-            _ => 0.0,
+            Mark {
+                x,
+                kind: Kind::Glyphs { glyphs, .. },
+                ..
+            } => glyphs
+                .iter()
+                .map(|g| x + g.x + g.advance)
+                .fold(0.0, f32::max),
+            Mark {
+                x,
+                kind: Kind::Rule { width, .. } | Kind::Image { width, .. },
+                ..
+            } => x + width,
         })
         .fold(0.0, f32::max)
 }

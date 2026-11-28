@@ -1,15 +1,15 @@
-//! Reading a document from disk and laying it out.
+//! Laying out a document's source, and reading a file's text.
 
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
 use falx::layout::Page;
-use falx::{doc, layout};
+use falx::{cite, doc, layout};
 
 /// A document laid out, with the images it embeds.
 pub struct Loaded {
@@ -18,23 +18,87 @@ pub struct Loaded {
     pub images: HashMap<String, Image>,
 }
 
-/// Read, build and lay out the file. An error is a message ready to show,
-/// `line:column: message` when it belongs to a place in the source.
-pub fn load(file: &Path) -> Result<Loaded, String> {
-    let source =
-        fs::read_to_string(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
-    let at = |e: Error| e.display(&source);
-    let document = doc::build(&source, &today()).map_err(at)?;
-    let dir = file.parent().unwrap_or(Path::new(""));
+/// The images read by earlier loads, so an image file that has not
+/// changed keeps its `Image` and the pixels that `Image` has decoded.
+#[derive(Default)]
+pub struct ImageCache {
+    files: HashMap<PathBuf, Cached>,
+}
+
+struct Cached {
+    modified: SystemTime,
+    len: u64,
+    image: Image,
+}
+
+impl ImageCache {
+    /// The image in `path`, read again only if its modification time or
+    /// size differ from the cached one.
+    fn read(&mut self, path: PathBuf) -> Result<Image, String> {
+        let meta = fs::metadata(&path).map_err(|e| e.to_string())?;
+        let (modified, len) = (meta.modified().map_err(|e| e.to_string())?, meta.len());
+        if let Some(cached) = self.files.get(&path)
+            && cached.modified == modified
+            && cached.len == len
+        {
+            return Ok(cached.image.clone());
+        }
+        let image = fs::read(&path)
+            .map_err(|e| e.to_string())
+            .and_then(Image::new)?;
+        let cached = Cached {
+            modified,
+            len,
+            image: image.clone(),
+        };
+        self.files.insert(path, cached);
+        Ok(image)
+    }
+}
+
+/// Why a document did not load.
+pub struct Failure {
+    /// The message ready to show, `line:column: message` when it belongs
+    /// to a place in the source.
+    pub shown: String,
+    pub message: String,
+    /// The byte offset of the problem in the source.
+    pub offset: usize,
+}
+
+impl Failure {
+    fn at(error: Error, source: &str) -> Failure {
+        Failure {
+            shown: error.display(source),
+            offset: error.span.start,
+            message: error.message,
+        }
+    }
+}
+
+/// Read the file's text.
+pub fn read(file: &Path) -> Result<String, Failure> {
+    fs::read_to_string(file).map_err(|e| {
+        let message = format!("reading {}: {e}", file.display());
+        Failure {
+            shown: message.clone(),
+            message,
+            offset: 0,
+        }
+    })
+}
+
+/// Build and lay out `source`, reading the images and `.bib` files it names from `dir`.
+/// An image file that `cache` holds unchanged is not read again.
+pub fn load(source: &str, dir: &Path, cache: &mut ImageCache) -> Result<Loaded, Failure> {
+    let at = |e: Error| Failure::at(e, source);
+    let mut document = doc::build(source, &today()).map_err(at)?;
     let mut images = HashMap::new();
     for image in document.images() {
         if images.contains_key(&image.path) {
             continue;
         }
-        let read = fs::read(dir.join(&image.path))
-            .map_err(|e| e.to_string())
-            .and_then(Image::new);
-        match read {
+        match cache.read(dir.join(&image.path)) {
             Ok(loaded) => images.insert(image.path.clone(), loaded),
             Err(message) => {
                 let error = Error::new(format!("{}: {message}", image.path), image.span.clone());
@@ -42,6 +106,22 @@ pub fn load(file: &Path) -> Result<Loaded, String> {
             }
         };
     }
+    let mut bibs = HashMap::new();
+    for file in document.bibliographies() {
+        let path = dir.join(format!("{}.bib", file.name));
+        match fs::read_to_string(&path) {
+            Ok(text) => bibs.insert(file.name.clone(), text),
+            Err(e) => {
+                let error = Error::new(format!("{}.bib: {e}", file.name), file.span.clone());
+                return Err(at(error));
+            }
+        };
+    }
+    // a file the document no longer names leaves the cache
+    cache
+        .files
+        .retain(|path, _| images.keys().any(|name| dir.join(name) == *path));
+    cite::resolve(&mut document, &bibs).map_err(at)?;
     let fonts = Fonts::embedded();
     let pages = layout::layout(&document, &fonts, &images).map_err(at)?;
     Ok(Loaded {
@@ -98,6 +178,8 @@ fn civil_from_days(days: i64) -> (i64, u32, u32) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
 
     #[test]
@@ -109,13 +191,52 @@ mod tests {
 
     #[test]
     fn a_missing_file_is_an_error_message() {
-        let error = load(Path::new("no/such/file.falx")).err().unwrap();
-        assert!(error.starts_with("reading no/such/file.falx"));
+        let error = read(Path::new("no/such/file.falx")).err().unwrap();
+        assert!(error.shown.starts_with("reading no/such/file.falx"));
+    }
+
+    #[test]
+    fn an_error_names_its_offset_and_place() {
+        let source = "\\documentclass{article}\n\\begin{document}\n\\nope\n\\end{document}\n";
+        let error = load(source, Path::new(""), &mut ImageCache::default())
+            .err()
+            .unwrap();
+        assert_eq!(error.offset, source.find("\\nope").unwrap());
+        assert!(error.shown.starts_with("3:1: "));
+        assert!(!error.message.starts_with("3:1"));
+    }
+
+    #[test]
+    fn an_unchanged_image_file_keeps_its_image() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let source = read(&examples.join("figures.falx")).ok().unwrap();
+        let mut cache = ImageCache::default();
+        let first = load(&source, &examples, &mut cache).ok().unwrap();
+        let second = load(&source, &examples, &mut cache).ok().unwrap();
+        assert!(!first.images.is_empty());
+        for (name, image) in &first.images {
+            assert!(Arc::ptr_eq(&image.data, &second.images[name].data));
+        }
+    }
+
+    #[test]
+    fn a_changed_image_file_is_read_again() {
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let mut cache = ImageCache::default();
+        let path = examples.join("panel-a.png");
+        let first = cache.read(path.clone()).unwrap();
+        cache.files.get_mut(&path).unwrap().len += 1;
+        let second = cache.read(path).unwrap();
+        assert!(!Arc::ptr_eq(&first.data, &second.data));
     }
 
     #[test]
     fn the_example_paper_loads() {
         let paper = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/paper.falx");
-        assert!(!load(&paper).unwrap().pages.is_empty());
+        let source = read(&paper).ok().unwrap();
+        let loaded = load(&source, paper.parent().unwrap(), &mut ImageCache::default())
+            .ok()
+            .unwrap();
+        assert!(!loaded.pages.is_empty());
     }
 }

@@ -12,9 +12,10 @@ use krilla::paint::{Fill, FillRule};
 use krilla::surface::Surface;
 use krilla::text::{Font as PdfFont, GlyphId, KrillaGlyph};
 
+use crate::colour::Colour;
 use crate::fonts::{Face, Fonts};
 use crate::image::{Format, Image};
-use crate::layout::{Mark, Page};
+use crate::layout::{Kind, Mark, Page};
 use crate::text::Glyph;
 
 /// The pages as a PDF, one PDF page to each. Text is set in the
@@ -64,8 +65,11 @@ struct Drawing<'a> {
 
 impl<'a> Drawing<'a> {
     fn mark(&mut self, surface: &mut Surface, mark: &'a Mark) -> Result<(), String> {
-        match mark {
-            Mark::Glyphs { x, y, glyphs, text } => {
+        let (x, y) = (&mark.x, &mark.y);
+        surface.set_fill(Some(fill(mark.colour)));
+        surface.set_stroke(None);
+        match &mark.kind {
+            Kind::Glyphs { glyphs, text } => {
                 let mut start = 0;
                 while start < glyphs.len() {
                     let (face, size) = (glyphs[start].face, glyphs[start].size);
@@ -78,25 +82,16 @@ impl<'a> Drawing<'a> {
                     start += len;
                 }
             }
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => {
+            Kind::Rule { width, height } => {
                 if let Some(rect) = Rect::from_xywh(*x, *y, *width, *height) {
                     let mut builder = PathBuilder::new();
                     builder.push_rect(rect);
                     if let Some(path) = builder.finish() {
-                        surface.set_fill(Some(black()));
-                        surface.set_stroke(None);
                         surface.draw_path(&path);
                     }
                 }
             }
-            Mark::Image {
-                x,
-                y,
+            Kind::Image {
                 width,
                 height,
                 path,
@@ -163,8 +158,6 @@ impl<'a> Drawing<'a> {
                 None,
             ));
         }
-        surface.set_fill(Some(black()));
-        surface.set_stroke(None);
         let start = Point::from_xy(origin.x + glyphs[0].x, origin.y);
         surface.draw_glyphs(start, &placed, pdf_font, &chars, size, false);
         Ok(())
@@ -221,9 +214,9 @@ impl<'a> Drawing<'a> {
     }
 }
 
-fn black() -> Fill {
+fn fill(colour: Colour) -> Fill {
     Fill {
-        paint: rgb::Color::new(0, 0, 0).into(),
+        paint: rgb::Color::new(colour.red, colour.green, colour.blue).into(),
         opacity: NormalizedF32::ONE,
         rule: FillRule::NonZero,
     }

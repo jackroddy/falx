@@ -1,13 +1,14 @@
 # falx
 
-> almost LaTeX
+> **<u>f</u>alx is <u>a</u>lmost <u>l</u>ate<u>x</u>**
 
 ## about
 
-`falx` typesets documents written in a strict subset of LaTeX. A file falx
-accepts also compiles with `pdflatex`. falx keeps LaTeX's math syntax and its
-structure commands. It leaves out user macros, catcodes, the package system and
-repeated compiles.
+`falx` typesets documents written in a LaTeX inspired syntax. It reads a file
+into a document, then renders the document to PDF or writes it back as LaTeX
+that `pdflatex` compiles. falx keeps LaTeX's math syntax and its structure
+commands. It leaves out user macros, catcodes, the package system and repeated
+compiles.
 
 It is early. The first version will cover sections, paragraphs, math and
 figures.
@@ -17,11 +18,12 @@ figures.
 ```sh
 falx check paper.falx
 falx render paper.falx
+falx latex paper.falx
 falx-gui paper.falx
 ```
 
 `render` writes `paper.pdf` next to the source unless `--out` names another
-path.
+path. `latex` writes `paper.tex` the same way.
 
 ## crates
 

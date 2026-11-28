@@ -12,7 +12,11 @@ mod layout;
 mod parse;
 
 pub use font::MathFont;
-pub use layout::{MathBox, Rule, layout};
+pub use layout::{Aligned, MathBox, Rule, baseline_skip, layout, layout_rows};
+#[cfg(test)]
+pub(crate) use parse::command_names;
+pub use parse::{command_for, environment_package, package, split_rows, typed_message, upgreek};
+pub(crate) use parse::{text_argument_start, typed_as_commands};
 
 /// Why a formula is not valid, and where.
 #[derive(Debug, Clone, PartialEq, Eq)]

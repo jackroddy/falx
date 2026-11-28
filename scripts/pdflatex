@@ -1,0 +1,90 @@
+#!/bin/sh
+# Compile each LaTeX file given with pdflatex, such as the output of
+# `falx latex`. pdflatex runs in a Podman container built from
+# scripts/latex/Containerfile, with no network, on a scratch copy of the
+# file and the images and .bib files it names. A file that names a
+# bibliography runs pdflatex, bibtex, pdflatex and pdflatex, and fails on
+# a bibtex error or an undefined citation or reference. The script exits
+# nonzero if any file fails, and prints the end of the log for each one.
+
+set -u
+
+repo=$(dirname "$(dirname "$(readlink -f "$0")")")
+containerfile=$repo/scripts/latex/Containerfile
+
+if [ $# -eq 0 ]; then
+    echo "usage: $0 FILE..." >&2
+    exit 2
+fi
+
+# the tag names the Containerfile's hash, so an edit to it builds a new image
+image=falx-latex:$(sha256sum "$containerfile" | cut -c1-12)
+if ! podman image exists "$image"; then
+    echo "building $image" >&2
+    podman build -q -t "$image" -f "$containerfile" "$repo/scripts/latex" >/dev/null || exit 1
+fi
+
+# the source without its comments, so a name in a comment is not copied
+source_text() {
+    sed 's/\(^\|[^\\]\)%.*/\1/' "$1"
+}
+
+named_files() {
+    source_text "$1" |
+        grep -o '\\includegraphics\(\[[^]]*\]\)\?{[^}]*}' |
+        sed 's/.*{\(.*\)}/\1/'
+    source_text "$1" |
+        grep -o '\\bibliography{[^}]*}' |
+        sed 's/.*{\(.*\)}/\1/' | tr ',' '\n' | sed 's/ //g; s/$/.bib/'
+}
+
+# runs inside the container, in /w, with the job name as $1 and "bib" as
+# $2 when the file names a bibliography
+passes='
+job=$1
+latex() {
+    pdflatex -halt-on-error -interaction=nonstopmode "$job.tex" >/dev/null 2>&1 && return
+    grep -A 12 "^!" "$job.log" || tail -n 20 "$job.log"
+    exit 1
+}
+latex
+if [ "$2" = bib ]; then
+    bibtex "$job" >/dev/null 2>&1
+    if [ $? -ge 2 ]; then
+        sed "/^You.ve used/,\$d" "$job.blg"
+        exit 1
+    fi
+    latex
+    latex
+    if grep -E "(Citation|Reference) .* undefined|There were undefined" "$job.log"; then
+        exit 1
+    fi
+fi
+'
+
+failed=0
+for file in "$@"; do
+    dir=$(dirname "$file")
+    job=$(basename "$file")
+    job=${job%.*}
+    scratch=$(mktemp -d)
+    cp "$file" "$scratch/$job.tex" || { failed=1; rm -rf "$scratch"; continue; }
+    bib=
+    out=
+    missing=0
+    for name in $(named_files "$file"); do
+        case $name in *.bib) bib=bib ;; esac
+        mkdir -p "$scratch/$(dirname "$name")"
+        cp "$dir/$name" "$scratch/$name" || missing=1
+    done
+    if [ $missing -eq 0 ] && out=$(podman run --rm --network=none --userns=keep-id \
+        -v "$scratch:/w:Z" -w /w "$image" sh -c "$passes" sh "$job" "$bib" 2>&1); then
+        echo "ok   $file"
+    else
+        echo "FAIL $file"
+        printf '%s\n' "$out" | sed 's/^/    /'
+        failed=1
+    fi
+    rm -rf "$scratch"
+done
+exit $failed

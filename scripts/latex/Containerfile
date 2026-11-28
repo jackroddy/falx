@@ -1,0 +1,4 @@
+# The TeX Live that checks falx's examples. The small scheme holds every
+# package falx accepts except upgreek, which TeX Live ships in `was`.
+FROM docker.io/texlive/texlive@sha256:599dc1873d60026497881a1437a88d02a2eefcadf9e041ed2e0181e7537c15b5
+RUN tlmgr install was

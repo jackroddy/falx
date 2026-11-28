@@ -1,17 +1,33 @@
 //! falx-gui: a viewer for falx documents. It shows the pages of a file
-//! and draws them again when the file is saved.
+//! and draws them again when the file is saved, or shows the source an
+//! editor sends over stdin or a socket.
 
 mod app;
+mod geometry;
+mod link;
 mod load;
+mod loader;
+mod neovim;
+mod pages;
+mod rasters;
+mod timing;
+mod wake;
+
+#[cfg(test)]
+mod simulate;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use clap::Parser;
-use eframe::egui;
 
 #[derive(Parser)]
 #[command(name = "falx-gui", about = "a viewer for falx documents")]
 struct Cli {
+    /// Show the source an editor sends as JSON lines on stdin, and answer on stdout
+    #[arg(long, conflicts_with = "file")]
+    stdio: bool,
+
     /// The document to show [default: choose one in a dialog]
     #[arg(value_name = "file")]
     file: Option<PathBuf>,
@@ -19,21 +35,16 @@ struct Cli {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
-    let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default()
-            .with_title("falx")
-            .with_app_id("falx-gui")
-            .with_inner_size([900.0, 900.0]),
-        ..Default::default()
-    };
-    eframe::run_native(
-        "falx-gui",
-        options,
-        Box::new(move |cc| {
-            // egui's own Ctrl+= and Ctrl+- zoom of the whole window
-            cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-            Ok(Box::new(app::App::new(cli.file)))
-        }),
-    )?;
+    let mut window = una::App::new("falx-gui")?;
+    window.set_title("falx");
+    let waker = window.waker();
+    let wake: wake::Wake = Arc::new(move || waker.wake());
+    let socket = link::socket_path(
+        std::env::var_os("XDG_RUNTIME_DIR").as_deref(),
+        std::env::var_os("USER").as_deref(),
+        std::process::id(),
+    );
+    let mut app = app::App::new(wake, cli.file, cli.stdio, socket);
+    window.run(|ui| app.frame(ui));
     Ok(())
 }

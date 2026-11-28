@@ -11,9 +11,10 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::colour::Colour;
     use crate::fonts::Fonts;
     use crate::image::Image;
-    use crate::layout::{self, Page};
+    use crate::layout::{self, Kind, Page};
 
     fn paper() -> (Vec<Page>, Fonts, HashMap<String, Image>) {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/");
@@ -95,6 +96,56 @@ mod tests {
         let (pages, fonts, _) = paper();
         let error = pdf(&pages, &fonts, &HashMap::new()).unwrap_err();
         assert!(error.contains("gradient.png"), "{error}");
+    }
+
+    /// A page with red text, a blue fraction in red text, and black text.
+    fn coloured_page() -> (Vec<Page>, Fonts) {
+        let source = "\\documentclass{article}\n\\usepackage{xcolor}\n\\begin{document}\n\
+                      \\textcolor{red}{Red words} black words \
+                      \\textcolor{blue}{$\\frac{a}{b}$}\n\\end{document}\n";
+        let document = crate::doc::build(source, "today").unwrap();
+        let fonts = Fonts::embedded();
+        let pages = layout::layout(&document, &fonts, &HashMap::new()).unwrap();
+        (pages, fonts)
+    }
+
+    #[test]
+    fn marks_carry_the_colour_of_their_text_and_math() {
+        let (pages, _) = coloured_page();
+        let colour_of = |want: fn(&Kind) -> bool, colour: Colour| {
+            pages[0]
+                .marks
+                .iter()
+                .any(|m| want(&m.kind) && m.colour == colour)
+        };
+        let glyphs = |k: &Kind| matches!(k, Kind::Glyphs { .. });
+        let rule = |k: &Kind| matches!(k, Kind::Rule { .. });
+        assert!(colour_of(glyphs, Colour::new(255, 0, 0)));
+        assert!(colour_of(glyphs, Colour::BLACK));
+        assert!(colour_of(glyphs, Colour::new(0, 0, 255)));
+        assert!(colour_of(rule, Colour::new(0, 0, 255)), "the fraction bar");
+    }
+
+    #[test]
+    fn a_raster_draws_each_mark_in_its_colour() {
+        let (pages, fonts) = coloured_page();
+        let r = raster(&pages[0], &fonts, &HashMap::new(), 4.0);
+        let count = |want: fn(&[u8]) -> bool| r.rgba.chunks(4).filter(|p| want(p)).count();
+        assert!(count(|p| p[0] > 200 && p[1] < 60 && p[2] < 60) > 20);
+        assert!(count(|p| p[2] > 200 && p[0] < 60 && p[1] < 60) > 20);
+        assert!(count(|p| p[0] < 60 && p[1] < 60 && p[2] < 60) > 20);
+    }
+
+    #[test]
+    fn a_pdf_fills_each_mark_in_its_colour() {
+        let (pages, fonts) = coloured_page();
+        let bytes = pdf(&pages, &fonts, &HashMap::new()).unwrap();
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        let page = *doc.get_pages().get(&1).unwrap();
+        let content = String::from_utf8_lossy(&doc.get_page_content(page)).into_owned();
+        for fill in ["1 0 0 rg", "0 0 1 rg", "0 0 0 rg"] {
+            assert!(content.contains(fill), "no `{fill}` in\n{content}");
+        }
     }
 
     #[test]

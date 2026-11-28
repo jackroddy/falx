@@ -1,4 +1,4 @@
-//! The source language: a strict subset of LaTeX, read into a tree of
+//! The source language: a LaTeX inspired syntax, read into a tree of
 //! nodes that borrow from the source and carry byte spans.
 
 use std::fmt;
@@ -58,6 +58,8 @@ pub enum Node<'a> {
     Par(Span),
     /// `~`, a space that does not break.
     Tie(Span),
+    /// `&`, which separates cells inside a `tabular`.
+    Amp(Span),
     /// A `{ ... }` group.
     Group(Vec<Node<'a>>, Span),
     Command(Command<'a>),
@@ -72,6 +74,7 @@ impl Node<'_> {
             | Node::Space(span)
             | Node::Par(span)
             | Node::Tie(span)
+            | Node::Amp(span)
             | Node::Group(_, span) => span.clone(),
             Node::Command(command) => command.span.clone(),
             Node::Environment(environment) => environment.span.clone(),
@@ -160,6 +163,8 @@ pub enum Param {
     Optional,
     /// `[...]`, kept as written.
     OptionalRaw,
+    /// `(...)`, kept as written.
+    OptionalParenRaw,
     /// `{...}`, parsed as text.
     Required,
     /// `{...}`, kept as written.
@@ -171,78 +176,92 @@ pub struct Signature {
     pub name: &'static str,
     pub params: &'static [Param],
     pub star: bool,
-    /// The package a LaTeX document must load to use the command.
-    pub package: Option<&'static str>,
 }
 
-const fn sig(
-    name: &'static str,
-    params: &'static [Param],
-    star: bool,
-    package: Option<&'static str>,
-) -> Signature {
-    Signature {
-        name,
-        params,
-        star,
-        package,
-    }
+const fn sig(name: &'static str, params: &'static [Param], star: bool) -> Signature {
+    Signature { name, params, star }
 }
 
-use Param::{Optional, OptionalRaw, Required, RequiredRaw};
+use Param::{Optional, OptionalParenRaw, OptionalRaw, Required, RequiredRaw};
 
 /// Every command falx reads. Any other is an error.
 pub const COMMANDS: &[Signature] = &[
-    sig("documentclass", &[OptionalRaw, RequiredRaw], false, None),
-    sig("usepackage", &[OptionalRaw, RequiredRaw], false, None),
-    sig("title", &[Required], false, None),
-    sig("author", &[Required], false, None),
-    sig("date", &[Required], false, None),
-    sig("and", &[], false, None),
-    sig("maketitle", &[], false, None),
-    sig("section", &[Optional, Required], true, None),
-    sig("subsection", &[Optional, Required], true, None),
-    sig("subsubsection", &[Optional, Required], true, None),
-    sig("label", &[RequiredRaw], false, None),
-    sig("ref", &[RequiredRaw], false, None),
-    sig("eqref", &[RequiredRaw], false, Some("amsmath")),
-    sig("emph", &[Required], false, None),
-    sig("textbf", &[Required], false, None),
-    sig("textit", &[Required], false, None),
-    sig("texttt", &[Required], false, None),
-    sig("textrm", &[Required], false, None),
-    sig("url", &[RequiredRaw], false, Some("url")),
+    sig("documentclass", &[OptionalRaw, RequiredRaw], false),
+    sig("usepackage", &[OptionalRaw, RequiredRaw], false),
     sig(
-        "includegraphics",
-        &[OptionalRaw, RequiredRaw],
+        "DeclareUnicodeCharacter",
+        &[RequiredRaw, RequiredRaw],
         false,
-        Some("graphicx"),
     ),
-    sig("caption", &[Optional, Required], false, None),
-    sig("centering", &[], false, None),
-    sig("item", &[Optional], false, None),
-    sig("noindent", &[], false, None),
-    sig("par", &[], false, None),
-    sig("newpage", &[], false, None),
-    sig("clearpage", &[], false, None),
-    sig("quad", &[], false, None),
-    sig("qquad", &[], false, None),
-    sig("ldots", &[], false, None),
-    sig("dots", &[], false, None),
-    sig("LaTeX", &[], false, None),
-    sig("TeX", &[], false, None),
-    sig("today", &[], false, None),
-    sig("textbackslash", &[], false, None),
-    sig("\\", &[OptionalRaw], true, None),
-    sig(" ", &[], false, None),
-    sig(",", &[], false, None),
-    sig("%", &[], false, None),
-    sig("&", &[], false, None),
-    sig("#", &[], false, None),
-    sig("_", &[], false, None),
-    sig("$", &[], false, None),
-    sig("{", &[], false, None),
-    sig("}", &[], false, None),
+    sig("title", &[Required], false),
+    sig("author", &[Required], false),
+    sig("date", &[Required], false),
+    sig("and", &[], false),
+    sig("maketitle", &[], false),
+    sig("section", &[Optional, Required], true),
+    sig("subsection", &[Optional, Required], true),
+    sig("subsubsection", &[Optional, Required], true),
+    sig("label", &[RequiredRaw], false),
+    sig("cite", &[OptionalRaw, OptionalRaw, RequiredRaw], false),
+    sig("citep", &[OptionalRaw, OptionalRaw, RequiredRaw], false),
+    sig("citet", &[OptionalRaw, OptionalRaw, RequiredRaw], false),
+    sig("bibliographystyle", &[RequiredRaw], false),
+    sig("bibliography", &[RequiredRaw], false),
+    sig("ref", &[RequiredRaw], false),
+    sig("eqref", &[RequiredRaw], false),
+    sig("ensuremath", &[RequiredRaw], false),
+    sig("emph", &[Required], false),
+    sig("textbf", &[Required], false),
+    sig("textit", &[Required], false),
+    sig("texttt", &[Required], false),
+    sig("textrm", &[Required], false),
+    sig("url", &[RequiredRaw], false),
+    sig("textcolor", &[OptionalRaw, RequiredRaw, Required], false),
+    sig("color", &[OptionalRaw, RequiredRaw], false),
+    sig(
+        "definecolor",
+        &[RequiredRaw, RequiredRaw, RequiredRaw],
+        false,
+    ),
+    sig("includegraphics", &[OptionalRaw, RequiredRaw], false),
+    sig("caption", &[Optional, Required], false),
+    sig("hline", &[], false),
+    sig("toprule", &[], false),
+    sig("midrule", &[], false),
+    sig("bottomrule", &[], false),
+    sig("cmidrule", &[OptionalParenRaw, RequiredRaw], false),
+    sig("multicolumn", &[RequiredRaw, RequiredRaw, Required], false),
+    sig("centering", &[], false),
+    sig("item", &[Optional], false),
+    sig("noindent", &[], false),
+    sig("par", &[], false),
+    sig("newpage", &[], false),
+    sig("clearpage", &[], false),
+    sig("hfill", &[], false),
+    sig("hspace", &[RequiredRaw], false),
+    sig("quad", &[], false),
+    sig("qquad", &[], false),
+    sig("ldots", &[], false),
+    sig("dots", &[], false),
+    sig("LaTeX", &[], false),
+    sig("TeX", &[], false),
+    sig("today", &[], false),
+    sig("textbackslash", &[], false),
+    sig("textasciitilde", &[], false),
+    sig("textasciicircum", &[], false),
+    sig("textless", &[], false),
+    sig("textgreater", &[], false),
+    sig("textbar", &[], false),
+    sig("\\", &[OptionalRaw], true),
+    sig(" ", &[], false),
+    sig(",", &[], false),
+    sig("%", &[], false),
+    sig("&", &[], false),
+    sig("#", &[], false),
+    sig("_", &[], false),
+    sig("$", &[], false),
+    sig("{", &[], false),
+    sig("}", &[], false),
 ];
 
 /// What an environment's body is.
@@ -257,35 +276,40 @@ pub struct EnvironmentSignature {
     pub name: &'static str,
     pub params: &'static [Param],
     pub content: Content,
-    pub package: Option<&'static str>,
 }
 
 const fn env(
     name: &'static str,
     params: &'static [Param],
     content: Content,
-    package: Option<&'static str>,
 ) -> EnvironmentSignature {
     EnvironmentSignature {
         name,
         params,
         content,
-        package,
     }
 }
 
 /// Every environment falx reads. Any other is an error.
 pub const ENVIRONMENTS: &[EnvironmentSignature] = &[
-    env("document", &[], Content::Text, None),
-    env("abstract", &[], Content::Text, None),
-    env("figure", &[OptionalRaw], Content::Text, None),
-    env("center", &[], Content::Text, None),
-    env("quote", &[], Content::Text, None),
-    env("itemize", &[], Content::Text, None),
-    env("enumerate", &[], Content::Text, None),
-    env("equation", &[], Content::Math, None),
-    env("equation*", &[], Content::Math, Some("amsmath")),
-    env("displaymath", &[], Content::Math, None),
+    env("document", &[], Content::Text),
+    env("abstract", &[], Content::Text),
+    env("figure", &[OptionalRaw], Content::Text),
+    env("minipage", &[OptionalRaw, RequiredRaw], Content::Text),
+    env("subfigure", &[OptionalRaw, RequiredRaw], Content::Text),
+    env("table", &[OptionalRaw], Content::Text),
+    env("tabular", &[OptionalRaw, RequiredRaw], Content::Text),
+    env("center", &[], Content::Text),
+    env("quote", &[], Content::Text),
+    env("itemize", &[], Content::Text),
+    env("enumerate", &[], Content::Text),
+    env("equation", &[], Content::Math),
+    env("equation*", &[], Content::Math),
+    env("displaymath", &[], Content::Math),
+    env("align", &[], Content::Math),
+    env("align*", &[], Content::Math),
+    env("gather", &[], Content::Math),
+    env("gather*", &[], Content::Math),
 ];
 
 pub fn command(name: &str) -> Option<&'static Signature> {
@@ -371,6 +395,10 @@ impl<'a> Parser<'a> {
                     nodes.push(Node::Tie(start..self.at));
                 }
                 '$' => nodes.push(Node::Math(self.dollar_math()?)),
+                '&' if matches!(stop, Stop::Environment("tabular")) => {
+                    self.at += 1;
+                    nodes.push(Node::Amp(start..self.at));
+                }
                 '&' => {
                     return Err(Error::new(
                         "`&` is only for tables and alignments; write `\\&` for an ampersand",
@@ -396,6 +424,7 @@ impl<'a> Parser<'a> {
                         return Ok(nodes);
                     }
                 }
+                c if !sets_in_text(c) => return Err(untypeable(c, start)),
                 _ => {
                     let len = self
                         .rest()
@@ -405,6 +434,7 @@ impl<'a> Parser<'a> {
                                 '\\' | '{' | '}' | '%' | '~' | '$' | '&' | '#' | '^' | '_'
                             ) || c.is_whitespace()
                                 || (c == ']' && stop == Stop::Bracket)
+                                || !sets_in_text(c)
                         })
                         .unwrap_or(self.rest().len())
                         .max(c.len_utf8());
@@ -534,11 +564,12 @@ impl<'a> Parser<'a> {
             let before = self.at;
             self.skip_spaces();
             let open = match param {
+                OptionalParenRaw => '(',
                 Optional | OptionalRaw => '[',
                 Required | RequiredRaw => '{',
             };
             if self.peek() != Some(open) {
-                if open == '[' {
+                if open != '{' {
                     self.at = before;
                     args.push(None);
                     continue;
@@ -553,7 +584,7 @@ impl<'a> Parser<'a> {
             let arg = match param {
                 Optional => Arg::Nodes(self.nodes(Stop::Bracket)?, start..self.at),
                 Required => Arg::Nodes(self.nodes(Stop::Brace)?, start..self.at),
-                OptionalRaw | RequiredRaw => {
+                OptionalRaw | OptionalParenRaw | RequiredRaw => {
                     let text = self.raw(open)?;
                     Arg::Raw(text, start..self.at)
                 }
@@ -567,7 +598,11 @@ impl<'a> Parser<'a> {
     // braces inside balanced
     fn raw(&mut self, open: char) -> Result<&'a str, Error> {
         let start = self.at;
-        let close = if open == '[' { ']' } else { '}' };
+        let close = match open {
+            '[' => ']',
+            '(' => ')',
+            _ => '}',
+        };
         let mut depth = 0usize;
         let mut chars = self.rest().char_indices();
         while let Some((i, c)) = chars.next() {
@@ -664,6 +699,9 @@ impl<'a> Parser<'a> {
         let formula_start = self.at;
         let rest = self.rest();
         let mut i = 0;
+        // the brace depth inside the argument of `\text` and its kin,
+        // 0 outside one
+        let mut text_depth = 0usize;
         let end = loop {
             if rest[i..].starts_with(close) {
                 break i;
@@ -677,6 +715,38 @@ impl<'a> Parser<'a> {
                 }
                 Some('\\') if close == "$" && rest[i..].starts_with("\\$") => i += 2,
                 Some('\\') if rest[i..].starts_with("\\\\") => i += 2,
+                Some('\\') if text_depth > 0 => {
+                    i += 1 + rest[i + 1..].chars().next().map_or(0, char::len_utf8);
+                }
+                Some('\\') => match crate::math::text_argument_start(&rest[i..]) {
+                    Some(len) => {
+                        text_depth = 1;
+                        i += len;
+                    }
+                    None => i += 1,
+                },
+                Some('{') if text_depth > 0 => {
+                    text_depth += 1;
+                    i += 1;
+                }
+                Some('}') if text_depth > 0 => {
+                    text_depth -= 1;
+                    i += 1;
+                }
+                Some(c) if text_depth > 0 && !sets_in_text(c) => {
+                    let at = formula_start + i;
+                    let message = untypeable_message(c, true);
+                    return Err(Error::new(message, at..at + c.len_utf8()));
+                }
+                Some(c)
+                    if text_depth == 0
+                        && !c.is_ascii()
+                        && crate::math::command_for(c).is_none() =>
+                {
+                    let at = formula_start + i;
+                    let message = crate::math::typed_message(c);
+                    return Err(Error::new(message, at..at + c.len_utf8()));
+                }
                 Some(c) => i += c.len_utf8(),
             }
         };
@@ -698,6 +768,114 @@ impl<'a> Parser<'a> {
             labels,
             span: start..self.at,
         })
+    }
+}
+
+/// Whether falx accepts the typed character `c` in text.
+pub(crate) fn sets_in_text(c: char) -> bool {
+    // the characters that falx's text faces can draw and that pdflatex
+    // reads without an error or a missing glyph, with utf8 input and the
+    // OT1 and TS1 encodings it loads by default
+    c.is_ascii()
+        || matches!(
+            c,
+            '\u{a0}'..='ª'
+                | '\u{ac}'..='º'
+                | '¼'..='Ï'
+                | 'Ñ'..='Ý'
+                | 'ß'..='ï'
+                | 'ñ'..='ý'
+                | 'ÿ'..='ă'
+                | 'Ć'..='ď'
+                | 'Ē'..='ė'
+                | 'Ě'..='ĥ'
+                | 'Ĩ'..='ĭ'
+                | 'İ'..='ķ'
+                | 'Ĺ'..='ľ'
+                | 'Ł'..='ň'
+                | 'Ō'..='ť'
+                | 'Ũ'..='ű'
+                | 'Ŵ'..='ž'
+                | 'ƒ'
+                | 'Ǆ'..='ǔ'
+                | 'Ǣ'..='ǣ'
+                | 'Ǧ'..='ǩ'
+                | 'ǰ'
+                | 'Ǵ'..='ǵ'
+                | 'Ș'..='ț'
+                | 'Ȳ'..='ȳ'
+                | 'ȷ'
+                | 'ˆ'..='ˇ'
+                | '˘'..='˙'
+                | '˜'..='˝'
+                | '฿'
+                | 'Ḃ'..='ḃ'
+                | 'ḍ'
+                | 'Ḟ'..='ḡ'
+                | 'ḥ'
+                | 'Ḱ'..='ḱ'
+                | 'ḷ'
+                | 'ṃ'
+                | 'ṅ'
+                | 'ṇ'
+                | 'ṛ'
+                | 'ṣ'
+                | 'ṭ'
+                | 'Ẏ'..='ẑ'
+                | 'ẞ'
+                | 'Ỳ'..='ỳ'
+                | '\u{200c}'
+                | '‐'..='—'
+                | '‖'
+                | '‘'..='’'
+                | '“'..='”'
+                | '†'..='•'
+                | '…'
+                | '‰'..='‱'
+                | '※'
+                | '‽'
+                | '⁄'
+                | '⁒'
+                | '₡'
+                | '₤'
+                | '₦'
+                | '₩'
+                | '₫'..='€'
+                | '₱'
+                | '℃'
+                | '№'..='℗'
+                | '℞'
+                | '℠'
+                | '™'
+                | '\u{2126}'..='℧'
+                | '℮'
+                | '←'..='↓'
+                | '␢'..='␣'
+                | '◦'
+                | '♪'
+                | '\u{3008}'..='\u{3009}'
+                | 'ﬀ'..='ﬆ'
+                | '\u{feff}'
+        )
+        // the LaTeX writer declares each Greek letter it writes as
+        // its upgreek command with `\DeclareUnicodeCharacter`
+        || crate::math::upgreek(c).is_some()
+}
+
+/// The error for a typed character that falx does not accept in text,
+/// which starts at byte `at`.
+pub(crate) fn untypeable(c: char, at: usize) -> Error {
+    Error::new(untypeable_message(c, false), at..at + c.len_utf8())
+}
+
+/// Why falx does not accept the typed character `c` in text, in a
+/// paragraph or, when `in_math`, in the argument of `\text` and its kin.
+pub(crate) fn untypeable_message(c: char, in_math: bool) -> String {
+    let refused = format!("falx does not accept a typed `{c}` in text");
+    match crate::math::command_for(c) {
+        Some(name) if in_math => format!("{refused}; write `\\{name}` outside the text"),
+        Some(name) => format!("{refused}; write `$\\{name}$`"),
+        None => refused,
     }
 }
 
@@ -861,6 +1039,26 @@ mod tests {
     }
 
     #[test]
+    fn align_keeps_its_rows_and_blanks_its_labels() {
+        let source =
+            "\\begin{align*}a &= b \\label{x} \\\\ c \\begin{cases}d\\end{cases}\\end{align*}";
+        let nodes = parse_ok(source);
+        let Node::Environment(Environment {
+            name,
+            body: Body::Math(m),
+            ..
+        }) = &nodes[0]
+        else {
+            panic!()
+        };
+        assert_eq!(*name, "align*");
+        assert!(m.display);
+        assert_eq!(m.labels[0].name, "x");
+        assert_eq!(m.formula.matches("\\\\").count(), 1);
+        assert!(m.formula.contains("\\begin{cases}d\\end{cases}"));
+    }
+
+    #[test]
     fn escaped_dollar_inside_math() {
         let nodes = parse_ok("$a\\$b$");
         let Node::Math(m) = &nodes[0] else { panic!() };
@@ -902,14 +1100,143 @@ mod tests {
             "1:16: `\\end{quote}` closes `\\begin{center}`"
         );
         assert_eq!(
-            error("\\begin{tabular}"),
-            "1:1: falx does not know the environment `tabular`"
+            error("\\begin{tikzpicture}"),
+            "1:1: falx does not know the environment `tikzpicture`"
         );
         assert_eq!(
             error("\\emph x"),
             "1:7: `\\emph` takes an argument in `{...}` here"
         );
         assert_eq!(error("$x"), "1:1: this formula has no closing `$`");
+    }
+
+    #[test]
+    fn a_typed_greek_letter_is_text() {
+        assert!(matches!(
+            parse_ok("ab \u{3b1}\u{3d1}\u{3a9}")[..],
+            [
+                Node::Text("ab", _),
+                Node::Space(_),
+                Node::Text("\u{3b1}\u{3d1}\u{3a9}", _)
+            ]
+        ));
+    }
+
+    #[test]
+    fn a_typed_symbol_in_text_is_an_error_that_names_its_command() {
+        assert_eq!(
+            error("caf\u{e9}\nab \u{2264}"),
+            "2:4: falx does not accept a typed `\u{2264}` in text; write `$\\le$`"
+        );
+    }
+
+    #[test]
+    fn a_typed_character_with_no_command_in_text_is_an_error() {
+        assert_eq!(
+            error("x\u{4e2d}"),
+            "1:2: falx does not accept a typed `\u{4e2d}` in text"
+        );
+    }
+
+    #[test]
+    fn characters_the_text_faces_cannot_draw_are_errors() {
+        for c in ['\u{2015}', '⁎', '◯', '⟨', '⟩', '\u{2329}', '\u{232a}'] {
+            let refused = format!("1:2: falx does not accept a typed `{c}` in text");
+            assert!(error(&format!("a{c}")).starts_with(&refused));
+        }
+        assert_eq!(
+            error("a⟨"),
+            "1:2: falx does not accept a typed `⟨` in text; write `$\\langle$`"
+        );
+    }
+
+    #[test]
+    fn text_in_math_takes_the_characters_a_paragraph_takes() {
+        let nodes = parse_ok("$\\text{caf\u{e9}} + \\textbf{a\u{b7}b\\}\u{2192}} \u{3b1}$");
+        let Node::Math(m) = &nodes[0] else { panic!() };
+        assert_eq!(
+            m.formula,
+            "\\text{caf\u{e9}} + \\textbf{a\u{b7}b\\}\u{2192}} \u{3b1}"
+        );
+        assert_eq!(
+            error("$x + \\text{a \u{4e2d}}$"),
+            "1:14: falx does not accept a typed `\u{4e2d}` in text"
+        );
+        assert_eq!(
+            error("$\\text {\u{2264}}$"),
+            "1:9: falx does not accept a typed `\u{2264}` in text; write `\\le` outside the text"
+        );
+        let nodes = parse_ok("$\\text{\u{3b1}} \\textbf{\u{3a9}} \u{3b1}$");
+        let Node::Math(m) = &nodes[0] else { panic!() };
+        assert_eq!(m.formula, "\\text{\u{3b1}} \\textbf{\u{3a9}} \u{3b1}");
+        assert_eq!(
+            error("$\\mathrm{\u{e9}}$"),
+            "1:10: `\u{e9}` is not a character falx knows in math"
+        );
+    }
+
+    #[test]
+    fn accented_latin_letters_and_typed_punctuation_in_text_are_read() {
+        let text = "na\u{ef}ve caf\u{e9} \u{201c}\u{141}\u{f3}d\u{17a}\u{201d}\u{2014}\u{2192}";
+        let nodes = parse_ok(text);
+        let words: Vec<&str> = nodes
+            .iter()
+            .filter_map(|n| match n {
+                Node::Text(t, _) => Some(*t),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(words.concat(), text.replace(' ', ""));
+    }
+
+    #[test]
+    fn ampersands_separate_cells_only_in_a_tabular() {
+        let nodes = parse_ok("\\begin{tabular}{ll}a & b \\\\ c & d\\end{tabular}");
+        let Node::Environment(e) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(e.args[1].as_ref().unwrap().raw(), "ll");
+        let Body::Nodes(body) = &e.body else { panic!() };
+        let amps = body.iter().filter(|n| matches!(n, Node::Amp(_))).count();
+        assert_eq!(amps, 2);
+        assert_eq!(
+            error("\\begin{center}a & b\\end{center}"),
+            "1:17: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+        assert_eq!(
+            error("\\begin{tabular}{l}{a & b}\\end{tabular}"),
+            "1:22: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+    }
+
+    #[test]
+    fn table_commands_read_their_arguments() {
+        let nodes =
+            parse_ok("\\cmidrule(lr){2-3}\\cmidrule{1-1}\\multicolumn{2}{c}{x \\textbf{y}}");
+        let Node::Command(first) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(first.args[0].as_ref().unwrap().raw(), "lr");
+        assert_eq!(first.args[1].as_ref().unwrap().raw(), "2-3");
+        let Node::Command(second) = &nodes[1] else {
+            panic!()
+        };
+        assert!(second.args[0].is_none());
+        let Node::Command(multi) = &nodes[2] else {
+            panic!()
+        };
+        assert_eq!(multi.args[0].as_ref().unwrap().raw(), "2");
+        assert_eq!(multi.args[1].as_ref().unwrap().raw(), "c");
+        assert!(matches!(&multi.args[2], Some(Arg::Nodes(..))));
+    }
+
+    #[test]
+    fn a_column_spec_keeps_its_braces() {
+        let nodes = parse_ok("\\begin{tabular}{@{}lp{3cm}@{}}a\\end{tabular}");
+        let Node::Environment(e) = &nodes[0] else {
+            panic!()
+        };
+        assert_eq!(e.args[1].as_ref().unwrap().raw(), "@{}lp{3cm}@{}");
     }
 
     #[test]

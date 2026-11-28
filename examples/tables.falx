@@ -1,0 +1,84 @@
+\documentclass{article}
+\usepackage{amsmath,booktabs}
+
+\title{Tables in falx}
+\author{A. Author}
+\date{24 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{A booktabs table}
+Table~\ref{tab:results} reports the results. Its caption comes first, as
+in most papers, and its rules come from \texttt{booktabs}.
+
+\begin{table}[t]
+  \centering
+  \caption{Accuracy and error by method.}
+  \label{tab:results}
+  \begin{tabular}{@{}lrrr@{}}
+    \toprule
+    Method & Accuracy & Error & Time ($s$) \\
+    \midrule
+    Baseline & 71.2 & 28.8 & 1.5 \\
+    \textbf{Ours} & \textbf{84.6} & \textbf{15.4} & 2.25 \\
+    Ablation $\alpha=0.1$ & 79.9 & 20.1 & 2.0 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+\section{Grouped columns}
+Table~\ref{tab:groups} spans two groups of columns with
+\texttt{\textbackslash multicolumn} and \texttt{\textbackslash cmidrule}.
+
+\begin{table}[t]
+  \centering
+  \begin{tabular}{lcccc}
+    \toprule
+    & \multicolumn{2}{c}{Train} & \multicolumn{2}{c}{Test} \\
+    \cmidrule(lr){2-3} \cmidrule(lr){4-5}
+    Model & Loss & Acc. & Loss & Acc. \\
+    \midrule
+    Small & 0.41 & 88.0 & 0.52 & 81.3 \\
+    Large & 0.19 & 95.4 & 0.37 & 86.9 \\
+    \bottomrule
+  \end{tabular}
+  \caption{Training and test scores. The caption is below this time.}
+  \label{tab:groups}
+\end{table}
+
+\section{Paragraph columns and plain rules}
+A \texttt{p} column wraps its text at a fixed width, and \texttt{\textbackslash hline} draws
+classic rules with vertical bars.
+
+\begin{center}
+  \begin{tabular}{|l|p{6cm}|r|}
+    \hline
+    Name & Description & Count \\
+    \hline
+    alpha & A short entry. & 12 \\
+    beta & A longer entry whose text wraps onto several lines inside its
+    paragraph column. & 7 \\
+    gamma & Cells hold $x^2 + y^2$ too. & 1042 \\
+    \hline
+  \end{tabular}
+\end{center}
+
+\section{A table in the text}
+Table~\ref{tab:groups} and Table~\ref{tab:results} are floats. A tabular
+outside a float sits in the text:
+
+\begin{center}
+  \begin{tabular}{lc}
+    \toprule
+    Symbol & Meaning \\
+    \midrule
+    $\pi$ & the ratio of a circle's circumference to its diameter \\
+    $e$ & Euler's number \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+The text goes on below it.
+
+\end{document}

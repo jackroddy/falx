@@ -4,11 +4,10 @@ use tiny_skia::{
     Color, FillRule, FilterQuality, Paint, PathBuilder, Pixmap, PixmapPaint, Rect, Transform,
 };
 use ttf_parser::OutlineBuilder;
-use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use crate::fonts::Fonts;
-use crate::image::{Format, Image};
-use crate::layout::{Mark, Page};
+use crate::fonts::{Face, Fonts};
+use crate::image::Image;
+use crate::layout::{Kind, Page};
 
 /// A page drawn to pixels.
 pub struct Raster {
@@ -38,51 +37,57 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
     let height = (page.height * scale).ceil().max(1.0) as u32;
     let mut pixmap = Pixmap::new(width, height).expect("a pixmap of nonzero size");
     pixmap.fill(Color::WHITE);
-    let mut black = Paint::default();
-    black.set_color(Color::BLACK);
-    black.anti_alias = true;
 
+    let mut images_of_glyphs: HashMap<GlyphKey, Option<GlyphImage>> = HashMap::new();
     for mark in &page.marks {
-        match mark {
-            Mark::Glyphs { x, y, glyphs, .. } => {
+        let (x, y) = (mark.x, mark.y);
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(mark.colour.red, mark.colour.green, mark.colour.blue, 255);
+        paint.anti_alias = true;
+        match &mark.kind {
+            Kind::Glyphs { glyphs, .. } => {
                 for g in glyphs {
-                    let face = fonts.typeface(g.face).face();
-                    let mut outline = Outline(PathBuilder::new());
-                    if face
-                        .outline_glyph(ttf_parser::GlyphId(g.id), &mut outline)
-                        .is_none()
-                    {
-                        continue;
-                    }
-                    let Some(path) = outline.0.finish() else {
-                        continue;
+                    let gx = (x + g.x) * scale;
+                    let gy = (y + g.y) * scale;
+                    let key = GlyphKey {
+                        face: g.face,
+                        id: g.id,
+                        size: (g.size * scale * 64.0).round() as u32,
+                        fx: ((gx - gx.floor()) * STEPS).floor() as u8,
+                        fy: ((gy - gy.floor()) * STEPS).floor() as u8,
+                        colour: [mark.colour.red, mark.colour.green, mark.colour.blue],
                     };
-                    // font units to pixels, with the font's y up
-                    let s = g.size / face.units_per_em() as f32 * scale;
-                    let place =
-                        Transform::from_row(s, 0.0, 0.0, -s, (x + g.x) * scale, (y + g.y) * scale);
-                    pixmap.fill_path(&path, &black, FillRule::Winding, place, None);
+                    let image = images_of_glyphs
+                        .entry(key)
+                        .or_insert_with(|| glyph_image(fonts, &key, &paint));
+                    if let Some(image) = image {
+                        let (left, top) = (
+                            gx.floor() as i32 + image.left,
+                            gy.floor() as i32 + image.top,
+                        );
+                        pixmap.draw_pixmap(
+                            left,
+                            top,
+                            image.pixmap.as_ref(),
+                            &PixmapPaint::default(),
+                            Transform::identity(),
+                            None,
+                        );
+                    }
                 }
             }
-            Mark::Rule {
-                x,
-                y,
-                width,
-                height,
-            } => {
+            Kind::Rule { width, height } => {
                 let rect = Rect::from_xywh(x * scale, y * scale, width * scale, height * scale);
                 if let Some(rect) = rect {
-                    pixmap.fill_rect(rect, &black, Transform::identity(), None);
+                    pixmap.fill_rect(rect, &paint, Transform::identity(), None);
                 }
             }
-            Mark::Image {
-                x,
-                y,
+            Kind::Image {
                 width,
                 height,
                 path,
             } => {
-                let Some(pixels) = images.get(path).and_then(decode) else {
+                let Some(pixels) = images.get(path).and_then(Image::pixels) else {
                     continue;
                 };
                 let place = Transform::from_row(
@@ -108,20 +113,50 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
     }
 }
 
-fn decode(image: &Image) -> Option<Pixmap> {
-    match image.format {
-        Format::Png => Pixmap::decode_png(&image.data).ok(),
-        Format::Jpeg => {
-            let options = zune_jpeg::zune_core::options::DecoderOptions::default()
-                .jpeg_set_out_colorspace(zune_jpeg::zune_core::colorspace::ColorSpace::RGBA);
-            let mut decoder =
-                zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(&image.data[..]), options);
-            let rgba = decoder.decode().ok()?;
-            let info = decoder.info()?;
-            let size = tiny_skia::IntSize::from_wh(info.width as u32, info.height as u32)?;
-            Pixmap::from_vec(rgba, size)
-        }
-    }
+/// Steps to a pixel at which a glyph image is drawn, across and down.
+const STEPS: f32 = 4.0;
+
+/// What a glyph image depends on. `size` is the pixel size in 64ths,
+/// and `fx` and `fy` place the glyph's origin within its pixel in
+/// steps of `1 / STEPS`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct GlyphKey {
+    face: Face,
+    id: u16,
+    size: u32,
+    fx: u8,
+    fy: u8,
+    colour: [u8; 3],
+}
+
+/// A glyph drawn once, and where its image's top-left corner sits from
+/// the pixel that holds the glyph's origin.
+struct GlyphImage {
+    pixmap: Pixmap,
+    left: i32,
+    top: i32,
+}
+
+fn glyph_image(fonts: &Fonts, key: &GlyphKey, paint: &Paint) -> Option<GlyphImage> {
+    let face = fonts.typeface(key.face).face();
+    let mut outline = Outline(PathBuilder::new());
+    face.outline_glyph(ttf_parser::GlyphId(key.id), &mut outline)?;
+    let path = outline.0.finish()?;
+    // font units to pixels, with the font's y up, and the origin at its
+    // offset within the pixel
+    let s = key.size as f32 / 64.0 / face.units_per_em() as f32;
+    let (ox, oy) = (key.fx as f32 / STEPS, key.fy as f32 / STEPS);
+    let place = Transform::from_row(s, 0.0, 0.0, -s, ox, oy);
+    let bounds = path.clone().transform(place)?.bounds();
+    // a pixel of room on each side for the antialiased edge
+    let left = bounds.left().floor() as i32 - 1;
+    let top = bounds.top().floor() as i32 - 1;
+    let width = (bounds.right().ceil() as i32 + 1 - left).max(1) as u32;
+    let height = (bounds.bottom().ceil() as i32 + 1 - top).max(1) as u32;
+    let mut pixmap = Pixmap::new(width, height)?;
+    let shift = place.post_translate(-left as f32, -top as f32);
+    pixmap.fill_path(&path, paint, FillRule::Winding, shift, None);
+    Some(GlyphImage { pixmap, left, top })
 }
 
 struct Outline(PathBuilder);

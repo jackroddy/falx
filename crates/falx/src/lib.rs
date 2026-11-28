@@ -1,7 +1,12 @@
+pub mod bib;
+mod bst;
+pub mod cite;
+pub mod colour;
 pub mod doc;
 pub mod fonts;
 pub mod image;
 pub mod lang;
+pub mod latex;
 pub mod layout;
 pub mod math;
 pub mod render;

@@ -1,5 +1,5 @@
-//! falx: almost LaTeX. Checks a document written in a strict subset of
-//! LaTeX and renders it to PDF or PNG.
+//! falx is almost latex. Checks a document written in a LaTeX inspired
+//! syntax and renders it to PDF or PNG.
 
 use std::collections::HashMap;
 use std::fs;
@@ -10,16 +10,18 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, anyhow, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use falx::doc::Document;
 use falx::fonts::Fonts;
 use falx::image::Image;
 use falx::lang::Error;
+use falx::latex;
 use falx::layout::Page;
-use falx::{doc, layout, render};
+use falx::{cite, doc, layout, render};
 
 #[derive(Parser)]
 #[command(
     name = "falx",
-    about = "almost LaTeX: typesets a strict subset of LaTeX"
+    about = "falx is almost latex: typesets documents in a LaTeX inspired syntax"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -32,6 +34,19 @@ enum Command {
     Check(CheckArgs),
     /// Render a document to a PDF, or to a PNG for each page
     Render(RenderArgs),
+    /// Write a document as a LaTeX file, for `pdflatex` or Overleaf
+    Latex(LatexArgs),
+}
+
+#[derive(Args)]
+struct LatexArgs {
+    /// The document to convert
+    #[arg(value_name = "file")]
+    file: PathBuf,
+
+    /// Where the LaTeX goes [default: the file with the extension tex]
+    #[arg(long, value_name = "path")]
+    out: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -103,6 +118,7 @@ fn run(cli: Cli) -> anyhow::Result<()> {
             Ok(())
         }
         Command::Render(args) => render_file(args),
+        Command::Latex(args) => latex_file(args),
     }
 }
 
@@ -116,7 +132,7 @@ struct Typeset {
 fn typeset(file: &Path) -> anyhow::Result<Typeset> {
     let source = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let at = |e: Error| Located(format!("{}:{}", file.display(), e.display(&source)));
-    let document = doc::build(&source, &today()).map_err(at)?;
+    let mut document = doc::build(&source, &today()).map_err(at)?;
     let dir = file.parent().unwrap_or(Path::new(""));
     let mut images = HashMap::new();
     for image in document.images() {
@@ -134,13 +150,53 @@ fn typeset(file: &Path) -> anyhow::Result<Typeset> {
             }
         };
     }
+    cite_from_files(&mut document, dir).map_err(at)?;
     let fonts = Fonts::embedded();
-    let pages = layout::layout(&document, &fonts, &images).map_err(at)?;
+    let (pages, warnings) = layout::layout_with_warnings(&document, &fonts, &images).map_err(at)?;
+    for warning in warnings {
+        let warning = Error::new(warning.message, warning.span);
+        eprintln!(
+            "{}:{}",
+            file.display(),
+            warning.display(&source).replacen(": ", ": warning: ", 1)
+        );
+    }
     Ok(Typeset {
         pages,
         fonts,
         images,
     })
+}
+
+/// Resolve the citations of `document` from the `.bib` files it names,
+/// read from `dir`.
+fn cite_from_files(document: &mut Document, dir: &Path) -> Result<(), Error> {
+    let mut bibs = HashMap::new();
+    for file in document.bibliographies() {
+        let path = dir.join(format!("{}.bib", file.name));
+        match fs::read_to_string(&path) {
+            Ok(text) => bibs.insert(file.name.clone(), text),
+            Err(e) => {
+                return Err(Error::new(
+                    format!("{}.bib: {e}", file.name),
+                    file.span.clone(),
+                ));
+            }
+        };
+    }
+    cite::resolve(document, &bibs)
+}
+
+fn latex_file(args: LatexArgs) -> anyhow::Result<()> {
+    let file = &args.file;
+    let source = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let at = |e: Error| Located(format!("{}:{}", file.display(), e.display(&source)));
+    let mut document = doc::build(&source, &today()).map_err(at)?;
+    // the writer declares the Greek letters of the cited entries
+    cite_from_files(&mut document, file.parent().unwrap_or(Path::new(""))).map_err(at)?;
+    let out = args.out.unwrap_or_else(|| file.with_extension("tex"));
+    let tex = latex::write(&document);
+    fs::write(&out, tex).with_context(|| format!("writing {}", out.display()))
 }
 
 fn render_file(args: RenderArgs) -> anyhow::Result<()> {

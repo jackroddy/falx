@@ -1,6 +1,6 @@
 [package]
 name = "falx-gui"
-version = "0.1.0"
+version = "0.2.0"
 description = "a viewer for falx documents: the render of a file, redrawn when the file is saved"
 readme = "../../README.md"
 edition.workspace = true
@@ -9,7 +9,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-falx = { path = "../falx", version = "0.1.0" }
+falx = { path = "../falx", version = "0.2.0" }
 clap = { version = "4", features = ["derive"] }
-eframe = "0.37"
-rfd = "0.18"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+una = { path = "../../../una", version = "0.2.0" }

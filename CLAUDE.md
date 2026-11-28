@@ -1,6 +1,6 @@
 # falx
 
-falx is almost LaTeX. It reads a document written in a strict subset of LaTeX
+falx is almost latex. It reads a document written in a LaTeX inspired syntax
 and typesets it to PDF. It is a cargo workspace of three crates under
 `crates/`. `falx` is the library. `falx-cli` builds the `falx` command, which
 checks and renders files. `falx-gui` builds `falx-gui`, a viewer that redraws a
@@ -11,23 +11,45 @@ Work and facts live in foam, not here. `foam ready` lists what is open, and
 
 ## The language
 
-A falx document is a LaTeX document. The core rule is that every file falx
-accepts also compiles with `pdflatex`, given the preamble the file declares.
-Hold to this rule unless it starts to block a feature, and raise it with Jack
-when it does.
+A falx document is a `doc::Document`. falx typesets a `Document`. falx reads
+each syntax it knows into a `Document` and writes a `Document` back out in
+it. Today that is a LaTeX inspired syntax. falx's own syntax is
+still to be designed. Two sources are the same document when the
+`Document`s they build pass `Document::same_as`.
+
+The core rule is that the LaTeX writer's output compiles with `pdflatex`. The
+writer is the only code that reads which LaTeX package a command needs. The
+table for math commands sits in `math`, beside the command tables. The
+writer's output loads every package it uses. One trip through a writer may
+change a source's bytes. A second trip reproduces the first byte for byte.
 
 falx keeps the math syntax, structure commands such as `\section` and `\label`,
 and paragraph line breaking from LaTeX. It drops the rest. There is no macro
 expansion language, no catcodes, no package system and no second compile pass
 for references.
 
-falx reads a fixed set of commands and environments, and `doc` gives each one
-its meaning. A command falx does not know is an error with a line and column,
-never something to skip. Skipping it would let a file render in falx and fail
-in LaTeX, or render differently in each.
+The LaTeX reader takes a fixed set of commands and environments, and `doc`
+gives each one its meaning. A command falx does not know is an error with a
+line and column, never something to skip. A skipped command would drop part
+of the source from the document without a word.
 
-The preamble names packages with `\usepackage`. falx accepts the packages
-whose commands it implements and rejects the rest.
+The LaTeX reader accepts `\usepackage` for the packages falx knows and
+requires none of them. A package falx does not know is an error.
+
+LaTeX spellings that falx sets the same way collapse into one value in
+`Document`, and the writer picks the LaTeX spelling. Collapse them without
+asking. Ask first when the spellings differ in a mode falx may support later,
+such as `\cite` in natbib's author-year mode.
+
+A character typed as text is accepted in every place that takes text: a
+paragraph, a caption, `\text` inside math, and the rest.
+
+In math, falx accepts typed Unicode that it has a command for, such as Greek
+letters. The LaTeX writer writes each one as its command.
+
+LaTeX is never installed on Jack's machine. Anything that runs `pdflatex`,
+such as a check of the examples, runs it in a container under rootless
+Podman.
 
 ## Layers
 
@@ -57,12 +79,31 @@ The library has no GUI dependencies.
 `falx` or `falx-gui`, it runs the release build. Linked as `falx-dev` or
 `falx-gui-dev`, it runs the debug build.
 
+`editors/nvim/` is the neovim plugin. `:FalxView` runs `falx-gui --stdio`,
+which typesets the text neovim sends as JSON lines on stdin. It answers on
+stdout with `ok`, `error` or `goto`. A click on a page moves the cursor to
+the source of the text. The cursor shows on the page as a rectangle. The
+plugin finds `falx-gui` on the path. `editors/nvim/README.md` lists the
+commands that run its tests. `tests/link.lua` runs headless.
+
+`scripts/pdflatex` compiles LaTeX files with pdflatex in a Podman
+container. It checks that LaTeX accepts what `falx latex` writes.
+`FALX_PDFLATEX=1 cargo test -p falx --test pdflatex` writes every
+example with `latex::write` and runs the script on the output. Without
+that variable the test passes without starting Podman. The script
+builds its image from `scripts/latex/Containerfile` the first time.
+That build needs the network.
+
 ## Branches
 
 All working changes go on `dev`. Do not open a feature branch unless Jack asks
 for one.
 
 `main` carries releases and nothing else.
+
+`nvim` holds `editors/nvim/` from `main` at its root, so lazy.nvim can
+install the plugin. `scripts/push-release` writes it. Never commit to it by
+hand.
 
 ## Releases
 
@@ -73,9 +114,14 @@ number. A change moves only the version of the crate it changes.
 Tag every release, annotated, as `<crate>-vMAJOR.MINOR.PATCH`, on the commit
 that was published.
 
+Push a release with `scripts/push-release`, never with a plain `git push`.
+The script pushes `main`, its tags and `nvim` in one atomic push.
+
 ## Formatting
 
-`rustfmt` is the format. Run `cargo fmt --all` before committing.
+`rustfmt` is the format. Run `cargo fmt -p falx -p falx-cli -p falx-gui`
+before committing. `--all` also formats `../una`, a path dependency of
+`falx-gui`.
 
 ## Changelog
 
@@ -83,6 +129,21 @@ Each crate keeps a `CHANGELOG.md` in its own directory, following
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Anything that changes
 what a user of that crate sees goes under `[Unreleased]` in the commit that
 changes it.
+
+Entries go under the Keep a Changelog headings. Within a release or
+`[Unreleased]`, the headings come in this order.
+
+- `### Added`
+- `### Changed`
+- `### Deprecated`
+- `### Removed`
+- `### Fixed`
+- `### Security`
+
+Each heading appears at most once. A heading with no entry is left out.
+A bug fix goes under `### Fixed`, never under `### Changed`. An entry
+that holds both a design change and a fix becomes two entries. The fix
+goes under `### Fixed`.
 
 ## Temporary files
 

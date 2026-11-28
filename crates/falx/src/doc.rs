@@ -2,11 +2,14 @@
 //! sections, equations and figures numbered and references resolved.
 
 use std::collections::HashMap;
+use std::ops::Range;
 
-use crate::lang::{self, Arg, Body, Command, Environment, Error, Math, Node, Span};
+use crate::colour::Colour;
+use crate::lang::{self, Arg, Body, Command, Environment, Error, Label, Math, Node, Span};
+use crate::math;
 
 /// A typeset-ready document.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
@@ -21,12 +24,202 @@ impl Document {
         collect_images(&self.blocks, &mut found);
         found
     }
+
+    /// The `.bib` files `\bibliography` names, without the extension.
+    pub fn bibliographies(&self) -> Vec<&BibFile> {
+        self.blocks
+            .iter()
+            .filter_map(|block| match block {
+                Block::Bibliography { files, .. } => Some(files),
+                _ => None,
+            })
+            .flatten()
+            .collect()
+    }
+
+    /// True when the two are the same document: equal once both are
+    /// [`normalised`](Document::normalised).
+    pub fn same_as(&self, other: &Document) -> bool {
+        let Document {
+            paper,
+            size,
+            blocks,
+        } = self.normalised();
+        let other = other.normalised();
+        paper == other.paper && size == other.size && blocks == other.blocks
+    }
+
+    /// The document with every byte span empty and each formula's source
+    /// trimmed, with its typed characters written as commands.
+    pub fn normalised(&self) -> Document {
+        let mut document = self.clone();
+        normalise_blocks(&mut document.blocks);
+        document
+    }
+}
+
+fn normalise_blocks(blocks: &mut [Block]) {
+    for block in blocks {
+        match block {
+            Block::Title {
+                title,
+                authors,
+                date,
+            } => {
+                normalise_inlines(title);
+                authors.iter_mut().for_each(|a| normalise_inlines(a));
+                normalise_inlines(date);
+            }
+            Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
+                normalise_inlines(inlines)
+            }
+            Block::Equation { formula, .. } => normalise_formula(formula),
+            Block::Align { rows, .. } => {
+                for row in rows {
+                    normalise_formula(&mut row.formula);
+                }
+            }
+            Block::Figure { rows, caption, .. } => {
+                for panel in rows.iter_mut().flatten() {
+                    normalise_blocks(&mut panel.content);
+                    normalise_inlines(panel.caption.as_deref_mut().unwrap_or_default());
+                }
+                normalise_inlines(caption.as_deref_mut().unwrap_or_default());
+            }
+            Block::Image(image) => image.span = 0..0,
+            Block::Table { table, caption, .. } => {
+                normalise_table(table);
+                normalise_inlines(caption.as_deref_mut().unwrap_or_default());
+            }
+            Block::Tabular(table) => normalise_table(table),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                normalise_blocks(inner)
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    normalise_inlines(item.label.as_deref_mut().unwrap_or_default());
+                    normalise_blocks(&mut item.blocks);
+                }
+            }
+            Block::Bibliography { files, items, .. } => {
+                files.iter_mut().for_each(|file| file.span = 0..0);
+                items
+                    .iter_mut()
+                    .for_each(|item| normalise_inlines(&mut item.inlines));
+            }
+            Block::PageBreak => {}
+        }
+    }
+}
+
+fn normalise_table(table: &mut Table) {
+    table.span = 0..0;
+    for row in &mut table.rows {
+        match row {
+            Row::Cells(cells) => {
+                for cell in cells {
+                    cell.span = 0..0;
+                    normalise_inlines(&mut cell.inlines);
+                }
+            }
+            Row::Rule(_, span) => *span = 0..0,
+        }
+    }
+}
+
+fn normalise_inlines(inlines: &mut [Inline]) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(_, _, span) => *span = 0..0,
+            Inline::Math(formula, _) => normalise_formula(formula),
+            Inline::Ref(r) => r.span = 0..0,
+            Inline::Cite(c) => c.span = 0..0,
+            Inline::Space | Inline::Tie | Inline::LineBreak => {}
+            Inline::Kern(_) | Inline::Skip(_) => {}
+        }
+    }
+}
+
+fn normalise_formula(formula: &mut Formula) {
+    formula.start = 0;
+    formula.source = math::typed_as_commands(formula.source.trim()).into_owned();
+}
+
+/// Call `f` on each citation in `blocks`, in document order.
+pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citation)) {
+    for block in blocks {
+        match block {
+            Block::Title {
+                title,
+                authors,
+                date,
+            } => {
+                cites(title, f);
+                for author in authors {
+                    cites(author, f);
+                }
+                cites(date, f);
+            }
+            Block::Heading { title: text, .. } | Block::Paragraph { inlines: text, .. } => {
+                cites(text, f)
+            }
+            Block::Figure { rows, caption, .. } => {
+                for panel in rows.iter_mut().flatten() {
+                    for_each_cite(&mut panel.content, f);
+                    cites(panel.caption.as_deref_mut().unwrap_or_default(), f);
+                }
+                cites(caption.as_deref_mut().unwrap_or_default(), f);
+            }
+            Block::Table { table, caption, .. } => {
+                cites(caption.as_deref_mut().unwrap_or_default(), f);
+                table_cites(table, f);
+            }
+            Block::Tabular(table) => table_cites(table, f),
+            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
+                for_each_cite(inner, f)
+            }
+            Block::List { items, .. } => {
+                for item in items {
+                    cites(item.label.as_deref_mut().unwrap_or_default(), f);
+                    for_each_cite(&mut item.blocks, f);
+                }
+            }
+            Block::Equation { .. }
+            | Block::Image(_)
+            | Block::Align { .. }
+            | Block::Bibliography { .. }
+            | Block::PageBreak => {}
+        }
+    }
+}
+
+fn cites(inlines: &mut [Inline], f: &mut dyn FnMut(&mut Citation)) {
+    for inline in inlines {
+        if let Inline::Cite(c) = inline {
+            f(c);
+        }
+    }
+}
+
+fn table_cites(table: &mut Table, f: &mut dyn FnMut(&mut Citation)) {
+    for row in &mut table.rows {
+        if let Row::Cells(cells) = row {
+            for cell in cells {
+                cites(&mut cell.inlines, f);
+            }
+        }
+    }
 }
 
 fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
     for block in blocks {
         match block {
-            Block::Figure { images, .. } => found.extend(images),
+            Block::Figure { rows, .. } => {
+                for panel in rows.iter().flatten() {
+                    collect_images(&panel.content, found);
+                }
+            }
+            Block::Image(image) => found.push(image),
             Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
                 collect_images(inner, found)
             }
@@ -39,6 +232,10 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Heading { .. }
             | Block::Paragraph { .. }
             | Block::Equation { .. }
+            | Block::Align { .. }
+            | Block::Tabular(_)
+            | Block::Table { .. }
+            | Block::Bibliography { .. }
             | Block::PageBreak => {}
         }
     }
@@ -73,6 +270,8 @@ pub enum Block {
         level: u8,
         number: Option<String>,
         title: Vec<Inline>,
+        /// The `\label` keys that name this section, in source order.
+        labels: Vec<String>,
     },
     Paragraph {
         indent: bool,
@@ -81,11 +280,49 @@ pub enum Block {
     Equation {
         number: Option<String>,
         formula: Formula,
+        /// The `\label` keys that name this equation, in source order.
+        labels: Vec<String>,
     },
+    /// An `align` or `gather` display: one row to a line, and a number and
+    /// labels to a row. The rows set as one block that does not break
+    /// across pages.
+    Align {
+        kind: AlignKind,
+        rows: Vec<AlignRow>,
+    },
+    /// A `figure` float: rows of panels, then the caption.
     Figure {
         number: String,
-        images: Vec<Image>,
+        /// The panels in source order. A blank line or `\\` starts a
+        /// new row, and a row too wide for the line wraps.
+        rows: Vec<Vec<Panel>>,
         caption: Option<Vec<Inline>>,
+        /// The `\label` keys that name this figure, in source order.
+        labels: Vec<String>,
+    },
+    /// A `table` float: a `tabular` with a caption above or below it.
+    Table {
+        number: String,
+        /// The keys of the `\label`s in the table.
+        labels: Vec<String>,
+        table: Table,
+        caption: Option<Vec<Inline>>,
+        /// True when the source writes `\caption` before the `tabular`.
+        caption_above: bool,
+        /// True when the source has `\centering`.
+        centered: bool,
+    },
+    /// A `tabular` that is not in a float.
+    Tabular(Table),
+    /// An `\includegraphics` in a figure or a panel.
+    Image(Image),
+    /// `\bibliography`. `items` is empty until [`cite::resolve`] runs.
+    ///
+    /// [`cite::resolve`]: crate::cite::resolve
+    Bibliography {
+        style: BibStyle,
+        files: Vec<BibFile>,
+        items: Vec<Bibitem>,
     },
     List {
         ordered: bool,
@@ -94,6 +331,175 @@ pub enum Block {
     Quote(Vec<Block>),
     Center(Vec<Block>),
     PageBreak,
+}
+
+/// A box in a figure: a loose image or `tabular`, a `minipage`, or a
+/// `subfigure`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Panel {
+    pub kind: PanelKind,
+    /// The space before the panel in its row. The first panel of a row
+    /// has no space before it unless this is a `Fill` or a length.
+    pub gap: Spacing,
+    /// The width the environment names. A loose image or `tabular` has
+    /// none and is as wide as its content.
+    pub width: Option<Width>,
+    pub align: VAlign,
+    /// True when the source has `\centering` in the panel.
+    pub centered: bool,
+    pub content: Vec<Block>,
+    /// The subcaption of a `subfigure`.
+    pub caption: Option<Vec<Inline>>,
+    /// The keys of the `\label`s in the panel.
+    pub labels: Vec<String>,
+}
+
+impl Panel {
+    /// An image put straight into the figure.
+    pub fn image(image: Image) -> Panel {
+        Panel {
+            content: vec![Block::Image(image)],
+            ..Panel::loose()
+        }
+    }
+
+    /// A panel with no content, set straight in the figure.
+    fn loose() -> Panel {
+        Panel {
+            kind: PanelKind::Loose,
+            gap: Spacing::Space,
+            width: None,
+            align: VAlign::Bottom,
+            centered: false,
+            content: Vec::new(),
+            caption: None,
+            labels: Vec::new(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelKind {
+    /// An `\includegraphics` or a `tabular` straight in the figure.
+    Loose,
+    Minipage,
+    /// A `subfigure`, with the letter its subcaption and `\ref` take.
+    Subfigure(char),
+}
+
+/// Where a panel sits against the others in its row, from the
+/// `[b]`, `[t]` or `[c]` of its environment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum VAlign {
+    Top,
+    Center,
+    Bottom,
+}
+
+/// The space between two panels in a row.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Spacing {
+    /// An interword space, from a space or a newline.
+    Space,
+    /// `\hfill`: the room the row has left.
+    Fill,
+    /// `\quad` and `\hspace{1em}`.
+    Em(f32),
+    /// `\hspace{3mm}` and `\hspace{0.1\linewidth}`.
+    Width(Width),
+}
+
+/// A `tabular`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Table {
+    pub spec: Spec,
+    /// The cell rows and the horizontal rules between them, top to
+    /// bottom. A row of cells covers at most as many columns as the
+    /// spec has.
+    pub rows: Vec<Row>,
+    /// The source range of the whole environment.
+    pub span: Span,
+}
+
+/// A column specification such as `@{}l|cp{3cm}@{}`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Spec {
+    pub columns: Vec<Column>,
+    /// What lies before the first column, between each two columns and
+    /// after the last: `columns.len() + 1` gaps.
+    pub gaps: Vec<Gap>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Column {
+    pub align: CellAlign,
+    /// The width of a `p{...}` column, whose cells are justified
+    /// paragraphs; `None` for `l`, `c` and `r`.
+    pub width: Option<Width>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CellAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// The space between two columns, or at an edge of the table.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Gap {
+    /// How many `|` the gap holds.
+    pub rules: u8,
+    /// False when the gap has `@{}`, which drops the `\tabcolsep` on
+    /// each side of it; true otherwise.
+    pub padded: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Row {
+    Cells(Vec<Cell>),
+    /// A rule and the source range of its command.
+    Rule(Rule, Span),
+}
+
+/// A horizontal rule between rows.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Rule {
+    Hline,
+    /// booktabs `\toprule`.
+    Top,
+    /// booktabs `\midrule`.
+    Mid,
+    /// booktabs `\bottomrule`.
+    Bottom,
+    /// booktabs `\cmidrule`.
+    Cmid {
+        /// The columns it runs under, counted from 0: `2-3` is `1..3`.
+        columns: Range<usize>,
+        trim: Trim,
+    },
+}
+
+/// The ends of a `\cmidrule` that its `(l)`, `(r)` or `(lr)` option
+/// shortens.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Trim {
+    pub left: bool,
+    pub right: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Cell {
+    pub inlines: Vec<Inline>,
+    /// The number of columns the cell covers: 1, or `n` from
+    /// `\multicolumn{n}{...}{...}`.
+    pub columns: usize,
+    /// The one-column spec a `\multicolumn` gives the cell in place of
+    /// the columns it covers.
+    pub spec: Option<Spec>,
+    /// The source range of the cell's text, or of the whole
+    /// `\multicolumn`.
+    pub span: Span,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +526,25 @@ pub enum Width {
     Line(f32),
 }
 
+/// Whether the cells of an [`Block::Align`] line up in columns, as in
+/// `align`, or each row is centered, as in `gather`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlignKind {
+    Align,
+    Gather,
+}
+
+/// A row of an [`Block::Align`]. The formula keeps its `&` between cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AlignRow {
+    pub formula: Formula,
+    /// `None` for a row that `\nonumber` or `\notag` turns off, and for
+    /// every row of `align*`.
+    pub number: Option<String>,
+    /// The `\label` keys that name this row, in source order.
+    pub labels: Vec<String>,
+}
+
 /// A formula and where it starts in the source.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Formula {
@@ -127,19 +552,126 @@ pub struct Formula {
     pub start: usize,
 }
 
+impl Formula {
+    /// The bytes of the source the formula spans.
+    pub fn span(&self) -> Span {
+        self.start..self.start + self.source.len()
+    }
+}
+
+/// A bibliography style from `\bibliographystyle`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BibStyle {
+    Plain,
+    Unsrt,
+    PlainNat,
+    UnsrtNat,
+}
+
+impl BibStyle {
+    pub fn name(self) -> &'static str {
+        match self {
+            BibStyle::Plain => "plain",
+            BibStyle::Unsrt => "unsrt",
+            BibStyle::PlainNat => "plainnat",
+            BibStyle::UnsrtNat => "unsrtnat",
+        }
+    }
+
+    /// Whether the entries are sorted, rather than kept in the order of
+    /// first citation.
+    pub fn sorted(self) -> bool {
+        matches!(self, BibStyle::Plain | BibStyle::PlainNat)
+    }
+}
+
+/// A `.bib` file that `\bibliography` names.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BibFile {
+    /// The name as written, without `.bib`.
+    pub name: String,
+    /// The source range of the `\bibliography` command.
+    pub span: Span,
+}
+
+/// A cited entry in the bibliography, with the number citations give it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Bibitem {
+    pub key: String,
+    pub number: usize,
+    pub inlines: Vec<Inline>,
+    /// The Greek letters typed in the fields the entry prints, sorted,
+    /// which the LaTeX writer declares.
+    pub greek: Vec<char>,
+    /// Whether the entry prints a `url` or a `doi`, which the `.bbl`
+    /// sets with `\url` or `\doi`.
+    pub url: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CiteKind {
+    /// `\cite` or natbib's `\citep`, which set the same text.
+    Paren,
+    /// natbib's `\citet`.
+    Text,
+}
+
+/// A `\cite`, `\citep` or `\citet`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Citation {
+    pub keys: Vec<String>,
+    pub kind: CiteKind,
+    /// The note before the numbers, from `\citep[see][]{k}`.
+    pub before: Option<String>,
+    /// The note after the numbers, from `\citep[p.~3]{k}`.
+    pub after: Option<String>,
+    /// The style of the text around it, which the citation takes.
+    pub style: Style,
+    pub span: Span,
+    /// The text it sets, such as `[1, 3]`. Empty until resolved.
+    pub text: String,
+    /// For `\citet`, who wrote each key, such as `Smith et al.`.
+    pub authors: Vec<String>,
+}
+
+impl Citation {
+    /// The text as words and spaces in the citation's style, for layout.
+    pub fn inlines(&self) -> Vec<Inline> {
+        let mut out = Vec::new();
+        for (i, word) in self.text.split(' ').enumerate() {
+            if i > 0 {
+                out.push(Inline::Space);
+            }
+            out.push(Inline::Text(
+                word.to_string(),
+                self.style,
+                self.span.clone(),
+            ));
+        }
+        out
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Inline {
-    Text(String, Style),
+    /// Text, its style, and the source it came from. Text that falx
+    /// adds, such as a figure's "Figure 1:", has an empty span.
+    Text(String, Style, Span),
     Space,
     /// A space that does not break.
     Tie,
     LineBreak,
     /// Fixed space that does not break, in ems.
     Kern(f32),
-    Math(Formula),
-    /// A `\ref` or `\eqref`, which `build` replaces with the number it
-    /// names before it returns.
+    /// Fixed space that does not break, from `\hspace` with a length
+    /// that is not in ems.
+    Skip(Width),
+    /// A formula in the colour of the text around it.
+    Math(Formula, Colour),
+    /// A `\ref` or `\eqref`.
     Ref(Reference),
+    /// A `\cite`, `\citep` or `\citet`.
+    Cite(Citation),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -150,6 +682,8 @@ pub struct Reference {
     /// The style of the text around it, which the number takes.
     pub style: Style,
     pub span: Span,
+    /// The number the key names, such as `2.1`, without parentheses.
+    pub number: String,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -157,10 +691,29 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
+    pub colour: Colour,
 }
 
-/// The packages falx implements. A document may load only these.
-const PACKAGES: &[&str] = &["amsmath", "amssymb", "graphicx", "url", "hyperref"];
+/// The packages falx implements, each with the options it accepts. A
+/// document may load only these.
+//
+// an option is listed only when pdflatex sets the page with it as
+// falx sets it, checked by compiling with scripts/pdflatex
+const PACKAGES: &[(&str, &[&str])] = &[
+    ("amsmath", &["reqno"]),
+    ("amssymb", &[]),
+    ("graphicx", &[]),
+    ("url", &[]),
+    (
+        "hyperref",
+        &["hidelinks", "pdfusetitle", "unicode", "breaklinks"],
+    ),
+    ("booktabs", &[]),
+    ("natbib", &["numbers"]),
+    ("xcolor", &["rgb"]),
+    ("upgreek", &[]),
+    ("subcaption", &[]),
+];
 
 /// Build the document from its source. `today` is the text `\today`
 /// and a missing `\date` print.
@@ -188,14 +741,18 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
                 return Err(Error::new("`\\documentclass` must come first", node.span()));
             }
             Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
+            Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
+            Node::Command(c) if c.name == "definecolor" => builder.define_colour(c)?,
+            Node::Command(c) if c.name == "DeclareUnicodeCharacter" => declared_character(c)?,
             Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
                 builder.meta(c)?;
             }
             Node::Environment(e) if e.name == "document" && body.is_none() => body = Some(e),
             node => {
                 return Err(Error::new(
-                    "only `\\documentclass`, `\\usepackage`, `\\title`, `\\author` and `\\date` \
-                     may come before `\\begin{document}`",
+                    "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\definecolor`, \
+                     `\\DeclareUnicodeCharacter`, `\\title`, \
+                     `\\author` and `\\date` may come before `\\begin{document}`",
                     node.span(),
                 ));
             }
@@ -218,23 +775,68 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
+    check_citet(&mut document.blocks, builder.bib_style)?;
     Ok(document)
+}
+
+// plain.bst and unsrt.bst give natbib no author names, so pdflatex
+// sets a `\citet` under them as "(author?) [1]"
+fn check_citet(blocks: &mut [Block], style: Option<BibStyle>) -> Result<(), Error> {
+    if matches!(style, Some(BibStyle::PlainNat | BibStyle::UnsrtNat)) {
+        return Ok(());
+    }
+    let mut citet = None;
+    for_each_cite(blocks, &mut |c| {
+        if c.kind == CiteKind::Text && citet.is_none() {
+            citet = Some(c.span.clone());
+        }
+    });
+    match citet {
+        Some(span) => Err(Error::new(
+            "`\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`",
+            span,
+        )),
+        None => Ok(()),
+    }
 }
 
 #[derive(Default)]
 struct Builder {
     today: String,
-    packages: Vec<String>,
+    /// The colours `\definecolor` has defined, by name.
+    colours: HashMap<String, Colour>,
     title: Option<Vec<Inline>>,
     authors: Vec<Vec<Inline>>,
     date: Option<Vec<Inline>>,
     sections: [u32; 3],
     equations: u32,
     figures: u32,
+    tables: u32,
+    /// The style `\bibliographystyle` names.
+    bib_style: Option<BibStyle>,
+    /// Whether a `\bibliography` has been read.
+    bibliography: bool,
+    /// How deep the blocks being built are nested.
+    depth: u32,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
-    labels: HashMap<String, String>,
+    /// The kind of block `current` numbers, or `None` before the first.
+    current_kind: Option<Kind>,
+    /// The number each `\label` key names.
+    numbers: HashMap<String, String>,
+    /// The keys that name each numbered block, in source order.
+    keys: HashMap<(Kind, String), Vec<String>>,
+}
+
+/// The kind of block a `\label` names. Each kind numbers its own
+/// sequence, so a kind and a number name one block.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+enum Kind {
+    Section,
+    Equation,
+    Figure,
+    Table,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -273,13 +875,7 @@ impl Builder {
         Ok(())
     }
 
-    fn packages(&mut self, c: &Command<'_>) -> Result<(), Error> {
-        if let Some(options) = &c.args[0] {
-            return Err(Error::new(
-                "falx takes no package options yet",
-                options.span(),
-            ));
-        }
+    fn packages(&self, c: &Command<'_>) -> Result<(), Error> {
         let names = required(c, 1);
         for name in names
             .raw()
@@ -287,15 +883,53 @@ impl Builder {
             .map(str::trim)
             .filter(|n| !n.is_empty())
         {
-            if !PACKAGES.contains(&name) {
+            let Some((_, accepted)) = PACKAGES.iter().find(|(known, _)| *known == name) else {
                 return Err(Error::new(
                     format!("falx does not implement the package `{name}`"),
                     names.span(),
                 ));
+            };
+            let Some(options) = &c.args[0] else {
+                continue;
+            };
+            // LaTeX passes each option to every package the
+            // command names
+            for option in options
+                .raw()
+                .split(',')
+                .map(str::trim)
+                .filter(|o| !o.is_empty())
+            {
+                if !accepted.contains(&option) {
+                    return Err(Error::new(
+                        format!(
+                            "falx does not take the option `{option}` for the package `{name}`"
+                        ),
+                        options.span(),
+                    ));
+                }
             }
-            self.packages.push(name.to_string());
         }
         Ok(())
+    }
+
+    fn define_colour(&mut self, c: &Command<'_>) -> Result<(), Error> {
+        let (name, model, spec) = (required(c, 0), required(c, 1), required(c, 2));
+        let colour = Colour::define(model.raw().trim(), spec.raw().trim())
+            .map_err(|message| Error::new(message, spec.span()))?;
+        self.colours.insert(name.raw().trim().to_string(), colour);
+        Ok(())
+    }
+
+    /// The colour `\textcolor` or `\color` names, from its optional model
+    /// and its required colour.
+    fn colour(&self, model: Option<&Arg<'_>>, spec: &Arg<'_>) -> Result<Colour, Error> {
+        let spec_text = spec.raw().trim();
+        match model {
+            Some(model) => Colour::define(model.raw().trim(), spec_text),
+            None => Colour::parse(spec_text, &self.colours),
+        }
+        .map_err(|message| Error::new(message, spec.span()))
     }
 
     fn meta(&mut self, c: &Command<'_>) -> Result<(), Error> {
@@ -321,25 +955,18 @@ impl Builder {
         Ok(())
     }
 
-    fn needs(&self, package: Option<&str>, what: &str, span: &Span) -> Result<(), Error> {
-        let Some(package) = package else {
-            return Ok(());
-        };
-        let loaded = self
-            .packages
-            .iter()
-            .any(|p| p == package || (package == "url" && p == "hyperref"));
-        if loaded {
-            Ok(())
-        } else {
-            Err(Error::new(
-                format!("`{what}` needs `\\usepackage{{{package}}}`"),
-                span.clone(),
-            ))
+    fn add_label(&mut self, key: &str) {
+        self.numbers.insert(key.to_string(), self.current.clone());
+        if let Some(kind) = self.current_kind {
+            self.keys
+                .entry((kind, self.current.clone()))
+                .or_default()
+                .push(key.to_string());
         }
     }
 
     fn blocks(&mut self, nodes: &[Node<'_>], style: Style) -> Result<Vec<Block>, Error> {
+        self.depth += 1;
         let mut blocks = Vec::new();
         let mut open = Open {
             indent: true,
@@ -347,15 +974,10 @@ impl Builder {
         };
         for node in nodes {
             match node {
-                Node::Par(_) => {
-                    close(&mut open, &mut blocks);
-                    open.indent = true;
-                }
-                Node::Command(c) if c.name == "par" => {
-                    close(&mut open, &mut blocks);
-                    open.indent = true;
-                }
+                Node::Par(_) => par(&mut open, &mut blocks),
+                Node::Command(c) if c.name == "par" => par(&mut open, &mut blocks),
                 Node::Command(c) if c.name == "noindent" => open.indent = false,
+                Node::Command(c) if c.name == "bibliographystyle" => self.bib_style(c)?,
                 Node::Command(c) => match self.block_command(c)? {
                     Some(block) => {
                         close(&mut open, &mut blocks);
@@ -369,7 +991,7 @@ impl Builder {
                 },
                 Node::Math(m) if m.display => {
                     close(&mut open, &mut blocks);
-                    blocks.push(self.equation(m, false));
+                    blocks.push(self.equation(m, false)?);
                     open.indent = false;
                 }
                 Node::Environment(e) => {
@@ -381,7 +1003,60 @@ impl Builder {
             }
         }
         close(&mut open, &mut blocks);
+        self.depth -= 1;
         Ok(blocks)
+    }
+
+    fn bib_style(&mut self, c: &Command<'_>) -> Result<(), Error> {
+        let name = required(c, 0);
+        let style = match name.raw().trim() {
+            "plain" => BibStyle::Plain,
+            "unsrt" => BibStyle::Unsrt,
+            "plainnat" => BibStyle::PlainNat,
+            "unsrtnat" => BibStyle::UnsrtNat,
+            other => {
+                return Err(Error::new(
+                    format!(
+                        "falx knows the bibliography styles `plain`, `unsrt`, `plainnat` \
+                         and `unsrtnat`, not `{other}`"
+                    ),
+                    name.span(),
+                ));
+            }
+        };
+        self.bib_style = Some(style);
+        Ok(())
+    }
+
+    fn bibliography(&mut self, c: &Command<'_>) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                "`\\bibliography` goes at the top level of the document",
+                c.span.clone(),
+            ));
+        }
+        if self.bibliography {
+            return Err(Error::new(
+                "a document has one `\\bibliography`",
+                c.span.clone(),
+            ));
+        }
+        self.bibliography = true;
+        let files = required(c, 0)
+            .raw()
+            .split(',')
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+            .map(|name| BibFile {
+                name: name.to_string(),
+                span: c.span.clone(),
+            })
+            .collect();
+        Ok(Block::Bibliography {
+            style: BibStyle::Plain,
+            files,
+            items: Vec::new(),
+        })
     }
 
     fn block_command(&mut self, c: &Command<'_>) -> Result<Option<Block>, Error> {
@@ -398,7 +1073,11 @@ impl Builder {
                 };
                 let date = match &self.date {
                     Some(date) => date.clone(),
-                    None => vec![Inline::Text(self.today.clone(), Style::default())],
+                    None => {
+                        let mut date = Vec::new();
+                        push_words(&mut date, &self.today, Style::default(), &c.span);
+                        date
+                    }
                 };
                 return Ok(Some(Block::Title {
                     title,
@@ -407,7 +1086,13 @@ impl Builder {
                 }));
             }
             "newpage" | "clearpage" => return Ok(Some(Block::PageBreak)),
-            "documentclass" | "usepackage" | "title" | "author" | "date" => {
+            "bibliography" => return self.bibliography(c).map(Some),
+            "documentclass"
+            | "usepackage"
+            | "DeclareUnicodeCharacter"
+            | "title"
+            | "author"
+            | "date" => {
                 return Err(Error::new(
                     format!("`\\{}` belongs before `\\begin{{document}}`", c.name),
                     c.span.clone(),
@@ -430,42 +1115,95 @@ impl Builder {
             let parts: Vec<String> = self.sections[..=depth].iter().map(u32::to_string).collect();
             let number = parts.join(".");
             self.current = number.clone();
+            self.current_kind = Some(Kind::Section);
             Some(number)
         };
         Ok(Some(Block::Heading {
             level,
             number,
             title,
+            labels: Vec::new(),
         }))
     }
 
-    fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Block {
+    fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Result<Block, Error> {
+        let formula = Formula {
+            source: m.formula.clone(),
+            start: m.formula_start,
+        };
         let number = numbered.then(|| {
             self.equations += 1;
             self.current = self.equations.to_string();
+            self.current_kind = Some(Kind::Equation);
             self.current.clone()
         });
         for label in &m.labels {
-            self.labels
-                .insert(label.name.to_string(), self.current.clone());
+            self.add_label(label.name);
         }
-        Block::Equation {
+        Ok(Block::Equation {
             number,
-            formula: Formula {
-                source: m.formula.clone(),
-                start: m.formula_start,
-            },
+            formula,
+            labels: Vec::new(),
+        })
+    }
+
+    /// The rows of an `align` or `gather`, numbered unless the environment
+    /// is starred or the row says `\nonumber` or `\notag`.
+    fn align(&mut self, m: &Math<'_>, name: &str) -> Result<Block, Error> {
+        let starred = name.ends_with('*');
+        let ranges = math::split_rows(&m.formula).map_err(|e| {
+            Error::new(
+                e.message,
+                m.formula_start + e.span.start..m.formula_start + e.span.end,
+            )
+        })?;
+        let mut rows = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            let mut source = m.formula[range.clone()].to_string();
+            let start = m.formula_start + range.start;
+            let off = blank_commands(&mut source, &["\\nonumber", "\\notag"]);
+            let formula = Formula { source, start };
+            let labels: Vec<&Label<'_>> = m
+                .labels
+                .iter()
+                .filter(|l| formula.span().contains(&l.span.start))
+                .collect();
+            if let Some(label) = labels.first()
+                && (starred || off)
+            {
+                return Err(Error::new(
+                    "a `\\label` needs a numbered row",
+                    label.span.clone(),
+                ));
+            }
+            let number = (!starred && !off).then(|| {
+                self.equations += 1;
+                self.current = self.equations.to_string();
+                self.current_kind = Some(Kind::Equation);
+                self.current.clone()
+            });
+            for label in labels {
+                self.add_label(label.name);
+            }
+            rows.push(AlignRow {
+                formula,
+                number,
+                labels: Vec::new(),
+            });
         }
+        let kind = if name.starts_with("gather") {
+            AlignKind::Gather
+        } else {
+            AlignKind::Align
+        };
+        Ok(Block::Align { kind, rows })
     }
 
     fn environment(&mut self, e: &Environment<'_>, style: Style) -> Result<Block, Error> {
-        let signature = lang::environment(e.name).expect("the parser checked the name");
-        self.needs(
-            signature.package,
-            &format!("\\begin{{{}}}", e.name),
-            &e.span,
-        )?;
         let nodes = match &e.body {
+            Body::Math(m) if matches!(e.name, "align" | "align*" | "gather" | "gather*") => {
+                return self.align(m, e.name);
+            }
             Body::Math(m) => {
                 let numbered = e.name == "equation";
                 if !numbered && let Some(label) = m.labels.first() {
@@ -474,7 +1212,7 @@ impl Builder {
                         label.span.clone(),
                     ));
                 }
-                return Ok(self.equation(m, numbered));
+                return self.equation(m, numbered);
             }
             Body::Nodes(nodes) => nodes,
         };
@@ -484,6 +1222,12 @@ impl Builder {
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
             "figure" => self.figure(nodes),
+            "minipage" | "subfigure" => Err(Error::new(
+                format!("a `{}` goes inside a `figure`", e.name),
+                e.span.clone(),
+            )),
+            "table" => self.table(nodes),
+            "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
                 format!("`\\begin{{{name}}}` belongs only at the top of the file"),
                 e.span.clone(),
@@ -547,47 +1291,384 @@ impl Builder {
         self.figures += 1;
         let number = self.figures.to_string();
         self.current = number.clone();
-        let mut images = Vec::new();
+        self.current_kind = Some(Kind::Figure);
+        let mut rows: Vec<Vec<Panel>> = Vec::new();
         let mut caption = None;
+        // the space read since the last panel, and whether the next
+        // panel starts a row
+        let mut gap = Spacing::Space;
+        let mut new_row = true;
+        let mut subfigures = 0u8;
         for node in nodes {
-            match node {
-                Node::Space(_) | Node::Par(_) => {}
-                Node::Command(c) if c.name == "centering" => {}
-                Node::Command(c) if c.name == "includegraphics" => {
-                    self.needs(Some("graphicx"), "\\includegraphics", &c.span)?;
-                    images.push(image(c)?);
+            let panel = match node {
+                Node::Space(_) => continue,
+                Node::Par(_) => {
+                    new_row = true;
+                    gap = Spacing::Space;
+                    continue;
+                }
+                Node::Command(c) if c.name == "\\" => {
+                    if let Some(skip) = &c.args[0] {
+                        return Err(Error::new(
+                            "falx does not read an extra row space after `\\\\`",
+                            skip.span(),
+                        ));
+                    }
+                    new_row = true;
+                    gap = Spacing::Space;
+                    continue;
+                }
+                Node::Command(c) if c.name == "centering" => continue,
+                Node::Command(c) if let Some(between) = space_between(c)? => {
+                    if gap != Spacing::Space {
+                        return Err(Error::new(
+                            "falx reads one space command between panels",
+                            c.span.clone(),
+                        ));
+                    }
+                    gap = between;
+                    continue;
+                }
+                Node::Command(c) if c.name == "includegraphics" => Panel::image(image(c)?),
+                Node::Environment(e) if e.name == "tabular" => Panel {
+                    content: vec![Block::Tabular(self.tabular(e)?)],
+                    ..Panel::loose()
+                },
+                Node::Environment(e) if e.name == "minipage" || e.name == "subfigure" => {
+                    let letter = char::from(b'a' + subfigures % 26);
+                    if e.name == "subfigure" {
+                        subfigures += 1;
+                    }
+                    let panel = self.panel(e, letter, &number)?;
+                    self.current = number.clone();
+                    panel
                 }
                 Node::Command(c) if c.name == "caption" => {
                     let Some(Arg::Nodes(text, _)) = &c.args[1] else {
                         unreachable!("caption takes text")
                     };
                     caption = Some(self.inlines(text, Style::default())?);
+                    continue;
                 }
                 Node::Command(c) if c.name == "label" => {
-                    self.labels
-                        .insert(required(c, 0).raw().to_string(), number.clone());
+                    self.add_label(required(c, 0).raw());
+                    continue;
                 }
                 node => {
                     return Err(Error::new(
-                        "a figure holds `\\centering`, `\\includegraphics`, `\\caption` and `\\label`",
+                        "a figure holds `\\centering`, `\\includegraphics`, a `tabular`, \
+                         `minipage`s, `subfigure`s, `\\caption` and `\\label`",
+                        node.span(),
+                    ));
+                }
+            };
+            if new_row {
+                rows.push(Vec::new());
+                new_row = false;
+            }
+            let panel = Panel {
+                gap: std::mem::replace(&mut gap, Spacing::Space),
+                ..panel
+            };
+            rows.last_mut().expect("a row was just started").push(panel);
+        }
+        Ok(Block::Figure {
+            number,
+            rows,
+            caption,
+            labels: Vec::new(),
+        })
+    }
+
+    /// Read a `minipage` or a `subfigure`, whose subcaption takes `letter`.
+    fn panel(&mut self, e: &Environment<'_>, letter: char, figure: &str) -> Result<Panel, Error> {
+        let Body::Nodes(nodes) = &e.body else {
+            unreachable!("minipage and subfigure are text environments")
+        };
+        let subfigure = e.name == "subfigure";
+        let align = match e.args[0].as_ref().map(|a| a.raw().trim()) {
+            None | Some("c") => VAlign::Center,
+            Some("b") => VAlign::Bottom,
+            Some("t") => VAlign::Top,
+            Some(other) => {
+                return Err(Error::new(
+                    format!("falx reads the position `b`, `t` or `c`, not `{other}`"),
+                    e.args[0].as_ref().map_or(e.span.clone(), Arg::span),
+                ));
+            }
+        };
+        let width_arg = e.args[1]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let width = parse_width(width_arg.raw().trim()).ok_or_else(|| {
+            Error::new(
+                format!("falx cannot read the width `{}`", width_arg.raw()),
+                width_arg.span(),
+            )
+        })?;
+        if subfigure {
+            self.current = format!("{figure}{letter}");
+        }
+        let mut panel = Panel {
+            kind: if subfigure {
+                PanelKind::Subfigure(letter)
+            } else {
+                PanelKind::Minipage
+            },
+            width: Some(width),
+            align,
+            ..Panel::loose()
+        };
+        // `\includegraphics`, `\centering`, `\caption` and `\label` end
+        // the run of text before them
+        let mut from = 0;
+        for (i, node) in nodes.iter().enumerate() {
+            let Node::Command(c) = node else { continue };
+            if !matches!(
+                c.name,
+                "centering" | "includegraphics" | "caption" | "label"
+            ) {
+                continue;
+            }
+            panel
+                .content
+                .extend(self.blocks(&nodes[from..i], Style::default())?);
+            from = i + 1;
+            match c.name {
+                "centering" => panel.centered = true,
+                "includegraphics" => {
+                    panel.content.push(Block::Image(image(c)?));
+                }
+                "caption" if subfigure => {
+                    let Some(Arg::Nodes(text, _)) = &c.args[1] else {
+                        unreachable!("caption takes text")
+                    };
+                    panel.caption = Some(self.inlines(text, Style::default())?);
+                }
+                "caption" => {
+                    return Err(Error::new(
+                        "a `minipage` has no `\\caption`; use a `subfigure`",
+                        c.span.clone(),
+                    ));
+                }
+                _ => self.add_label(required(c, 0).raw()),
+            }
+        }
+        panel
+            .content
+            .extend(self.blocks(&nodes[from..], Style::default())?);
+        Ok(panel)
+    }
+
+    fn table(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+        self.tables += 1;
+        let number = self.tables.to_string();
+        self.current = number.clone();
+        self.current_kind = Some(Kind::Table);
+        let mut table = None;
+        let mut caption = None;
+        let mut caption_above = false;
+        let mut centered = false;
+        for node in nodes {
+            match node {
+                Node::Space(_) | Node::Par(_) => {}
+                Node::Command(c) if c.name == "centering" => centered = true,
+                Node::Environment(e) if e.name == "tabular" && table.is_none() => {
+                    table = Some(self.tabular(e)?);
+                }
+                Node::Command(c) if c.name == "caption" => {
+                    let Some(Arg::Nodes(text, _)) = &c.args[1] else {
+                        unreachable!("caption takes text")
+                    };
+                    caption_above = table.is_none();
+                    caption = Some(self.inlines(text, Style::default())?);
+                }
+                Node::Command(c) if c.name == "label" => {
+                    self.add_label(required(c, 0).raw());
+                }
+                node => {
+                    return Err(Error::new(
+                        "a table holds `\\centering`, one `tabular`, `\\caption` and `\\label`",
                         node.span(),
                     ));
                 }
             }
         }
-        Ok(Block::Figure {
+        let Some(table) = table else {
+            return Err(Error::new(
+                "a table needs a `tabular`",
+                nodes.first().map_or(0..0, Node::span),
+            ));
+        };
+        Ok(Block::Table {
             number,
-            images,
+            labels: Vec::new(),
+            table,
             caption,
+            caption_above,
+            centered,
+        })
+    }
+
+    fn tabular(&mut self, e: &Environment<'_>) -> Result<Table, Error> {
+        let Body::Nodes(nodes) = &e.body else {
+            unreachable!("tabular is a text environment")
+        };
+        if let Some(position) = &e.args[0] {
+            return Err(Error::new(
+                "falx sets a `tabular` on its centre line; leave out `[...]`",
+                position.span(),
+            ));
+        }
+        let spec_arg = e.args[1]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let spec = spec(spec_arg.raw(), &spec_arg.span())?;
+        let mut rows = Vec::new();
+        let mut cells: Vec<Cell> = Vec::new();
+        // the nodes of the cell being read start at `from`; `multi` is
+        // a `\multicolumn` that fills the cell
+        let mut from = 0;
+        let mut multi: Option<&Command<'_>> = None;
+        let mut separator = e.span.start;
+        for (i, node) in nodes.iter().enumerate() {
+            let in_cell = multi.is_some() || !blank(&nodes[from..i]);
+            match node {
+                Node::Amp(span) => {
+                    let cell = self.cell(&nodes[from..i], separator, multi.take())?;
+                    cells.push(cell);
+                    from = i + 1;
+                    separator = span.end;
+                }
+                Node::Command(c) if c.name == "\\" => {
+                    if let Some(skip) = &c.args[0] {
+                        return Err(Error::new(
+                            "falx does not read an extra row space after `\\\\`",
+                            skip.span(),
+                        ));
+                    }
+                    let cell = self.cell(&nodes[from..i], separator, multi.take())?;
+                    cells.push(cell);
+                    from = i + 1;
+                    separator = c.span.end;
+                    let row = std::mem::take(&mut cells);
+                    check_row(&row, spec.columns.len())?;
+                    rows.push(Row::Cells(row));
+                }
+                Node::Command(c) if c.name == "multicolumn" => {
+                    if in_cell {
+                        return Err(Error::new(
+                            "a `\\multicolumn` fills a whole cell",
+                            c.span.clone(),
+                        ));
+                    }
+                    multi = Some(c);
+                }
+                Node::Command(c) if is_rule(c.name) => {
+                    if in_cell || !cells.is_empty() {
+                        return Err(Error::new(
+                            format!("`\\{}` goes at the start of a row", c.name),
+                            c.span.clone(),
+                        ));
+                    }
+                    rows.push(Row::Rule(rule(c, spec.columns.len())?, c.span.clone()));
+                    from = i + 1;
+                }
+                _ if multi.is_some() && !matches!(node, Node::Space(_) | Node::Par(_)) => {
+                    return Err(Error::new(
+                        "a `\\multicolumn` fills a whole cell",
+                        node.span(),
+                    ));
+                }
+                _ => {}
+            }
+        }
+        if !cells.is_empty() || multi.is_some() || !blank(&nodes[from..]) {
+            let cell = self.cell(&nodes[from..], separator, multi.take())?;
+            cells.push(cell);
+            check_row(&cells, spec.columns.len())?;
+            rows.push(Row::Cells(cells));
+        }
+        if !rows.iter().any(|r| matches!(r, Row::Cells(_))) {
+            return Err(Error::new("this table has no rows", e.span.clone()));
+        }
+        Ok(Table {
+            spec,
+            rows,
+            span: e.span.clone(),
+        })
+    }
+
+    // the cell made of `nodes`, or of the `\multicolumn` in their place;
+    // `at` is where an empty cell sits in the source
+    fn cell(
+        &mut self,
+        nodes: &[Node<'_>],
+        at: usize,
+        multi: Option<&Command<'_>>,
+    ) -> Result<Cell, Error> {
+        let Some(c) = multi else {
+            let span = match (nodes.first(), nodes.last()) {
+                (Some(first), Some(last)) => first.span().start..last.span().end,
+                _ => at..at,
+            };
+            return Ok(Cell {
+                inlines: self.inlines(nodes, Style::default())?,
+                columns: 1,
+                spec: None,
+                span,
+            });
+        };
+        let count = required(c, 0);
+        let columns = count.raw().trim().parse::<usize>().ok().filter(|&n| n > 0);
+        let Some(columns) = columns else {
+            return Err(Error::new(
+                "`\\multicolumn` takes the number of columns first",
+                count.span(),
+            ));
+        };
+        let spec_arg = required(c, 1);
+        let spec = spec(spec_arg.raw(), &spec_arg.span())?;
+        if spec.columns.len() != 1 {
+            return Err(Error::new(
+                "a `\\multicolumn` takes a spec of one column",
+                spec_arg.span(),
+            ));
+        }
+        let Some(Arg::Nodes(content, _)) = &c.args[2] else {
+            unreachable!("multicolumn takes text")
+        };
+        Ok(Cell {
+            inlines: self.inlines(content, Style::default())?,
+            columns,
+            spec: Some(spec),
+            span: c.span.clone(),
         })
     }
 
     fn inlines(&mut self, nodes: &[Node<'_>], style: Style) -> Result<Vec<Inline>, Error> {
         let mut inlines = Vec::new();
-        for node in nodes {
-            self.inline(node, style, &mut inlines)?;
-        }
+        self.run(nodes, style, &mut inlines)?;
         Ok(trim(inlines))
+    }
+
+    /// Read `nodes` as inlines. A `\color` among them sets the colour of
+    /// the nodes after it, as it does to the rest of its group in LaTeX.
+    fn run(
+        &mut self,
+        nodes: &[Node<'_>],
+        mut style: Style,
+        out: &mut Vec<Inline>,
+    ) -> Result<(), Error> {
+        for node in nodes {
+            match node {
+                Node::Command(c) if c.name == "color" => {
+                    style.colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                }
+                node => self.inline(node, style, out)?,
+            }
+        }
+        Ok(())
     }
 
     fn inline(
@@ -597,7 +1678,7 @@ impl Builder {
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
         match node {
-            Node::Text(text, _) => push_text(out, &typography(text), style),
+            Node::Text(text, span) => push_text(out, &typography(text, style.mono), style, span),
             Node::Space(_) => {
                 if !matches!(
                     out.last(),
@@ -612,15 +1693,14 @@ impl Builder {
                 }
                 out.push(Inline::Tie);
             }
-            Node::Group(nodes, _) => {
-                for node in nodes {
-                    self.inline(node, style, out)?;
-                }
+            Node::Group(nodes, _) => self.run(nodes, style, out)?,
+            Node::Math(m) if !m.display => {
+                let formula = Formula {
+                    source: m.formula.clone(),
+                    start: m.formula_start,
+                };
+                out.push(Inline::Math(formula, style.colour));
             }
-            Node::Math(m) if !m.display => out.push(Inline::Math(Formula {
-                source: m.formula.clone(),
-                start: m.formula_start,
-            })),
             Node::Command(c) => self.inline_command(c, style, out)?,
             node => {
                 return Err(Error::new(
@@ -638,8 +1718,6 @@ impl Builder {
         style: Style,
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
-        let signature = lang::command(c.name).expect("the parser checked the name");
-        self.needs(signature.package, &format!("\\{}", c.name), &c.span)?;
         let styled = match c.name {
             "emph" => Some(Style {
                 italic: !style.italic,
@@ -667,18 +1745,40 @@ impl Builder {
             let Some(Arg::Nodes(nodes, _)) = &c.args[0] else {
                 unreachable!("style commands take text")
             };
-            for node in nodes {
-                self.inline(node, styled, out)?;
-            }
-            return Ok(());
+            return self.run(nodes, styled, out);
         }
         let text = match c.name {
+            "textcolor" => {
+                let colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                let Some(Arg::Nodes(nodes, _)) = &c.args[2] else {
+                    unreachable!("textcolor takes text")
+                };
+                return self.run(nodes, Style { colour, ..style }, out);
+            }
+            "color" => {
+                return Err(Error::new(
+                    "falx reads `\\color` only inside a group, as in `{\\color{red} text}`",
+                    c.span.clone(),
+                ));
+            }
+            "definecolor" => {
+                self.define_colour(c)?;
+                return Ok(());
+            }
             "%" | "&" | "#" | "_" | "$" | "{" | "}" => c.name,
             "ldots" | "dots" => "…",
             "textbackslash" => "\\",
+            "textasciitilde" => "~",
+            "textasciicircum" => "^",
+            "textless" => "<",
+            "textgreater" => ">",
+            "textbar" => "|",
             "LaTeX" => "LaTeX",
             "TeX" => "TeX",
-            "today" => &self.today.clone(),
+            "today" => {
+                push_words(out, &self.today, style, &c.span);
+                return Ok(());
+            }
             "url" => {
                 push_text(
                     out,
@@ -687,6 +1787,7 @@ impl Builder {
                         mono: true,
                         ..style
                     },
+                    &c.span,
                 );
                 return Ok(());
             }
@@ -704,13 +1805,33 @@ impl Builder {
                 out.push(Inline::Kern(ems));
                 return Ok(());
             }
+            "hspace" => {
+                out.push(match space_between(c)? {
+                    Some(Spacing::Em(ems)) => Inline::Kern(ems),
+                    Some(Spacing::Width(width)) => Inline::Skip(width),
+                    _ => unreachable!("hspace is a length"),
+                });
+                return Ok(());
+            }
             "\\" => {
                 out.push(Inline::LineBreak);
                 return Ok(());
             }
             "label" => {
-                self.labels
-                    .insert(required(c, 0).raw().to_string(), self.current.clone());
+                self.add_label(required(c, 0).raw());
+                return Ok(());
+            }
+            "cite" | "citep" | "citet" => {
+                out.push(Inline::Cite(self.citation(c, style)?));
+                return Ok(());
+            }
+            "ensuremath" => {
+                let arg = required(c, 0);
+                let formula = Formula {
+                    source: arg.raw().to_string(),
+                    start: arg.span().start + 1,
+                };
+                out.push(Inline::Math(formula, style.colour));
                 return Ok(());
             }
             "ref" | "eqref" => {
@@ -719,6 +1840,7 @@ impl Builder {
                     paren: c.name == "eqref",
                     style,
                     span: c.span.clone(),
+                    number: String::new(),
                 }));
                 return Ok(());
             }
@@ -729,11 +1851,59 @@ impl Builder {
                 ));
             }
         };
-        push_text(out, text, style);
+        push_text(out, text, style, &c.span);
         Ok(())
     }
 
-    fn resolve(&self, blocks: &mut [Block]) -> Result<(), Error> {
+    fn citation(&self, c: &Command<'_>, style: Style) -> Result<Citation, Error> {
+        let kind = match c.name {
+            "cite" | "citep" => CiteKind::Paren,
+            _ => CiteKind::Text,
+        };
+        let keys: Vec<String> = required(c, 2)
+            .raw()
+            .split(',')
+            .map(|key| key.trim().to_string())
+            .collect();
+        if keys.iter().any(String::is_empty) {
+            return Err(Error::new(
+                "a citation names a key between commas",
+                c.span.clone(),
+            ));
+        }
+        // one note goes after the numbers, two go before and after
+        let (before, after) = match (&c.args[0], &c.args[1]) {
+            (Some(note), None) => (None, Some(note)),
+            (before, after) => (before.as_ref(), after.as_ref()),
+        };
+        let note = |arg: Option<&Arg<'_>>| -> Result<Option<String>, Error> {
+            let Some(arg) = arg else { return Ok(None) };
+            let text = arg.raw();
+            if text.contains(['\\', '{', '}', '$', '&', '#', '^', '_', '%']) {
+                return Err(Error::new("a citation note is plain text", arg.span()));
+            }
+            if let Some((i, c)) = text.char_indices().find(|&(_, c)| !lang::sets_in_text(c)) {
+                return Err(lang::untypeable(c, arg.span().start + 1 + i));
+            }
+            let text = text.trim();
+            Ok((!text.is_empty()).then(|| text.to_string()))
+        };
+        let (before, after) = (note(before)?, note(after)?);
+        Ok(Citation {
+            keys,
+            kind,
+            before,
+            after,
+            style,
+            span: c.span.clone(),
+            text: String::new(),
+            authors: Vec::new(),
+        })
+    }
+
+    /// Give each numbered block the keys that name it and each
+    /// reference its number.
+    fn resolve(&mut self, blocks: &mut [Block]) -> Result<(), Error> {
         for block in blocks {
             match block {
                 Block::Title {
@@ -747,13 +1917,65 @@ impl Builder {
                     }
                     self.resolve_inlines(date)?;
                 }
-                Block::Heading { title: inlines, .. } | Block::Paragraph { inlines, .. } => {
-                    self.resolve_inlines(inlines)?;
+                Block::Heading {
+                    number,
+                    title,
+                    labels,
+                    ..
+                } => {
+                    self.take_keys(Kind::Section, number.as_deref(), labels);
+                    self.resolve_inlines(title)?;
+                }
+                Block::Paragraph { inlines, .. } => self.resolve_inlines(inlines)?,
+                Block::Equation { number, labels, .. } => {
+                    self.take_keys(Kind::Equation, number.as_deref(), labels);
+                }
+                Block::Align { rows, .. } => {
+                    for row in rows {
+                        self.take_keys(Kind::Equation, row.number.as_deref(), &mut row.labels);
+                    }
                 }
                 Block::Figure {
-                    caption: Some(caption),
+                    number,
+                    rows,
+                    caption,
+                    labels,
+                } => {
+                    self.take_keys(Kind::Figure, Some(number), labels);
+                    for panel in rows.iter_mut().flatten() {
+                        if let PanelKind::Subfigure(letter) = panel.kind {
+                            let own = format!("{number}{letter}");
+                            self.take_keys(Kind::Figure, Some(&own), &mut panel.labels);
+                        }
+                        self.resolve(&mut panel.content)?;
+                        if let Some(caption) = &mut panel.caption {
+                            self.resolve_inlines(caption)?;
+                        }
+                    }
+                    if let Some(caption) = caption {
+                        self.resolve_inlines(caption)?;
+                    }
+                }
+                Block::Table {
+                    number,
+                    table,
+                    caption,
+                    labels,
                     ..
-                } => self.resolve_inlines(caption)?,
+                } => {
+                    self.take_keys(Kind::Table, Some(number), labels);
+                    if let Some(caption) = caption {
+                        self.resolve_inlines(caption)?;
+                    }
+                    self.resolve_table(table)?;
+                }
+                Block::Tabular(table) => self.resolve_table(table)?,
+                Block::Image(_) => {}
+                Block::Bibliography { style, .. } => {
+                    if let Some(named) = self.bib_style {
+                        *style = named;
+                    }
+                }
                 Block::Abstract(blocks) | Block::Quote(blocks) | Block::Center(blocks) => {
                     self.resolve(blocks)?;
                 }
@@ -765,41 +1987,223 @@ impl Builder {
                         self.resolve(&mut item.blocks)?;
                     }
                 }
-                _ => {}
+                Block::PageBreak => {}
             }
         }
         Ok(())
     }
 
-    fn resolve_inlines(&self, inlines: &mut Vec<Inline>) -> Result<(), Error> {
-        let mut resolved = Vec::with_capacity(inlines.len());
-        for inline in inlines.drain(..) {
-            let Inline::Ref(r) = inline else {
-                resolved.push(inline);
-                continue;
-            };
-            let Some(number) = self.labels.get(&r.key) else {
-                return Err(Error::new(
-                    format!("no `\\label{{{}}}` matches this", r.key),
-                    r.span,
-                ));
-            };
-            let number = if r.paren {
-                format!("({number})")
-            } else {
-                number.clone()
-            };
-            push_text(&mut resolved, &number, r.style);
+    fn take_keys(&mut self, kind: Kind, number: Option<&str>, labels: &mut Vec<String>) {
+        if let Some(number) = number
+            && let Some(keys) = self.keys.remove(&(kind, number.to_string()))
+        {
+            *labels = keys;
         }
-        *inlines = resolved;
+    }
+
+    fn resolve_table(&self, table: &mut Table) -> Result<(), Error> {
+        for row in &mut table.rows {
+            if let Row::Cells(cells) = row {
+                for cell in cells {
+                    self.resolve_inlines(&mut cell.inlines)?;
+                }
+            }
+        }
         Ok(())
     }
+
+    fn resolve_inlines(&self, inlines: &mut [Inline]) -> Result<(), Error> {
+        for inline in inlines {
+            let Inline::Ref(r) = inline else {
+                continue;
+            };
+            let Some(number) = self.numbers.get(&r.key) else {
+                return Err(Error::new(
+                    format!("no `\\label{{{}}}` matches this", r.key),
+                    r.span.clone(),
+                ));
+            };
+            r.number = number.clone();
+        }
+        Ok(())
+    }
+}
+
+/// Check a `\DeclareUnicodeCharacter`, which falx reads only in the
+/// form the LaTeX writer writes for a Greek letter.
+fn declared_character(c: &Command<'_>) -> Result<(), Error> {
+    let (code, meaning) = (required(c, 0), required(c, 1));
+    let hex = code.raw();
+    let upper_hex = hex.len() == 4 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'A'..=b'F'));
+    let letter = u32::from_str_radix(hex, 16)
+        .ok()
+        .and_then(char::from_u32)
+        .filter(|_| upper_hex);
+    let (Some(letter), Some(command)) = (letter, letter.and_then(math::upgreek)) else {
+        return Err(Error::new(
+            "falx reads `\\DeclareUnicodeCharacter` only for a Greek letter, \
+             as in `\\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}`",
+            code.span(),
+        ));
+    };
+    if meaning.raw() != format!("\\ensuremath{{\\{command}}}") {
+        return Err(Error::new(
+            format!("falx declares `{letter}` only as `\\ensuremath{{\\{command}}}`"),
+            meaning.span(),
+        ));
+    }
+    Ok(())
 }
 
 fn required<'n, 'a>(c: &'n Command<'a>, index: usize) -> &'n Arg<'a> {
     c.args[index]
         .as_ref()
         .expect("the parser reads every required argument")
+}
+
+fn blank(nodes: &[Node<'_>]) -> bool {
+    nodes
+        .iter()
+        .all(|n| matches!(n, Node::Space(_) | Node::Par(_)))
+}
+
+fn is_rule(name: &str) -> bool {
+    matches!(
+        name,
+        "hline" | "toprule" | "midrule" | "bottomrule" | "cmidrule"
+    )
+}
+
+fn check_row(cells: &[Cell], columns: usize) -> Result<(), Error> {
+    let mut used = 0;
+    for cell in cells {
+        used += cell.columns;
+        if used > columns {
+            return Err(Error::new(
+                format!("this row has more cells than the table's {columns} columns"),
+                cell.span.clone(),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn rule(c: &Command<'_>, columns: usize) -> Result<Rule, Error> {
+    Ok(match c.name {
+        "hline" => Rule::Hline,
+        "toprule" => Rule::Top,
+        "midrule" => Rule::Mid,
+        "bottomrule" => Rule::Bottom,
+        _ => {
+            let range = required(c, 1);
+            let bad = || {
+                Error::new(
+                    "`\\cmidrule` takes a column range such as `{2-3}`",
+                    range.span(),
+                )
+            };
+            let (first, last) = range.raw().split_once('-').ok_or_else(bad)?;
+            let first: usize = first.trim().parse().map_err(|_| bad())?;
+            let last: usize = last.trim().parse().map_err(|_| bad())?;
+            if first == 0 || last < first || last > columns {
+                return Err(bad());
+            }
+            let trim = match &c.args[0] {
+                None => Trim::default(),
+                Some(option) => match option.raw().trim() {
+                    "l" => Trim {
+                        left: true,
+                        right: false,
+                    },
+                    "r" => Trim {
+                        left: false,
+                        right: true,
+                    },
+                    "lr" | "rl" => Trim {
+                        left: true,
+                        right: true,
+                    },
+                    _ => {
+                        return Err(Error::new(
+                            "falx reads `(l)`, `(r)` and `(lr)` as a `\\cmidrule` trim",
+                            option.span(),
+                        ));
+                    }
+                },
+            };
+            Rule::Cmid {
+                columns: first - 1..last,
+                trim,
+            }
+        }
+    })
+}
+
+/// Read a column specification: `l`, `c`, `r`, `p{width}`, `|` and `@{}`.
+fn spec(raw: &str, span: &Span) -> Result<Spec, Error> {
+    let fail = |message: String| Err(Error::new(message, span.clone()));
+    let open = Gap {
+        rules: 0,
+        padded: true,
+    };
+    let mut columns = Vec::new();
+    let mut gaps = Vec::new();
+    let mut gap = open;
+    let mut rest = raw;
+    while let Some(c) = rest.chars().next() {
+        rest = &rest[c.len_utf8()..];
+        let column = match c {
+            c if c.is_whitespace() => continue,
+            '|' => {
+                gap.rules += 1;
+                continue;
+            }
+            '@' => {
+                let Some(after) = rest.strip_prefix("{}") else {
+                    return fail("falx reads only `@{}` here, with nothing in the braces".into());
+                };
+                rest = after;
+                gap.padded = false;
+                continue;
+            }
+            'l' | 'c' | 'r' => Column {
+                align: match c {
+                    'l' => CellAlign::Left,
+                    'c' => CellAlign::Center,
+                    _ => CellAlign::Right,
+                },
+                width: None,
+            },
+            'p' => {
+                let Some(body) = rest.strip_prefix('{') else {
+                    return fail("`p` takes a width in `{...}`".into());
+                };
+                let Some(end) = body.find('}') else {
+                    return fail("this `p{` is never closed".into());
+                };
+                let Some(width) = parse_width(body[..end].trim()) else {
+                    return fail(format!("falx cannot read the width `{}`", &body[..end]));
+                };
+                rest = &body[end + 1..];
+                Column {
+                    align: CellAlign::Left,
+                    width: Some(width),
+                }
+            }
+            other => {
+                return fail(format!(
+                    "falx reads the column types `l`, `c`, `r`, `p{{...}}`, `|` and `@{{}}`, not `{other}`"
+                ));
+            }
+        };
+        columns.push(column);
+        gaps.push(std::mem::replace(&mut gap, open));
+    }
+    gaps.push(gap);
+    if columns.is_empty() {
+        return fail("a table needs at least one column".into());
+    }
+    Ok(Spec { columns, gaps })
 }
 
 fn image(c: &Command<'_>) -> Result<Image, Error> {
@@ -832,6 +2236,31 @@ fn image(c: &Command<'_>) -> Result<Image, Error> {
     })
 }
 
+/// The space a `\hfill`, `\hspace` or `\quad` leaves.
+fn space_between(c: &Command<'_>) -> Result<Option<Spacing>, Error> {
+    let gap = match c.name {
+        "hfill" => Spacing::Fill,
+        "quad" => Spacing::Em(1.0),
+        "qquad" => Spacing::Em(2.0),
+        "hspace" => {
+            let length = required(c, 0);
+            let value = length.raw().trim();
+            let unreadable = || {
+                Error::new(
+                    format!("falx cannot read the length `{value}`"),
+                    length.span(),
+                )
+            };
+            match value.strip_suffix("em") {
+                Some(ems) => Spacing::Em(ems.trim().parse().map_err(|_| unreadable())?),
+                None => Spacing::Width(parse_width(value).ok_or_else(unreadable)?),
+            }
+        }
+        _ => return Ok(None),
+    };
+    Ok(Some(gap))
+}
+
 fn parse_width(value: &str) -> Option<Width> {
     for line in ["\\linewidth", "\\textwidth", "\\columnwidth"] {
         if let Some(factor) = value.strip_suffix(line) {
@@ -844,21 +2273,35 @@ fn parse_width(value: &str) -> Option<Width> {
             return Some(Width::Line(factor));
         }
     }
+    // the PDF points in each unit: a TeX point is 1/72.27
+    // inch and a PDF point, `bp`, is 1/72, so a width the
+    // writer writes in `bp` reads back unchanged
     let units = [
-        ("pt", 1.0),
-        ("in", 72.27),
-        ("cm", 28.4528),
-        ("mm", 2.84528),
-        ("bp", 1.00375),
+        ("pt", 72.0 / 72.27),
+        ("in", 72.0),
+        ("cm", 72.0 / 2.54),
+        ("mm", 72.0 / 25.4),
+        ("bp", 1.0),
     ];
     for (unit, points) in units {
         if let Some(number) = value.strip_suffix(unit) {
             let number: f32 = number.trim().parse().ok()?;
-            // TeX points are 1/72.27 inch and PDF points 1/72
-            return Some(Width::Points(number * points * 72.0 / 72.27));
+            return Some(Width::Points(number * points));
         }
     }
     None
+}
+
+// a paragraph break; LaTeX keeps the first paragraph after a heading
+// unindented however many blank lines come between them
+fn par(open: &mut Open, blocks: &mut Vec<Block>) {
+    close(open, blocks);
+    if !matches!(
+        blocks.last(),
+        Some(Block::Heading { .. } | Block::Title { .. })
+    ) {
+        open.indent = true;
+    }
 }
 
 fn close(open: &mut Open, blocks: &mut Vec<Block>) {
@@ -869,6 +2312,27 @@ fn close(open: &mut Open, blocks: &mut Vec<Block>) {
             inlines,
         });
     }
+}
+
+/// Replace each of `commands` in `source` with spaces, so that every other
+/// byte stays where it was. A command that a letter follows is another
+/// command. Returns whether any was found.
+fn blank_commands(source: &mut String, commands: &[&str]) -> bool {
+    let mut found = false;
+    for command in commands {
+        let mut from = 0;
+        while let Some(i) = source[from..].find(command) {
+            let at = from + i;
+            let end = at + command.len();
+            from = end;
+            if source[end..].starts_with(|c: char| c.is_ascii_alphabetic()) {
+                continue;
+            }
+            source.replace_range(at..end, &" ".repeat(command.len()));
+            found = true;
+        }
+    }
+    found
 }
 
 fn trim(mut inlines: Vec<Inline>) -> Vec<Inline> {
@@ -883,24 +2347,45 @@ fn trim(mut inlines: Vec<Inline>) -> Vec<Inline> {
     inlines
 }
 
-fn push_text(out: &mut Vec<Inline>, text: &str, style: Style) {
-    if let Some(Inline::Text(last, last_style)) = out.last_mut()
+// text joins the text before it when the styles match, and the span
+// grows to cover both
+fn push_text(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
+    if let Some(Inline::Text(last, last_style, last_span)) = out.last_mut()
         && *last_style == style
     {
         last.push_str(text);
+        last_span.end = span.end;
         return;
     }
-    out.push(Inline::Text(text.to_string(), style));
+    out.push(Inline::Text(text.to_string(), style, span.clone()));
 }
 
-// the TeX ligatures the fonts leave to the input: dashes and quotes
-fn typography(text: &str) -> String {
-    text.replace("---", "\u{2014}")
+/// Push `text` as its words with a space between each, as the reader
+/// builds typed text.
+fn push_words(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(Inline::Space);
+        }
+        push_text(out, word, style, span);
+    }
+}
+
+// the TeX ligatures the fonts leave to the input: dashes and quotes.
+// a typed `"` is the closing quote in pdflatex's text fonts, and a
+// straight quote in its typewriter font
+fn typography(text: &str, mono: bool) -> String {
+    let text = text
+        .replace("---", "\u{2014}")
         .replace("--", "\u{2013}")
         .replace("``", "\u{201c}")
         .replace("''", "\u{201d}")
         .replace('`', "\u{2018}")
-        .replace('\'', "\u{2019}")
+        .replace('\'', "\u{2019}");
+    match mono {
+        true => text,
+        false => text.replace('"', "\u{201d}"),
+    }
 }
 
 #[cfg(test)]
@@ -924,15 +2409,46 @@ mod tests {
         inlines
             .iter()
             .map(|i| match i {
-                Inline::Text(t, _) => t.clone(),
+                Inline::Text(t, ..) => t.clone(),
                 Inline::Space => " ".into(),
                 Inline::Tie => "~".into(),
                 Inline::LineBreak => "\n".into(),
-                Inline::Kern(_) => "_".into(),
-                Inline::Ref(_) => "?".into(),
-                Inline::Math(f) => format!("${}$", f.source),
+                Inline::Kern(_) | Inline::Skip(_) => "_".into(),
+                Inline::Ref(r) if r.paren => format!("({})", r.number),
+                Inline::Ref(r) => r.number.clone(),
+                Inline::Cite(c) => format!("<{}>", c.keys.join(",")),
+                Inline::Math(f, _) => format!("${}$", f.source),
             })
             .collect()
+    }
+
+    #[test]
+    fn a_typed_character_in_math_is_the_same_as_its_command() {
+        assert!(doc("$α + β$").same_as(&doc("$\\alpha + \\beta$")));
+        assert!(doc("$\\text{α} α$").same_as(&doc("$\\text{α} \\alpha$")));
+    }
+
+    #[test]
+    fn a_typed_character_in_math_text_is_not_its_command() {
+        assert!(!doc("$\\text{α}$").same_as(&doc("$\\alpha$")));
+    }
+
+    #[test]
+    fn spaces_around_a_formula_are_the_same_document() {
+        assert!(doc("$x$").same_as(&doc("$ x $")));
+    }
+
+    #[test]
+    fn a_paragraph_at_another_offset_is_the_same_document() {
+        let here = doc("A $x$ and a \\ref{x}.\n\n\\section{S}\\label{x}");
+        let later = doc("\n\n\n\nA $x$ and a \\ref{x}.\n\n\\section{S}\\label{x}");
+        assert!(here.same_as(&later));
+    }
+
+    #[test]
+    fn different_text_or_math_is_another_document() {
+        assert!(!doc("A $x$.").same_as(&doc("B $x$.")));
+        assert!(!doc("A $x$.").same_as(&doc("A $y$.")));
     }
 
     #[test]
@@ -954,6 +2470,20 @@ mod tests {
                 (false, "Third.".to_string())
             ]
         );
+    }
+
+    #[test]
+    fn a_blank_line_after_a_heading_keeps_the_paragraph_unindented() {
+        let d = doc("\\section{A}\n\nFirst.\n\nSecond.");
+        let indents: Vec<bool> = d
+            .blocks
+            .iter()
+            .filter_map(|b| match b {
+                Block::Paragraph { indent, .. } => Some(*indent),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(indents, [false, true]);
     }
 
     #[test]
@@ -984,15 +2514,34 @@ mod tests {
     }
 
     #[test]
+    fn a_typed_double_quote_is_a_closing_quote_outside_typewriter_text() {
+        let d = doc("\"a\" b\"'' \\textbf{\"c\"} \\texttt{\"d\"}");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(
+            text(inlines),
+            "\u{201d}a\u{201d} b\u{201d}\u{201d} \u{201d}c\u{201d} \"d\""
+        );
+    }
+
+    #[test]
     fn styles_and_typography() {
         let d = doc("``A'' --- \\emph{b \\emph{c}} \\textbf{d}~e");
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!()
         };
         assert_eq!(text(inlines), "\u{201c}A\u{201d} \u{2014} b c d~e");
-        assert!(inlines.contains(&Inline::Text("c".into(), Style::default())));
-        assert!(inlines.contains(&Inline::Text(
-            "d".into(),
+        let styled: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, s, _) => Some((t.as_str(), *s)),
+                _ => None,
+            })
+            .collect();
+        assert!(styled.contains(&("c", Style::default())));
+        assert!(styled.contains(&(
+            "d",
             Style {
                 bold: true,
                 ..Style::default()
@@ -1007,15 +2556,20 @@ mod tests {
         );
         let Block::Figure {
             number,
-            images,
+            rows,
             caption,
+            labels,
         } = &d.blocks[0]
         else {
             panic!()
         };
         assert_eq!(number, "1");
-        assert_eq!(images[0].path, "a.png");
-        assert_eq!(images[0].width, Some(Width::Line(0.5)));
+        assert_eq!(*labels, ["fig:a"]);
+        let [Block::Image(image)] = &rows[0][0].content[..] else {
+            panic!()
+        };
+        assert_eq!(image.path, "a.png");
+        assert_eq!(image.width, Some(Width::Line(0.5)));
         assert_eq!(text(caption.as_ref().unwrap()), "A plot.");
         let Block::List { ordered, items } = &d.blocks[1] else {
             panic!()
@@ -1027,6 +2581,108 @@ mod tests {
             panic!()
         };
         assert_eq!(text(inlines), "Figure~1.");
+    }
+
+    fn with_subcaption(body: &str) -> Result<Document, Error> {
+        let source = format!(
+            "\\documentclass{{article}}\n\\usepackage{{graphicx,subcaption}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+        );
+        build(&source, "1 January 2026")
+    }
+
+    #[test]
+    fn subfigures_sit_in_rows_and_are_labelled_a_b() {
+        let d = with_subcaption(
+            "\\begin{figure}\\begin{subfigure}[t]{0.4\\linewidth}\\includegraphics[width=\\linewidth]{a.png}\\caption{A.}\\label{s:a}\\end{subfigure}\n\
+             \\hfill\\begin{subfigure}{3cm}\\centering\\includegraphics{b.png}\\caption{B.}\\label{s:b}\\end{subfigure}\n\n\
+             \\begin{minipage}[b]{5cm}Some \\emph{text}.\\end{minipage}\\quad\\includegraphics{c.png}\n\
+             \\caption{Both.}\\label{f:all}\\end{figure}\n\
+             \\ref{s:a} \\ref{s:b} \\ref{f:all}",
+        )
+        .unwrap();
+        let Block::Figure { rows, labels, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*labels, ["f:all"]);
+        assert_eq!(rows.len(), 2);
+        let [a, b] = &rows[0][..] else { panic!() };
+        assert_eq!(a.kind, PanelKind::Subfigure('a'));
+        assert_eq!(a.align, VAlign::Top);
+        assert_eq!(a.width, Some(Width::Line(0.4)));
+        assert_eq!(a.labels, ["s:a"]);
+        assert_eq!(a.gap, Spacing::Space);
+        assert_eq!(b.kind, PanelKind::Subfigure('b'));
+        assert_eq!(b.gap, Spacing::Fill);
+        assert!(b.centered);
+        assert_eq!(b.align, VAlign::Center);
+        assert_eq!(b.labels, ["s:b"]);
+        let [m, i] = &rows[1][..] else { panic!() };
+        assert_eq!(m.kind, PanelKind::Minipage);
+        assert_eq!(m.align, VAlign::Bottom);
+        assert_eq!(i.kind, PanelKind::Loose);
+        assert_eq!(i.gap, Spacing::Em(1.0));
+        let Block::Paragraph { inlines, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "1a 1b 1");
+    }
+
+    #[test]
+    fn a_new_figure_restarts_the_subfigure_letters() {
+        let d = with_subcaption(
+            "\\begin{figure}\\begin{subfigure}{1cm}\\label{x}\\end{subfigure}\\end{figure}\n\
+             \\begin{figure}\\begin{subfigure}{1cm}\\label{y}\\end{subfigure}\\end{figure}\n\\ref{x} \\ref{y}",
+        )
+        .unwrap();
+        let Block::Paragraph { inlines, .. } = &d.blocks[2] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "1a 2a");
+    }
+
+    #[test]
+    fn panel_environments_are_checked() {
+        let error = |body: &str| with_subcaption(body).expect_err("an error").message;
+        assert!(error("\\begin{minipage}{1cm}x\\end{minipage}").contains("inside a `figure`"));
+        assert!(
+            error("\\begin{figure}\\begin{minipage}{1cm}\\caption{c}\\end{minipage}\\end{figure}")
+                .contains("subfigure")
+        );
+        assert!(
+            error("\\begin{figure}\\begin{minipage}[x]{1cm}a\\end{minipage}\\end{figure}")
+                .contains("`b`, `t` or `c`")
+        );
+        assert!(
+            error("\\begin{figure}\\hfill\\hfill\\includegraphics{a.png}\\end{figure}")
+                .contains("one space command")
+        );
+    }
+
+    #[test]
+    fn a_command_falx_knows_needs_no_usepackage() {
+        let source = "\\documentclass{article}\n\\definecolor{c}{HTML}{000000}\n\\begin{document}\n\
+                      \\begin{align}a\\label{e}\\end{align}\n\\eqref{e} \\citep{a} \\cite[see][p]{a}\n\
+                      \\textcolor{red}{a} $\\upalpha \\mathbb{R} \\text{b}$ \\url{https://example.org}\n\
+                      \\[\\begin{cases}a\\end{cases}\\]\n\
+                      \\begin{tabular}{l}\\toprule a\\end{tabular}\n\
+                      \\begin{figure}\\begin{subfigure}{1cm}\\includegraphics{a.png}\\end{subfigure}\\end{figure}\n\
+                      \\bibliographystyle{plainnat}\n\\end{document}";
+        build(source, "today").unwrap_or_else(|e| panic!("{}", e.display(source)));
+    }
+
+    #[test]
+    fn hspace_in_text_is_a_kern_or_a_skip() {
+        let d = doc("a\\hspace{2em}b\\hspace{3mm}c\\hspace{0.5\\linewidth}d");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let skips: Vec<&Inline> = inlines
+            .iter()
+            .filter(|i| matches!(i, Inline::Kern(_) | Inline::Skip(_)))
+            .collect();
+        assert!(matches!(skips[0], Inline::Kern(e) if *e == 2.0));
+        assert!(matches!(skips[1], Inline::Skip(Width::Points(p)) if (*p - 8.51).abs() < 0.01));
+        assert!(matches!(skips[2], Inline::Skip(Width::Line(f)) if *f == 0.5));
     }
 
     #[test]
@@ -1046,6 +2702,141 @@ mod tests {
     }
 
     #[test]
+    fn labels_belong_to_the_block_they_name() {
+        let d = doc(
+            "\\section{A}\\label{s}\\label{t}\n\\begin{equation}x\\label{e}\\end{equation}\n\\ref{s} \\eqref{e}",
+        );
+        let Block::Heading { labels, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*labels, ["s", "t"]);
+        let Block::Equation { labels, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*labels, ["e"]);
+        let Some(Block::Paragraph { inlines, .. }) = d.blocks.last() else {
+            panic!("a paragraph ends the document")
+        };
+        let refs: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Ref(r) => Some((&*r.key, r.paren, &*r.number)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(refs, [("s", false, "1"), ("e", true, "1")]);
+    }
+
+    fn align_rows(d: &Document, at: usize) -> Vec<(String, Option<String>, Vec<String>)> {
+        let Block::Align { rows, .. } = &d.blocks[at] else {
+            panic!("expected an align, got {:?}", d.blocks[at]);
+        };
+        rows.iter()
+            .map(|r| {
+                (
+                    r.formula.source.trim().to_string(),
+                    r.number.clone(),
+                    r.labels.clone(),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn each_row_of_an_align_is_numbered_unless_it_says_not() {
+        let d = doc("\\begin{equation}a\\end{equation}\n\
+             \\begin{align}\n  x &= 1 \\label{one} \\\\\n  y &= 2 \\nonumber \\\\\n  z &= 3 \\notag \\\\\n  w &= 4 \\label{four} \\label{also}\n\\end{align}\n\
+             \\begin{equation}b\\end{equation}See \\eqref{four} and \\eqref{one}.");
+        let some = |n: &str| Some(n.to_string());
+        assert_eq!(
+            align_rows(&d, 1),
+            [
+                ("x &= 1".into(), some("2"), vec!["one".into()]),
+                ("y &= 2".into(), None, vec![]),
+                ("z &= 3".into(), None, vec![]),
+                (
+                    "w &= 4".into(),
+                    some("3"),
+                    vec!["four".into(), "also".into()]
+                ),
+            ]
+        );
+        let Block::Equation { number, .. } = &d.blocks[2] else {
+            panic!()
+        };
+        assert_eq!(number.as_deref(), Some("4"));
+        let Block::Paragraph { inlines, .. } = &d.blocks[2 + 1] else {
+            panic!("{:?}", d.blocks)
+        };
+        let numbers: Vec<_> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Ref(r) => Some(&*r.number),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(numbers, ["3", "2"]);
+    }
+
+    #[test]
+    fn a_starred_align_and_gather_are_unnumbered_and_a_gather_row_may_be_numbered() {
+        let d = doc(
+            "\\begin{align*}a &= b \\\\ c &= d \\\\\\end{align*}\\begin{gather}e \\\\ f \\nonumber\\end{gather}",
+        );
+        assert_eq!(
+            align_rows(&d, 0),
+            [
+                ("a &= b".into(), None, vec![]),
+                ("c &= d".into(), None, vec![])
+            ]
+        );
+        let Block::Align { kind, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        assert_eq!(*kind, AlignKind::Gather);
+        let rows = align_rows(&d, 1);
+        assert_eq!(rows[0].1.as_deref(), Some("1"));
+        assert_eq!(rows[1].1, None);
+    }
+
+    #[test]
+    fn a_row_starts_where_its_source_does() {
+        let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\\begin{align}a \\\\ b\\end{align}\\end{document}\n";
+        let d = build(source, "today").unwrap();
+        let Block::Align { rows, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let starts: Vec<&str> = rows.iter().map(|r| &source[r.formula.span()]).collect();
+        assert_eq!(starts, ["a ", " b"]);
+    }
+
+    #[test]
+    fn labels_of_alignments_are_checked() {
+        let body = |env: &str, row: &str| {
+            format!(
+                "\\documentclass{{article}}\n\\usepackage{{amsmath}}\n\\begin{{document}}\n\\begin{{{env}}}{row}\\end{{{env}}}\\end{{document}}"
+            )
+        };
+        assert!(
+            error(&body("align*", "a \\label{x}")).contains("a `\\label` needs a numbered row")
+        );
+        assert!(error(&body("align", "a \\nonumber \\label{x}")).contains("needs a numbered row"));
+    }
+
+    #[test]
+    fn ensuremath_is_math_in_a_line_of_text() {
+        let d = doc("a \\ensuremath{x^2} b");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Some(Inline::Math(f, _)) = inlines.iter().find(|i| matches!(i, Inline::Math(..)))
+        else {
+            panic!("{inlines:?}")
+        };
+        assert_eq!(f.source, "x^2");
+    }
+
+    #[test]
     fn a_reference_takes_the_style_around_it() {
         let d = doc("\\textbf{see \\ref{s}}\\section{S}\\label{s}");
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
@@ -1055,7 +2846,184 @@ mod tests {
             bold: true,
             ..Style::default()
         };
-        assert_eq!(inlines.last(), Some(&Inline::Text("1".into(), bold)));
+        assert!(
+            matches!(inlines.last(), Some(Inline::Ref(r)) if r.number == "1" && r.style == bold)
+        );
+    }
+
+    #[test]
+    fn citations_keep_their_keys_notes_and_style() {
+        let source = "\\documentclass{article}\n\\usepackage{natbib}\n\\bibliographystyle{plainnat}\n\
+            \\begin{document}\n\\textbf{\\citep[see][p.~3]{a, b}} \\cite{c} \\citet[x]{d}\n\\end{document}\n";
+        let d = build(source, "today").unwrap();
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let cites: Vec<&Citation> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Cite(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(cites[0].keys, ["a", "b"]);
+        assert_eq!(cites[0].kind, CiteKind::Paren);
+        assert_eq!(cites[0].before.as_deref(), Some("see"));
+        assert_eq!(cites[0].after.as_deref(), Some("p.~3"));
+        assert!(cites[0].style.bold);
+        assert_eq!(&source[cites[0].span.clone()], "\\citep[see][p.~3]{a, b}");
+        assert_eq!(cites[1].kind, CiteKind::Paren);
+        assert_eq!(cites[2].kind, CiteKind::Text);
+        assert_eq!(
+            (cites[2].before.as_deref(), cites[2].after.as_deref()),
+            (None, Some("x"))
+        );
+    }
+
+    #[test]
+    fn bibliography_commands() {
+        let d = build(
+            "\\documentclass{article}\n\\usepackage{natbib}\\bibliographystyle{unsrtnat}\n\\begin{document}\\bibliography{a, b/c}\\end{document}",
+            "today",
+        )
+        .unwrap();
+        let names: Vec<_> = d.bibliographies().iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(names, ["a", "b/c"]);
+        let Block::Bibliography { style, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*style, BibStyle::UnsrtNat);
+        let plain = build(
+            "\\documentclass{article}\\begin{document}\\bibliography{a}\\end{document}",
+            "today",
+        )
+        .unwrap();
+        let Block::Bibliography { style, .. } = &plain.blocks[0] else {
+            panic!()
+        };
+        assert_eq!(*style, BibStyle::Plain);
+    }
+
+    #[test]
+    fn typed_greek_is_text_in_every_place_that_takes_text() {
+        let d = doc(
+            "\u{3b1}-helix \\cite[\u{3b2}]{a} $\\text{\u{3b3}} \u{3b4}$\n\n\
+                     \\begin{figure}\\includegraphics{a.png}\\caption{\u{3a9}}\\end{figure}",
+        );
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        assert!(text(inlines).starts_with("\u{3b1}-helix"));
+        assert!(
+            inlines
+                .iter()
+                .any(|i| matches!(i, Inline::Cite(c) if c.after.as_deref() == Some("\u{3b2}")))
+        );
+        assert!(
+            inlines
+                .iter()
+                .any(|i| matches!(i, Inline::Math(f, _) if f.source == "\\text{\u{3b3}} \u{3b4}"))
+        );
+        let Block::Figure {
+            caption: Some(caption),
+            ..
+        } = &d.blocks[1]
+        else {
+            panic!()
+        };
+        assert_eq!(text(caption), "\u{3a9}");
+    }
+
+    #[test]
+    fn a_greek_letter_is_declared_in_the_one_form_the_writer_writes() {
+        let source = "\\documentclass{article}\n\\usepackage{upgreek}\n\
+                      \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
+                      \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
+                      \\begin{document}\n\u{3b1}\u{3a9}\n\\end{document}\n";
+        build(source, "today").unwrap_or_else(|e| panic!("{}", e.display(source)));
+        let declared = |line: &str| {
+            error(&format!(
+                "\\documentclass{{article}}\n{line}\n\\begin{{document}}\\end{{document}}"
+            ))
+        };
+        let not_greek = "falx reads `\\DeclareUnicodeCharacter` only for a Greek letter, \
+                         as in `\\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}`";
+        for code in ["03b1", "3B1", "003B1", "00E9", "0391", "x"] {
+            assert_eq!(
+                declared(&format!(
+                    "\\DeclareUnicodeCharacter{{{code}}}{{\\ensuremath{{\\upalpha}}}}"
+                )),
+                format!("2:25: {not_greek}")
+            );
+        }
+        for meaning in [
+            "\\ensuremath{\\alpha}",
+            "$\\upalpha$",
+            "\\ensuremath{\\upalpha} ",
+            "\\upalpha",
+        ] {
+            assert_eq!(
+                declared(&format!("\\DeclareUnicodeCharacter{{03B1}}{{{meaning}}}")),
+                "2:31: falx declares `\u{3b1}` only as `\\ensuremath{\\upalpha}`"
+            );
+        }
+        assert_eq!(
+            error(
+                "\\documentclass{article}\\begin{document}\n\
+                 \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\\end{document}"
+            ),
+            "2:1: `\\DeclareUnicodeCharacter` belongs before `\\begin{document}`"
+        );
+    }
+
+    #[test]
+    fn citation_errors() {
+        let body = |body: &str| {
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
+        };
+        assert_eq!(
+            error(&body("\\citep[\u{2264}]{a}")),
+            "1:47: falx does not accept a typed `\u{2264}` in text; write `$\\le$`"
+        );
+        assert_eq!(
+            error(&body("\\citep[50%]{a}")),
+            "1:46: a citation note is plain text"
+        );
+        assert_eq!(
+            error(&body("\\cite{a,,b}")),
+            "1:40: a citation names a key between commas"
+        );
+        assert_eq!(
+            error(&body("\\bibliography{a}\\bibliography{b}")),
+            "1:56: a document has one `\\bibliography`"
+        );
+        assert_eq!(
+            error(&body("\\begin{center}\\bibliography{a}\\end{center}")),
+            "1:54: `\\bibliography` goes at the top level of the document"
+        );
+        assert_eq!(
+            error(&body("\\bibliographystyle{ieee}")),
+            "1:58: falx knows the bibliography styles `plain`, `unsrt`, `plainnat` and `unsrtnat`, not `ieee`"
+        );
+    }
+
+    #[test]
+    fn citet_needs_a_natbib_style() {
+        let source = |style: &str| {
+            format!(
+                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
+                 \\cite{{a}} and\n  \\citet{{b}} \\citet{{c}}\n{style}\\bibliography{{r}}\n\
+                 \\end{{document}}\n"
+            )
+        };
+        let needs = "5:3: `\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`";
+        assert_eq!(error(&source("")), needs);
+        assert_eq!(error(&source("\\bibliographystyle{plain}\n")), needs);
+        assert_eq!(error(&source("\\bibliographystyle{unsrt}\n")), needs);
+        for style in ["plainnat", "unsrtnat"] {
+            let named = source(&format!("\\bibliographystyle{{{style}}}\n"));
+            assert!(build(&named, "today").is_ok(), "{style}");
+        }
     }
 
     #[test]
@@ -1071,6 +3039,416 @@ mod tests {
         assert_eq!(text(date), "today");
     }
 
+    fn table_doc(body: &str) -> Document {
+        let source = format!(
+            "\\documentclass{{article}}\\usepackage{{booktabs}}\n\\begin{{document}}{body}\\end{{document}}"
+        );
+        build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)))
+    }
+
+    fn table_error(body: &str) -> String {
+        let source = format!(
+            "\\documentclass{{article}}\\usepackage{{booktabs}}\n\\begin{{document}}{body}\\end{{document}}"
+        );
+        error(&source)
+    }
+
+    fn cell_text(row: &Row) -> Vec<String> {
+        let Row::Cells(cells) = row else { panic!() };
+        cells.iter().map(|c| text(&c.inlines)).collect()
+    }
+
+    #[test]
+    fn a_tabular_reads_columns_rows_and_rules() {
+        let d = table_doc(
+            "\\begin{tabular}{@{}l|cp{3cm}r@{}}\\toprule a & $x$ & \\textbf{b} & c \\\\ \\midrule d & e \\\\ \\bottomrule\\end{tabular}",
+        );
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let aligns: Vec<_> = table.spec.columns.iter().map(|c| c.align).collect();
+        assert_eq!(
+            aligns,
+            [
+                CellAlign::Left,
+                CellAlign::Center,
+                CellAlign::Left,
+                CellAlign::Right
+            ]
+        );
+        assert!(table.spec.columns[2].width.is_some());
+        let gaps: Vec<_> = table
+            .spec
+            .gaps
+            .iter()
+            .map(|g| (g.rules, g.padded))
+            .collect();
+        assert_eq!(
+            gaps,
+            [(0, false), (1, true), (0, true), (0, true), (0, false)]
+        );
+        assert_eq!(table.rows.len(), 5);
+        assert!(matches!(table.rows[0], Row::Rule(Rule::Top, _)));
+        assert_eq!(cell_text(&table.rows[1]), ["a", "$x$", "b", "c"]);
+        assert!(matches!(table.rows[2], Row::Rule(Rule::Mid, _)));
+        assert_eq!(cell_text(&table.rows[3]), ["d", "e"]);
+        assert!(matches!(table.rows[4], Row::Rule(Rule::Bottom, _)));
+    }
+
+    #[test]
+    fn cells_keep_their_source_spans() {
+        let body = "\\begin{tabular}{ll}alpha & \\textbf{beta} \\\\ & x\\end{tabular}";
+        let source =
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}");
+        let d = build(&source, "today").unwrap();
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let Row::Cells(first) = &table.rows[0] else {
+            panic!()
+        };
+        assert_eq!(&source[first[0].span.clone()], "alpha ");
+        assert_eq!(&source[first[1].span.clone()], " \\textbf{beta} ");
+        let Row::Cells(second) = &table.rows[1] else {
+            panic!()
+        };
+        assert!(second[0].inlines.is_empty());
+        assert!(source[table.span.clone()].starts_with("\\begin{tabular}"));
+    }
+
+    #[test]
+    fn multicolumn_and_cmidrule() {
+        let d = table_doc(
+            "\\begin{tabular}{lccc}& \\multicolumn{2}{|c|}{Group} & x \\\\ \\cmidrule(lr){2-3}\\cmidrule{4-4} a & b & c & d\\end{tabular}",
+        );
+        let Block::Tabular(table) = &d.blocks[0] else {
+            panic!()
+        };
+        let Row::Cells(cells) = &table.rows[0] else {
+            panic!()
+        };
+        assert_eq!(cells[1].columns, 2);
+        assert_eq!(text(&cells[1].inlines), "Group");
+        let own = cells[1].spec.as_ref().unwrap();
+        assert_eq!(own.columns[0].align, CellAlign::Center);
+        assert_eq!((own.gaps[0].rules, own.gaps[1].rules), (1, 1));
+        let Row::Rule(first, span) = &table.rows[1] else {
+            panic!()
+        };
+        let both = Trim {
+            left: true,
+            right: true,
+        };
+        assert_eq!(
+            *first,
+            Rule::Cmid {
+                columns: 1..3,
+                trim: both
+            }
+        );
+        assert!(!span.is_empty());
+        let Row::Rule(second, _) = &table.rows[2] else {
+            panic!()
+        };
+        assert_eq!(
+            *second,
+            Rule::Cmid {
+                columns: 3..4,
+                trim: Trim::default()
+            }
+        );
+    }
+
+    #[test]
+    fn tables_number_apart_from_figures_and_remember_the_caption_side() {
+        let d = table_doc(
+            "\\begin{figure}\\caption{F}\\end{figure}\n\\begin{table}[t]\\centering\\caption{First.}\\label{t:a}\\begin{tabular}{l}a\\end{tabular}\\end{table}\n\\begin{table}\\begin{tabular}{l}b\\end{tabular}\\caption{Second.}\\end{table}\nTable~\\ref{t:a}.",
+        );
+        let Block::Table {
+            number,
+            caption,
+            caption_above,
+            centered,
+            ..
+        } = &d.blocks[1]
+        else {
+            panic!()
+        };
+        assert_eq!(number, "1");
+        assert_eq!(text(caption.as_ref().unwrap()), "First.");
+        assert!(*caption_above && *centered);
+        let Block::Table {
+            number,
+            caption_above,
+            centered,
+            ..
+        } = &d.blocks[2]
+        else {
+            panic!()
+        };
+        assert_eq!(number, "2");
+        assert!(!*caption_above && !*centered);
+        let Block::Paragraph { inlines, .. } = &d.blocks[3] else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "Table~1.");
+    }
+
+    #[test]
+    fn table_errors() {
+        assert_eq!(
+            table_error("\\begin{tabular}{ll}a & b & c\\end{tabular}"),
+            "2:43: this row has more cells than the table's 2 columns"
+        );
+        assert_eq!(
+            table_error("a & b"),
+            "2:19: `&` is only for tables and alignments; write `\\&` for an ampersand"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}a \\hline\\end{tabular}"),
+            "2:37: `\\hline` goes at the start of a row"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}a & b \\\\ \\hline\\end{tabular}"),
+            "2:38: this row has more cells than the table's 1 columns"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{lx}a\\end{tabular}"),
+            "2:32: falx reads the column types `l`, `c`, `r`, `p{...}`, `|` and `@{}`, not `x`"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}\\cmidrule{1-2} a\\end{tabular}"),
+            "2:44: `\\cmidrule` takes a column range such as `{2-3}`"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{ll}a \\multicolumn{2}{c}{b}\\end{tabular}"),
+            "2:38: a `\\multicolumn` fills a whole cell"
+        );
+        assert_eq!(
+            table_error("\\begin{tabular}{l}\\end{tabular}"),
+            "2:17: this table has no rows"
+        );
+        assert_eq!(
+            table_error("\\begin{table}\\caption{x}\\end{table}"),
+            "2:30: a table needs a `tabular`"
+        );
+        assert_eq!(
+            table_error("\\hline"),
+            "2:17: `\\hline` does not belong inside a line of text"
+        );
+    }
+
+    fn coloured_source(body: &str) -> String {
+        format!(
+            "\\documentclass{{article}}\n\\usepackage{{xcolor,upgreek}}\n\
+             \\definecolor{{brand}}{{HTML}}{{FF8000}}\n\
+             \\begin{{document}}\n{body}\n\\end{{document}}\n"
+        )
+    }
+
+    fn coloured(body: &str) -> Document {
+        let source = coloured_source(body);
+        build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)))
+    }
+
+    /// The text and colour of each run of text in the first paragraph.
+    fn runs(d: &Document) -> Vec<(String, Colour)> {
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!("expected a paragraph")
+        };
+        inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Text(t, style, _) => Some((t.clone(), style.colour)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    const RED: Colour = Colour::new(255, 0, 0);
+    const BLUE: Colour = Colour::new(0, 0, 255);
+
+    #[test]
+    fn textcolor_colours_its_text_only() {
+        let d = coloured("a \\textcolor{red}{b \\textbf{c}} d");
+        assert_eq!(
+            runs(&d),
+            [
+                ("a".into(), Colour::BLACK),
+                ("b".into(), RED),
+                ("c".into(), RED),
+                ("d".into(), Colour::BLACK)
+            ]
+        );
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Inline::Text(_, bold, _) = &inlines[4] else {
+            panic!()
+        };
+        assert!(bold.bold && bold.colour == RED);
+    }
+
+    #[test]
+    fn color_colours_the_rest_of_its_group() {
+        let d = coloured("a {b \\color{blue} c {\\color{red} d} e} f");
+        assert_eq!(
+            runs(&d),
+            [
+                ("a".into(), Colour::BLACK),
+                ("b".into(), Colour::BLACK),
+                ("c".into(), BLUE),
+                ("d".into(), RED),
+                ("e".into(), BLUE),
+                ("f".into(), Colour::BLACK)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_colour_applies_in_captions_cells_and_references() {
+        let d = coloured(
+            "\\begin{figure}\\caption{\\textcolor{red}{Cap}}\\label{f}\\end{figure}\n\
+             \\textcolor{blue}{\\ref{f}}",
+        );
+        let Block::Figure { caption, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let Some(Inline::Text(_, style, _)) = caption.as_ref().and_then(|c| c.last()) else {
+            panic!()
+        };
+        assert_eq!(style.colour, RED);
+        let Block::Paragraph { inlines, .. } = &d.blocks[1] else {
+            panic!()
+        };
+        let Inline::Ref(r) = &inlines[0] else {
+            panic!()
+        };
+        assert_eq!(r.style.colour, BLUE);
+    }
+
+    #[test]
+    fn definecolor_works_in_the_preamble_and_the_body() {
+        let d = coloured(
+            "\\definecolor{grey}{rgb}{0.2,0.2,0.2}\\textcolor{brand}{a}\\textcolor{grey}{b}\
+             \\textcolor{brand!50!black}{c}\\textcolor[HTML]{00FF00}{d}\\textcolor[RGB]{0,0,255}{e}",
+        );
+        let colours: Vec<Colour> = runs(&d).into_iter().map(|r| r.1).collect();
+        assert_eq!(
+            colours,
+            [
+                Colour::new(255, 128, 0),
+                Colour::new(51, 51, 51),
+                Colour::new(128, 64, 0),
+                Colour::new(0, 255, 0),
+                BLUE,
+            ]
+        );
+    }
+
+    #[test]
+    fn math_takes_the_colour_of_its_text() {
+        let d = coloured("\\textcolor{red}{$x$} {\\color{blue} $y$} $z$");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let colours: Vec<Colour> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Math(_, colour) => Some(*colour),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(colours, [RED, BLUE, Colour::BLACK]);
+    }
+
+    #[test]
+    fn colour_mistakes_say_what_is_wrong() {
+        let message = |body: &str| error(&coloured_source(body));
+        assert_eq!(
+            message("\\textcolor{mauve}{a}"),
+            "5:11: falx does not know the colour `mauve`; `\\definecolor` defines it"
+        );
+        assert_eq!(
+            message("\\color{red} a"),
+            "5:1: falx reads `\\color` only inside a group, as in `{\\color{red} text}`"
+        );
+        assert_eq!(
+            message("\\definecolor{c}{HTML}{12} a"),
+            "5:22: `12` is not six hex digits"
+        );
+    }
+
+    #[test]
+    fn a_typed_character_in_math_is_read_and_kept_as_typed() {
+        let d = doc("Text $\\alpha$ and $\u{3b1} \u{2264} \u{3b2}$ and \\[ x \u{2192} y \\]");
+        let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
+            panic!()
+        };
+        let sources: Vec<&str> = inlines
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Math(f, _) => Some(f.source.as_str()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sources, ["\\alpha", "\u{3b1} \u{2264} \u{3b2}"]);
+    }
+
+    #[test]
+    fn a_typed_character_in_math_with_no_command_is_an_error() {
+        let source =
+            "\\documentclass{article}\n\\begin{document}\nText $x + \u{e9}$.\n\\end{document}\n";
+        assert_eq!(
+            error(source),
+            "3:11: `\u{e9}` is not a character falx knows in math"
+        );
+    }
+
+    #[test]
+    fn a_package_takes_the_options_falx_sets_the_same() {
+        for preamble in [
+            "\\usepackage[numbers]{natbib}",
+            "\\usepackage[ hidelinks , unicode ]{hyperref}",
+            "\\usepackage[reqno]{amsmath}",
+            "\\usepackage[rgb]{xcolor}",
+            "\\usepackage[]{url}",
+        ] {
+            let source = format!(
+                "\\documentclass{{article}}\n{preamble}\n\\begin{{document}}\n\\end{{document}}\n"
+            );
+            let built =
+                build(&source, "today").unwrap_or_else(|e| panic!("{}", e.display(&source)));
+            assert!(built.blocks.is_empty());
+        }
+    }
+
+    #[test]
+    fn a_package_option_falx_does_not_set_is_an_error() {
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[authoryear]{natbib}"),
+            "2:12: falx does not take the option `authoryear` for the package `natbib`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[numbers,sort]{natbib}"),
+            "2:12: falx does not take the option `sort` for the package `natbib`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[leqno]{amsmath}"),
+            "2:12: falx does not take the option `leqno` for the package `amsmath`"
+        );
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[dvipsnames]{xcolor}"),
+            "2:12: falx does not take the option `dvipsnames` for the package `xcolor`"
+        );
+        // LaTeX passes the option to both packages, and url
+        // has no option `numbers`
+        assert_eq!(
+            error("\\documentclass{article}\n\\usepackage[numbers]{natbib,url}"),
+            "2:12: falx does not take the option `numbers` for the package `url`"
+        );
+    }
+
     #[test]
     fn errors() {
         assert_eq!(
@@ -1084,10 +3462,6 @@ mod tests {
         assert_eq!(
             error("\\documentclass{article}\\usepackage{tikz}"),
             "1:35: falx does not implement the package `tikz`"
-        );
-        assert_eq!(
-            error("\\documentclass{article}\\begin{document}\\eqref{x}\\end{document}"),
-            "1:40: `\\eqref` needs `\\usepackage{amsmath}`"
         );
         assert_eq!(
             error("\\documentclass{article}\\begin{document}\\ref{x}\\end{document}"),

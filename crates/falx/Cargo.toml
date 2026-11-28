@@ -1,7 +1,7 @@
 [package]
 name = "falx"
-version = "0.1.0"
-description = "almost LaTeX: typesets documents written in a strict subset of LaTeX"
+version = "0.2.0"
+description = "falx is almost latex: typesets documents written in a LaTeX inspired syntax"
 readme = "../../README.md"
 edition.workspace = true
 authors.workspace = true

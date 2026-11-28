@@ -3,20 +3,20 @@
   "title": "falx's reference list differs from the .bst in four places",
   "body": "Comparing falx's reference list with pdflatex's output from the LaTeX writer, under all four styles, found four differences besides names. Commit a3985c8 fixed names. Each `.bst` decides these, so falx's list in `cite.rs` should follow it.\n\n- A book with only an `editor`: pdflatex adds \", editors\" after the names, and falx omits it.\n- pdflatex lowercases the `edition` field (\"second edition\"), and falx prints it as typed.\n- pdflatex keeps a `phdthesis` title's case (\"Deep Thoughts\"), and falx sentence-cases it.\n- `plain` and `unsrt` print no `url` for a `misc` entry, and falx prints \"URL …\" under every style. `plainnat` and `unsrtnat` print it.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-a2a793",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-28T06:28:10.02456118Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T05:42:59.943457417Z",
-  "updated_at": "2026-11-28T06:17:03.269911329Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-28T06:17:03.279659996Z",
+  "closed_at": "2026-11-28T06:17:03.279659996Z",
+  "close_reason": "Fixed on dev in four commits: 34dc47d adds \", editor\" or \", editors\" after a book's editors, ec268d6 sets the edition in the case `format.edition` gives it, 4bcd185 sets a `phdthesis` title in italic with its case kept, and 77aff2b prints a `misc` entry's `url` only under `plainnat` and `unsrtnat`.",
+  "resolution": "done",
   "notes": [
     {
       "id": "52bfe07a",
@@ -32,6 +32,9 @@
       "commit": "2797da8",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "77aff2b",
+      "branch": "dev"
+    }
   }
 }

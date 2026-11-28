@@ -15,7 +15,7 @@
   "lease_expires": "2026-11-28T10:55:41.835838123Z",
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.761504981Z",
-  "updated_at": "2026-11-28T10:40:41.835838123Z",
+  "updated_at": "2026-11-28T11:14:58.641367387Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -34,6 +34,14 @@
       "author": "Jack Roddy/1b37c524",
       "text": "Correction: LaTeX can put a float at the top of the current page after text has been set there, through `\\@addtotoporbot` when `\\@topnum` and the top room allow. A float waits while an earlier one of its type waits. Jack also chose on 2026-11-28 to accept `!` in the placement argument. The writer writes the stored placement and nothing for the default, in place of today's fixed `[t]`. The limits are article's: topnumber 2, topfraction .7, bottomnumber 1, bottomfraction .3, totalnumber 3, textfraction .2, floatpagefraction .5.",
       "commit": "e882c31",
+      "branch": "dev"
+    },
+    {
+      "id": "c63fb5e6",
+      "at": "2026-11-28T11:14:58.641366507Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Choices made while Jack was away, each the one that keeps falx closest to pdflatex. Each can be revisited.\n\n- A lone `h` stays `h` in `doc::Placement`, against the plan to store it as `ht`. latex.ltx's `\\@resethfps` adds `t` only after `\\@addtocurcol` fails to set the float where it stands, and the float then waits for a later page. A float with `[ht]` may also go at the top of the page it stands on. The two set differently, so the collapse rule in CLAUDE.md keeps them apart. The writer writes `[h]` back as `[h]`.\n- `\\clearpage` became `doc::Block::ClearPage`, apart from `\\newpage`. They had collapsed into `Block::PageBreak`, but `\\clearpage` also puts the floats that wait on pages of floats, so they no longer set the same way.\n- `\\maketitle` keeps floats off the top of its page through a new `Entry::NoTopFloats`, since `article.cls` sets `\\@topnum` to 0 there. Without it the examples with a title put their tables on the first page where pdflatex puts them on the second.\n- A figure's caption now sits a `\\baselineskip` below `\\abovecaptionskip`, which fixed figures that were 5pt shorter than pdflatex's. Float heights decide placement, so this went in first as its own commit.\n- `pages::fill` keeps the rule from the page builder that a first line below top floats that does not fit waits for the next page. pdflatex would set it overfull. LaTeX's limits leave a fifth of the page for text unless a float has `!`, so no compared document reached that rule.",
+      "commit": "5ff08e2",
       "branch": "dev"
     }
   ],

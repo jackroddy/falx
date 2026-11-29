@@ -7,6 +7,14 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Changed
+
+- `cite::resolve` checks the characters of a cited entry and declares
+  its Greek letters in a fixed list of fields that any of the four
+  styles can print, whatever the style. A typed character falx does
+  not accept in such a field, such as a `url` under `plain`, is now an
+  error. `Bibitem::url` is true when the entry has a `url` or a `doi`.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

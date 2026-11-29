@@ -14,8 +14,8 @@ use crate::lang::{self, Error};
 /// `bibs` holds the text of each `.bib` file that `Document::bibliographies`
 /// lists, by the name as written. A key that no file defines is an error
 /// at the citation. A character that text does not accept is an error
-/// in a field that a cited entry prints. That error is at the
-/// `\bibliography` and names the line and column in the `.bib` file.
+/// in a field of a cited entry that a style can print. That error is at
+/// the `\bibliography` and names the line and column in the `.bib` file.
 /// Entries are numbered in order of first citation for `unsrt` and
 /// `unsrtnat`. `plain` sorts them by author, year and title, and
 /// `plainnat` by author, year and key, each as its `.bst` file does.
@@ -64,7 +64,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     }
     for entry in &cited {
         let file = sources[entry.key.as_str()];
-        check_printed(entry, style, file, &bibs[&file.name])?;
+        check_printed(entry, file, &bibs[&file.name])?;
     }
     let extra_labels = bst::sort(&mut cited, style);
 
@@ -93,13 +93,12 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
                 .enumerate()
                 .map(|(i, (entry, &extra_label))| {
                     let (inlines, _) = bst::bibitem(entry, style, extra_label);
-                    let printed = printed(entry, style);
                     Bibitem {
                         key: entry.key.clone(),
                         number: i + 1,
                         inlines,
-                        greek: greek(entry, &printed),
-                        url: printed.iter().any(|&name| matches!(name, "url" | "doi")),
+                        greek: greek(entry),
+                        url: entry.field("url").is_some() || entry.field("doi").is_some(),
                     }
                 })
                 .collect();
@@ -133,27 +132,44 @@ fn read_entries<'f>(
     Ok(entries)
 }
 
-/// The fields of `entry` that its reference list entry and
-/// [`author_names`] print.
-fn printed(entry: &Entry, style: BibStyle) -> Vec<&'static str> {
-    let (_, mut printed) = bst::bibitem(entry, style, false);
-    let names = match entry.field("author") {
-        Some(_) => "author",
-        None => "editor",
-    };
-    printed.push(names);
-    if bst::names(entry.field(names).unwrap_or("")).is_empty() {
-        printed.extend(["organization", "title"]);
-    }
-    printed
-}
+/// The fields that any of the four styles can print. Their characters
+/// are checked and their Greek letters declared for every style, so
+/// the LaTeX writer's output compiles whatever bibtex prints.
+const PRINTED: &[&str] = &[
+    "author",
+    "editor",
+    "title",
+    "booktitle",
+    "journal",
+    "publisher",
+    "school",
+    "institution",
+    "organization",
+    "address",
+    "edition",
+    "volume",
+    "number",
+    "pages",
+    "eid",
+    "year",
+    "month",
+    "note",
+    "howpublished",
+    "series",
+    "chapter",
+    "type",
+    "key",
+    "url",
+    "doi",
+    "isbn",
+    "issn",
+];
 
-/// Check each typed character of the fields `entry` prints. `text` is
-/// the file the entry is from.
-fn check_printed(entry: &Entry, style: BibStyle, file: &BibFile, text: &str) -> Result<(), Error> {
-    let printed = printed(entry, style);
+/// Check each typed character of the [`PRINTED`] fields of `entry`.
+/// `text` is the file the entry is from.
+fn check_printed(entry: &Entry, file: &BibFile, text: &str) -> Result<(), Error> {
     for field in &entry.fields {
-        if !printed.contains(&field.name.as_str()) {
+        if !PRINTED.contains(&field.name.as_str()) {
             continue;
         }
         if let Some((i, c)) = field
@@ -171,13 +187,13 @@ fn check_printed(entry: &Entry, style: BibStyle, file: &BibFile, text: &str) -> 
     Ok(())
 }
 
-/// The Greek letters typed in the `printed` fields of `entry`, sorted,
-/// each once.
-fn greek(entry: &Entry, printed: &[&str]) -> Vec<char> {
+/// The Greek letters typed in the [`PRINTED`] fields of `entry`,
+/// sorted, each once.
+fn greek(entry: &Entry) -> Vec<char> {
     let mut letters: Vec<char> = entry
         .fields
         .iter()
-        .filter(|field| printed.contains(&field.name.as_str()))
+        .filter(|field| PRINTED.contains(&field.name.as_str()))
         .flat_map(|field| field.value.chars())
         .filter(|c| crate::math::upgreek(*c).is_some())
         .collect();
@@ -676,19 +692,17 @@ mod tests {
     }
 
     #[test]
-    fn a_printed_field_of_a_cited_entry_follows_the_text_rule() {
+    fn a_printable_field_of_a_cited_entry_follows_the_text_rule() {
         let bib = "@article{a,\n  title = {Over \u{436}},\n  year = 2000}\n\
                    @misc{b, url = {http://x.org/\u{436}}}";
         assert_eq!(
             cite_from("plain", bib, "a").unwrap_err(),
             "4:1: refs.bib:2:17: falx does not accept a typed `\u{436}` in text"
         );
-        // the natbib styles print the url of a misc entry
         assert_eq!(
-            cite_from("plainnat", bib, "b").unwrap_err(),
+            cite_from("plain", bib, "b").unwrap_err(),
             "4:1: refs.bib:4:30: falx does not accept a typed `\u{436}` in text"
         );
-        assert!(cite_from("plain", bib, "b").is_ok());
         let macro_bib = "@string{s = {x \u{436}}}\n@book{a, title = {A } # s}";
         assert_eq!(
             cite_from("plain", macro_bib, "a").unwrap_err(),
@@ -697,37 +711,10 @@ mod tests {
     }
 
     #[test]
-    fn the_natbib_styles_check_isbn_issn_and_doi() {
-        for (field, entry) in [("isbn", "book"), ("issn", "article"), ("doi", "article")] {
-            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{\u{436}\u{3b3}}}}}");
-            assert!(cite_from("plain", &bib, "a").is_ok(), "{field}");
-            assert!(
-                cite_from("plainnat", &bib, "a")
-                    .unwrap_err()
-                    .ends_with("falx does not accept a typed `\u{436}` in text"),
-                "{field}"
-            );
-            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{\u{3b3}}}}}");
-            let d = cite_from("plainnat", &bib, "a").unwrap();
-            let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
-                panic!()
-            };
-            assert_eq!(items[0].greek, ['\u{3b3}'], "{field}");
-            let d = cite_from("plain", &bib, "a").unwrap();
-            let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
-                panic!()
-            };
-            assert!(items[0].greek.is_empty(), "{field}");
-        }
-    }
-
-    #[test]
-    fn uncited_entries_and_unprinted_fields_are_not_checked() {
-        let bib = "@article{a, title = {A}, url = {http://x.org/\u{436}}, \
-                   abstract = {\u{436}}, year = 2000}\n\
+    fn uncited_entries_and_unprintable_fields_are_not_checked() {
+        let bib = "@article{a, title = {A}, abstract = {\u{436}}, year = 2000}\n\
                    @article{b, title = {\u{436}}}";
-        let d = cite_from("plain", bib, "a").unwrap();
-        assert_eq!(rendered(&d, "a"), "A. 2000.");
+        assert!(cite_from("plain", bib, "a").is_ok());
     }
 
     #[test]
@@ -739,7 +726,7 @@ mod tests {
         let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
             panic!()
         };
-        assert_eq!(items[0].greek, ['\u{3a9}', '\u{3b1}']);
+        assert_eq!(items[0].greek, ['\u{3a9}', '\u{3b1}', '\u{3b2}']);
     }
 
     #[test]
@@ -894,21 +881,5 @@ mod tests {
         let bib = "@misc{a, title={T}, journal={J}, volume={1}, publisher={P}, year={2000}}";
         let d = cite_from("plain", bib, "a").unwrap();
         assert_eq!(rendered(&d, "a"), "T, 2000.");
-    }
-
-    #[test]
-    fn the_fields_a_type_prints_are_checked() {
-        let bad = "\u{436}";
-        for (entry, field) in [
-            ("inbook", "series"),
-            ("incollection", "editor"),
-            ("techreport", "type"),
-            ("proceedings", "organization"),
-        ] {
-            let bib = format!("@{entry}{{a, title = {{T}}, {field} = {{{bad}}}}}");
-            assert!(cite_from("plain", &bib, "a").is_err(), "{entry} {field}");
-        }
-        let bib = format!("@misc{{a, title = {{T}}, publisher = {{{bad}}}}}");
-        assert!(cite_from("plain", &bib, "a").is_ok());
     }
 }

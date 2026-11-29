@@ -1510,24 +1510,24 @@ mod tests {
         let mut document = build(source);
         cite::resolve(&mut document, &files).unwrap();
         let tex = write(&document);
-        let declared = "\\usepackage{upgreek}\n\
+        let declared = "\\usepackage{upgreek}\n\\usepackage{url}\n\
                         \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
                         \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
-                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\n";
+                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\
+                        \\DeclareUnicodeCharacter{03B3}{\\ensuremath{\\upgamma}}\n\n";
         assert!(tex.contains(declared), "{tex}");
     }
 
     #[test]
-    fn a_printed_url_or_doi_in_a_cited_entry_loads_url() {
+    fn a_url_or_doi_in_a_cited_entry_loads_url() {
         let bib = "@misc{u, title={T}, url={http://x.org/a_b}}\n\
                    @article{d, title={T}, doi={10.1/a_b}}\n\
                    @book{n, title={T}, publisher={P}}";
         let files = HashMap::from([("one".to_string(), bib.to_string())]);
         for (style, keys, loads) in [
-            ("plainnat", "u", true),
+            ("plain", "u", true),
             ("unsrtnat", "d", true),
             ("plainnat", "n", false),
-            ("plain", "u,d", false),
         ] {
             let source = format!(
                 "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\n\

@@ -600,11 +600,11 @@ pub struct Bibitem {
     pub key: String,
     pub number: usize,
     pub inlines: Vec<Inline>,
-    /// The Greek letters typed in the fields the entry prints, sorted,
+    /// The Greek letters typed in the fields a style can print, sorted,
     /// which the LaTeX writer declares.
     pub greek: Vec<char>,
-    /// Whether the entry prints a `url` or a `doi`, which the `.bbl`
-    /// sets with `\url` or `\doi`.
+    /// Whether the entry has a `url` or a `doi`, which a style can
+    /// print with `\url` or `\doi`.
     pub url: bool,
 }
 

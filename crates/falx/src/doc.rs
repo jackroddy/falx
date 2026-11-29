@@ -115,6 +115,12 @@ fn normalise_blocks(blocks: &mut [Block]) {
                     .for_each(|item| normalise_inlines(&mut item.inlines));
             }
             Block::SwitchColumns { preface, .. } => normalise_blocks(preface),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                normalise_blocks(preface);
+                normalise_blocks(blocks);
+            }
             Block::NewPage | Block::ClearPage => {}
         }
     }
@@ -199,6 +205,12 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             | Block::NewPage
             | Block::ClearPage => {}
             Block::SwitchColumns { preface, .. } => for_each_cite(preface, f),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                for_each_cite(preface, f);
+                for_each_cite(blocks, f);
+            }
         }
     }
 }
@@ -249,6 +261,12 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::NewPage
             | Block::ClearPage => {}
             Block::SwitchColumns { preface, .. } => collect_images(preface, found),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                collect_images(preface, found);
+                collect_images(blocks, found);
+            }
         }
     }
 }
@@ -408,6 +426,13 @@ pub enum Block {
     SwitchColumns {
         columns: u8,
         preface: Vec<Block>,
+    },
+    /// `multicols`: `blocks` set in `columns` balanced columns, below
+    /// `preface` across them.
+    Multicols {
+        columns: u8,
+        preface: Vec<Block>,
+        blocks: Vec<Block>,
     },
 }
 
@@ -795,6 +820,7 @@ const PACKAGES: &[(&str, &[&str])] = &[
     ("xcolor", &["rgb"]),
     ("upgreek", &[]),
     ("subcaption", &[]),
+    ("multicol", &[]),
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -879,8 +905,8 @@ struct Builder {
     bibliography: bool,
     /// How deep the blocks being built are nested.
     depth: u32,
-    /// Whether the blocks being built are the preface of `\twocolumn`.
-    in_preface: bool,
+    /// What the blocks being built sit in.
+    within: Within,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
@@ -900,6 +926,17 @@ enum Kind {
     Equation,
     Figure,
     Table,
+}
+
+/// What the blocks being built sit in, which limits the floats and page
+/// breaks they may hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Within {
+    #[default]
+    Body,
+    /// The optional argument of the command or environment named.
+    Preface(&'static str),
+    Multicols,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -1150,6 +1187,12 @@ impl Builder {
                     date,
                 }));
             }
+            "newpage" | "clearpage" if self.within == Within::Multicols => {
+                return Err(Error::new(
+                    format!("`\\{}` cannot go in `multicols`", c.name),
+                    c.span.clone(),
+                ));
+            }
             "newpage" => return Ok(Some(Block::NewPage)),
             "clearpage" => return Ok(Some(Block::ClearPage)),
             "onecolumn" | "twocolumn" => return self.switch_columns(c).map(Some),
@@ -1201,17 +1244,55 @@ impl Builder {
             ));
         }
         let preface = match c.args.first() {
-            Some(Some(Arg::Nodes(nodes, _))) => {
-                self.in_preface = true;
-                let preface = self.blocks(nodes, Style::default());
-                self.in_preface = false;
-                preface?
-            }
+            Some(Some(Arg::Nodes(nodes, _))) => self.preface(nodes, "`\\twocolumn`")?,
             _ => Vec::new(),
         };
         Ok(Block::SwitchColumns {
             columns: if c.name == "twocolumn" { 2 } else { 1 },
             preface,
+        })
+    }
+
+    fn preface(&mut self, nodes: &[Node<'_>], owner: &'static str) -> Result<Vec<Block>, Error> {
+        let within = std::mem::replace(&mut self.within, Within::Preface(owner));
+        let preface = self.blocks(nodes, Style::default());
+        self.within = within;
+        preface
+    }
+
+    fn multicols(
+        &mut self,
+        e: &Environment<'_>,
+        nodes: &[Node<'_>],
+        style: Style,
+    ) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                "`multicols` goes at the top level of the document",
+                e.span.clone(),
+            ));
+        }
+        let count = e.args[0]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let columns = count.raw().trim().parse::<u8>().ok();
+        let Some(columns) = columns.filter(|n| (2..=10).contains(n)) else {
+            return Err(Error::new(
+                "`multicols` takes a number of columns from 2 to 10",
+                count.span(),
+            ));
+        };
+        let preface = match &e.args[1] {
+            Some(Arg::Nodes(nodes, _)) => self.preface(nodes, "`multicols`")?,
+            _ => Vec::new(),
+        };
+        let within = std::mem::replace(&mut self.within, Within::Multicols);
+        let blocks = self.blocks(nodes, style);
+        self.within = within;
+        Ok(Block::Multicols {
+            columns,
+            preface,
+            blocks: blocks?,
         })
     }
 
@@ -1305,17 +1386,27 @@ impl Builder {
             }
             Body::Nodes(nodes) => nodes,
         };
-        if self.in_preface && matches!(e.name, "figure" | "figure*" | "table" | "table*") {
-            return Err(Error::new(
-                format!("a `{}` cannot go in the preface of `\\twocolumn`", e.name),
-                e.span.clone(),
-            ));
+        match (self.within, e.name) {
+            (Within::Preface(owner), "figure" | "figure*" | "table" | "table*") => {
+                return Err(Error::new(
+                    format!("a `{}` cannot go in the preface of {owner}", e.name),
+                    e.span.clone(),
+                ));
+            }
+            (Within::Multicols, "figure" | "table") => {
+                return Err(Error::new(
+                    format!("a `{0}` cannot go in `multicols`, and a `{0}*` can", e.name),
+                    e.span.clone(),
+                ));
+            }
+            _ => {}
         }
         match e.name {
             "abstract" => Ok(Block::Abstract(self.blocks(nodes, style)?)),
             "center" => Ok(Block::Center(self.blocks(nodes, style)?)),
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
+            "multicols" => self.multicols(e, nodes, style),
             "figure" | "figure*" => {
                 let mut figure = self.figure(nodes, Placement::read(&e.args[0])?)?;
                 if let Block::Figure { spanning, .. } = &mut figure {
@@ -2100,6 +2191,12 @@ impl Builder {
                     }
                 }
                 Block::SwitchColumns { preface, .. } => self.resolve(preface)?,
+                Block::Multicols {
+                    preface, blocks, ..
+                } => {
+                    self.resolve(preface)?;
+                    self.resolve(blocks)?;
+                }
                 Block::NewPage | Block::ClearPage => {}
             }
         }
@@ -3162,6 +3259,61 @@ mod tests {
             error(&source("\\begin{quote}\\onecolumn\\end{quote}")),
             "3:14: `\\onecolumn` goes at the top level of the document"
         );
+    }
+
+    #[test]
+    fn multicols_holds_its_count_preface_and_blocks() {
+        let d = doc("\\begin{multicols}{3}[\\section{A}]\nText.\\end{multicols}");
+        let Block::Multicols {
+            columns,
+            preface,
+            blocks,
+        } = &d.blocks[0]
+        else {
+            panic!("{:?}", d.blocks[0]);
+        };
+        assert_eq!(*columns, 3);
+        assert!(matches!(preface[..], [Block::Heading { .. }]));
+        assert!(matches!(blocks[..], [Block::Paragraph { .. }]));
+    }
+
+    #[test]
+    fn multicols_refuses_plain_floats_and_page_breaks() {
+        let source = |body: &str| {
+            format!(
+                "\\documentclass{{article}}\n\\usepackage{{multicol}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
+            )
+        };
+        let inside = |body: &str| {
+            source(&format!(
+                "\\begin{{multicols}}{{2}}{body}\\end{{multicols}}"
+            ))
+        };
+        assert_eq!(
+            error(&inside("\\begin{figure}\\end{figure}")),
+            "4:21: a `figure` cannot go in `multicols`, and a `figure*` can"
+        );
+        assert_eq!(
+            error(&inside(
+                "\\begin{quote}\\begin{table}\\end{table}\\end{quote}"
+            )),
+            "4:34: a `table` cannot go in `multicols`, and a `table*` can"
+        );
+        assert_eq!(
+            error(&inside("\\newpage")),
+            "4:21: `\\newpage` cannot go in `multicols`"
+        );
+        assert_eq!(
+            error(&source("\\begin{multicols}{1}x\\end{multicols}")),
+            "4:18: `multicols` takes a number of columns from 2 to 10"
+        );
+        assert_eq!(
+            error(&source(
+                "\\begin{quote}\\begin{multicols}{2}x\\end{multicols}\\end{quote}"
+            )),
+            "4:14: `multicols` goes at the top level of the document"
+        );
+        assert!(build(&inside("\\begin{figure*}\\end{figure*}"), "today").is_ok());
     }
 
     #[test]

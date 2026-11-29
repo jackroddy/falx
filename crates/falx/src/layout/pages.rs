@@ -1,6 +1,6 @@
 //! Cutting the vertical list into pages.
 
-use crate::layout::{COLUMN_GAP, Entry, Float, Mark, Page};
+use crate::layout::{COLUMN_GAP, Entry, Float, Line, Mark, Multicols, Page};
 
 /// Where the text block sits on the paper.
 pub struct Frame {
@@ -23,12 +23,20 @@ pub const LINE_SKIP: f32 = 1.0;
 const IN_TEXT_SEP: f32 = 12.0;
 const TEXT_FLOAT_SEP: f32 = 20.0;
 
-/// The floats that wait for the next column, and the spanning floats
-/// that wait for the next page, each in order.
+/// The floats that wait for the next column, the spanning floats that
+/// wait for the next page, each in order, and the lines of a `multicols`
+/// that go on in the next column.
 #[derive(Default)]
 struct Waiting {
     column: Vec<Float>,
     wide: Vec<Float>,
+    multicols: Option<Multicols>,
+}
+
+impl Waiting {
+    fn is_empty(&self) -> bool {
+        self.column.is_empty() && self.wide.is_empty() && self.multicols.is_none()
+    }
 }
 
 /// Cut `entries` into pages. Each page fills its columns from left to
@@ -42,9 +50,8 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
     let mut waiting = Waiting::default();
     let mut columns = frame.columns;
     let mut i = 0;
-    while i < entries.len() || !waiting.column.is_empty() || !waiting.wide.is_empty() {
-        if waiting.column.is_empty()
-            && waiting.wide.is_empty()
+    while i < entries.len() || !waiting.is_empty() {
+        if waiting.is_empty()
             && let Some(Entry::Columns(n)) = entries.get(i)
         {
             columns = *n;
@@ -129,6 +136,16 @@ fn fill(
 
     // the last baseline and the depth below it
     let mut last: Option<(f32, f32)> = None;
+    if let Some(rest) = waiting.multicols.take() {
+        let (bottom, more) = set_multicols(&rest, top, frame.text_height, true, frame, x, page)
+            .expect("a forced column sets a line");
+        if more.is_some() {
+            waiting.multicols = more;
+            waiting.column = pending;
+            return (i, false);
+        }
+        last = Some((bottom, 0.0));
+    }
     let mut skip = 0.0;
     let mut keep = false;
     // the floats at the foot of the column, and the height left above
@@ -227,6 +244,23 @@ fn fill(
                 }
             }
             Entry::Wide(float) => waiting.wide.push(float.clone()),
+            Entry::Multicols(multicols) => {
+                let start = last.map_or(top, |(b, d)| b + d + skip);
+                let forced = last.is_none() && top == 0.0;
+                // with no room for a line below the text, the
+                // columns start in the next column
+                let Some((bottom, rest)) =
+                    set_multicols(multicols, start, room, forced, frame, x, page)
+                else {
+                    break j;
+                };
+                last = Some((bottom, 0.0));
+                skip = 0.0;
+                if rest.is_some() {
+                    waiting.multicols = rest;
+                    break j + 1;
+                }
+            }
         }
         j += 1;
     };
@@ -237,6 +271,90 @@ fn fill(
     }
     waiting.column = pending;
     (next, ended)
+}
+
+/// Set the lines of `multicols` in its columns from `start`, at most
+/// down to `room`: balanced when every line fits, and filling each
+/// column when not. Returns the bottom of the longest column and the
+/// lines left over, or `None` when no line fits and `forced` is false.
+fn set_multicols(
+    multicols: &Multicols,
+    start: f32,
+    room: f32,
+    forced: bool,
+    frame: &Frame,
+    x: f32,
+    page: &mut Page,
+) -> Option<(f32, Option<Multicols>)> {
+    let lines = &multicols.lines;
+    let n = usize::from(multicols.columns);
+    let first = if start == 0.0 { frame.top_skip } else { 0.0 };
+    let taken = |height: f32| {
+        let mut at = 0;
+        for _ in 0..n {
+            at += column(&lines[at..], height, first).len();
+        }
+        at
+    };
+    let available = room - start;
+    let height = if taken(available) == lines.len() {
+        // the shortest columns that hold every line, by bisection,
+        // since a taller column never holds fewer lines
+        let (mut short, mut tall) = (0.0, available);
+        for _ in 0..20 {
+            let mid = (short + tall) / 2.0;
+            if taken(mid) == lines.len() {
+                tall = mid;
+            } else {
+                short = mid;
+            }
+        }
+        tall
+    } else {
+        available
+    };
+    let mut at = 0;
+    let mut bottom: f32 = 0.0;
+    for k in 0..n {
+        let mut baselines = column(&lines[at..], height, first);
+        if k == 0 && baselines.is_empty() {
+            if !forced {
+                return None;
+            }
+            baselines.push(first.max(lines[0].1.height));
+        }
+        let column_x = x + k as f32 * multicols.step;
+        for (baseline, (_, line, _)) in baselines.iter().zip(&lines[at..]) {
+            place(page, frame, &line.marks, column_x, start + baseline);
+            bottom = bottom.max(baseline + line.depth);
+        }
+        at += baselines.len();
+    }
+    let rest = (at < lines.len()).then(|| Multicols {
+        lines: lines[at..].to_vec(),
+        ..*multicols
+    });
+    Some((start + bottom, rest))
+}
+
+/// The baselines of the first of `lines` that fit in a column `height`
+/// tall, with the first baseline at least `first` down.
+fn column(lines: &[(f32, Line, f32)], height: f32, first: f32) -> Vec<f32> {
+    let mut baselines = Vec::new();
+    let mut last: Option<(f32, f32)> = None;
+    for (skip, line, baseline_skip) in lines {
+        let baseline = match last {
+            None => first.max(line.height),
+            Some((b, d)) if baseline_skip - d - line.height >= 0.0 => b + skip + baseline_skip,
+            Some((b, d)) => b + skip + d + LINE_SKIP + line.height,
+        };
+        if baseline + line.depth > height {
+            break;
+        }
+        baselines.push(baseline);
+        last = Some((baseline, line.depth));
+    }
+    baselines
 }
 
 #[cfg(test)]

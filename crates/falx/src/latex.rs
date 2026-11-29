@@ -315,6 +315,22 @@ impl<'d> Writer<'d> {
                     out.push_str("]\n");
                 }
             }
+            Block::Multicols {
+                columns,
+                preface,
+                blocks,
+            } => {
+                self.uses("multicol");
+                out.push_str(&format!("\\begin{{multicols}}{{{columns}}}"));
+                if !preface.is_empty() {
+                    out.push_str("[\n");
+                    self.blocks(preface, true, out);
+                    out.push(']');
+                }
+                out.push('\n');
+                self.blocks(blocks, true, out);
+                out.push_str("\\end{multicols}\n");
+            }
         }
     }
 
@@ -741,6 +757,9 @@ fn find_title(blocks: &[Block]) -> Option<&Block> {
             | Block::Quote(inner)
             | Block::Center(inner)
             | Block::SwitchColumns { preface: inner, .. } => find_title(inner),
+            Block::Multicols {
+                preface, blocks, ..
+            } => find_title(preface).or_else(|| find_title(blocks)),
             Block::List { items, .. } => items.iter().find_map(|i| find_title(&i.blocks)),
             _ => None,
         };
@@ -1159,6 +1178,19 @@ mod tests {
         assert!(tex.contains("\\twocolumn[\n\\maketitle\nAcross.\n\nIndented.\n]\n\nTwo.\n"));
         assert!(tex.contains("\\onecolumn\n\nOne.\n"));
         assert!(tex.contains("\\twocolumn\n\nTwo again.\n"));
+    }
+
+    #[test]
+    fn multicols_round_trips_and_loads_multicol() {
+        let tex = check(
+            "\\begin{multicols}{3}[\\section{A}]\nFirst.\n\nSecond.\n\\end{multicols}\n\
+             After.\n\\begin{multicols}{2}Plain.\\end{multicols}\n",
+        );
+        assert!(tex.contains("\\usepackage{multicol}\n"));
+        assert!(tex.contains(
+            "\\begin{multicols}{3}[\n\\section{A}\n]\nFirst.\n\nSecond.\n\\end{multicols}\n"
+        ));
+        assert!(tex.contains("\\begin{multicols}{2}\nPlain.\n\\end{multicols}\n"));
     }
 
     #[test]

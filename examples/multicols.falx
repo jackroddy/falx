@@ -1,0 +1,52 @@
+\documentclass{article}
+\usepackage{graphicx}
+\usepackage{multicol}
+
+\begin{document}
+\section{One column}
+This paragraph runs across the whole text block. The \texttt{multicols} environment below sets its content in columns within the page, and the text after it goes on in one column.
+
+\begin{multicols}{2}[\subsection{Two balanced columns}]
+Above the columns, the optional argument of \texttt{multicols} runs across them. The content fills the columns so that they end at about the same height, and the text after the environment follows below the longer one.
+
+A list works in a column as it does on the page.
+\begin{itemize}
+\item The first item.
+\item The second item, which is long enough to take two lines in a column.
+\end{itemize}
+
+A display sits in its column:
+\[
+  \int_0^1 x^2 \, dx = \frac{1}{3}.
+\]
+Figure~\ref{fig:wide} is a \texttt{figure*}, which may go in \texttt{multicols} where a plain \texttt{figure} may not. It goes on after the columns.
+
+\begin{figure*}[h]
+  \centering
+  \includegraphics[width=0.4\textwidth]{panel-a.png}
+  \caption{A figure from inside \texttt{multicols}, as wide as the text block allows.}
+  \label{fig:wide}
+\end{figure*}
+\end{multicols}
+
+The text after the environment runs across the whole text block again, below the columns.
+
+\begin{multicols}{3}[\subsection{Three columns across a page break}]
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+
+Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced. Three columns hold more text than fits on the rest of this page. The columns fill to the foot of the page, and the rest goes on at the top of the next page, where the last columns are balanced.
+\end{multicols}
+
+The document ends in one column.
+
+\end{document}

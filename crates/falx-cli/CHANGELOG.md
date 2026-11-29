@@ -22,6 +22,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `falx render` starts a new page in two columns at `\twocolumn` and in
   one at `\onecolumn`, with the optional argument of `\twocolumn`
   across the top.
+- `falx render` sets a `multicols` environment in balanced columns
+  within the page, and `falx latex` writes it back with
+  `\usepackage{multicol}`.
 
 ### Changed
 

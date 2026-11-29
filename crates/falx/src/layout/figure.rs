@@ -247,7 +247,8 @@ pub(super) fn stack(entries: Vec<Entry>) -> (Vec<Mark>, f32) {
             | Entry::Wide(_)
             | Entry::EndColumn
             | Entry::EndPage
-            | Entry::Columns(_) => {}
+            | Entry::Columns(_)
+            | Entry::Multicols(_) => {}
         }
     }
     (marks, last.map_or(0.0, |(b, d)| b + d))

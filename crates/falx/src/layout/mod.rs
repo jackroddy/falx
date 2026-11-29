@@ -125,6 +125,17 @@ enum Entry {
     EndPage,
     /// Ends the page, and sets the pages after it in this many columns.
     Columns(u8),
+    Multicols(Multicols),
+}
+
+/// The lines of a `multicols`, each with the space above it and the
+/// baseline-to-baseline distance it wants, and the distance from the
+/// left edge of one column to the next.
+#[derive(Clone, Debug)]
+struct Multicols {
+    columns: u8,
+    step: f32,
+    lines: Vec<(f32, Line, f32)>,
 }
 
 /// A figure: marks relative to its top-left corner at the left edge of
@@ -139,6 +150,9 @@ struct Float {
 /// gap between the columns.
 const TWO_COLUMN_MARGIN: f32 = 72.0;
 const COLUMN_GAP: f32 = 10.0;
+
+// multicol's \multicolsep, without its stretch and shrink
+const MULTICOL_SEP: f32 = 12.0;
 
 /// The lengths that `\linewidth`, `\columnwidth` and `\textwidth`
 /// stand for.
@@ -248,6 +262,7 @@ pub fn layout_with_warnings(
         sizes,
         widths: Widths::split(text, document.columns),
         two_columns: document.columns == 2,
+        in_multicols: false,
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
@@ -301,6 +316,9 @@ struct Setter<'a> {
     /// True while the blocks are set in two columns, where the title
     /// and spanning floats go across both.
     two_columns: bool,
+    /// True while the blocks are set inside `multicols`, where a spanning
+    /// float is as wide as the text block.
+    in_multicols: bool,
     entries: Vec<Entry>,
     align: Align,
     /// How deep the lists being set are nested.
@@ -420,7 +438,11 @@ impl Setter<'_> {
                 ..
             } => {
                 let wide = *spanning && self.two_columns;
-                let width = if wide { self.widths.text } else { width };
+                let width = if *spanning && (wide || self.in_multicols) {
+                    self.widths.text
+                } else {
+                    width
+                };
                 let float = self.figure(number, rows, caption.as_deref(), width, size)?;
                 self.push_float(float, wide, *placement);
             }
@@ -440,7 +462,11 @@ impl Setter<'_> {
                 ..
             } => {
                 let wide = *spanning && self.two_columns;
-                let width = if wide { self.widths.text } else { width };
+                let width = if *spanning && (wide || self.in_multicols) {
+                    self.widths.text
+                } else {
+                    width
+                };
                 let caption = match caption {
                     Some(text) => {
                         Some(self.caption(&format!("Table {number}:"), text, width, size)?)
@@ -483,6 +509,11 @@ impl Setter<'_> {
                 self.two_columns = *columns == 2;
                 self.widths = Widths::split(text, *columns);
             }
+            Block::Multicols {
+                columns,
+                preface,
+                blocks,
+            } => self.multicols(*columns, preface, blocks, left, width, size)?,
         }
         Ok(())
     }
@@ -565,6 +596,66 @@ impl Setter<'_> {
             }
             self.push_line(line, left, size);
         }
+        Ok(())
+    }
+
+    fn multicols(
+        &mut self,
+        columns: u8,
+        preface: &[Block],
+        blocks: &[Block],
+        left: f32,
+        width: f32,
+        size: f32,
+    ) -> Result<(), Error> {
+        self.entries.push(Entry::Skip(MULTICOL_SEP));
+        self.blocks(preface, left, width, size)?;
+        let n = f32::from(columns);
+        let column = (width - (n - 1.0) * COLUMN_GAP) / n;
+        let outer = std::mem::take(&mut self.entries);
+        let widths = self.widths;
+        self.widths = Widths {
+            line: column,
+            column,
+            ..widths
+        };
+        self.in_multicols = true;
+        let set = self.blocks(blocks, left, column, size);
+        self.in_multicols = false;
+        self.widths = widths;
+        set?;
+        let inner = std::mem::replace(&mut self.entries, outer);
+        let mut lines = Vec::new();
+        let mut floats = Vec::new();
+        let mut skip = 0.0;
+        for entry in inner {
+            match entry {
+                Entry::Skip(s) => skip += s,
+                Entry::Line(line, baseline_skip) => {
+                    lines.push((skip, line, baseline_skip));
+                    skip = 0.0;
+                }
+                // the starred floats, which go on after the columns
+                Entry::Float(..) | Entry::Wide(_) => floats.push(entry),
+                // doc lets no page break, column switch or second
+                // `multicols` in, and the columns break between any
+                // two lines
+                Entry::Keep
+                | Entry::EndColumn
+                | Entry::EndPage
+                | Entry::Columns(_)
+                | Entry::Multicols(_) => {}
+            }
+        }
+        if !lines.is_empty() {
+            self.entries.push(Entry::Multicols(Multicols {
+                columns,
+                step: column + COLUMN_GAP,
+                lines,
+            }));
+        }
+        self.entries.push(Entry::Skip(MULTICOL_SEP));
+        self.entries.extend(floats);
         Ok(())
     }
 

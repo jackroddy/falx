@@ -307,6 +307,7 @@ pub const ENVIRONMENTS: &[EnvironmentSignature] = &[
     env("quote", &[], Content::Text),
     env("itemize", &[], Content::Text),
     env("enumerate", &[], Content::Text),
+    env("multicols", &[RequiredRaw, Optional], Content::Text),
     env("equation", &[], Content::Math),
     env("equation*", &[], Content::Math),
     env("displaymath", &[], Content::Math),

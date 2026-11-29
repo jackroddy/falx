@@ -245,3 +245,73 @@ fn a_switch_at_the_top_of_a_page_adds_no_page() {
     assert_eq!(find(&pages, "w-b").0, 1);
     assert_eq!(pages.len(), 2);
 }
+
+fn multicols(columns: u8, body: &str) -> Vec<Page> {
+    let body = format!("\\begin{{multicols}}{{{columns}}}\n{body}\n\\end{{multicols}}\n\nw-after");
+    typeset("", &body)
+}
+
+/// The bottom baseline of the text on `page` left of `x` and right of it.
+fn bottoms(page: &Page, x: f32) -> (f32, f32) {
+    let mut found = (0.0f32, 0.0f32);
+    for mark in &page.marks {
+        if matches!(&mark.kind, Kind::Glyphs { text, .. } if text.starts_with('w') && text != "w-after")
+        {
+            if mark.x < x {
+                found.0 = found.0.max(mark.y);
+            } else {
+                found.1 = found.1.max(mark.y);
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn multicols_balances_its_columns() {
+    let pages = multicols(2, &paragraphs(2));
+    assert_eq!(pages.len(), 1);
+    let (left, right) = bottoms(&pages[0], SPLIT_RIGHT);
+    assert!(right > 0.0, "no text in the right column");
+    assert!((left - right).abs() <= 12.0, "{left} {right}");
+    let (_, x, after) = find(&pages, "w-after");
+    assert_eq!(x, ONE_LEFT + 15.0);
+    assert!(after > left.max(right) + 12.0);
+}
+
+#[test]
+fn multicols_fills_a_page_and_goes_on_to_the_next() {
+    let pages = multicols(3, &paragraphs(14));
+    assert_eq!(pages.len(), 2);
+    // a column of three is (345 - 20) / 3 wide, 118.33pt from the next
+    let second = ONE_LEFT + 118.33;
+    let third = ONE_LEFT + 2.0 * 118.33;
+    let in_column = |page: &Page, x: f32| {
+        page.marks
+            .iter()
+            .any(|m| matches!(m.kind, Kind::Glyphs { .. }) && (m.x - x).abs() < 1.0)
+    };
+    for page in &pages {
+        assert!(in_column(page, second) && in_column(page, third));
+    }
+    let (_, _, after) = find(&pages, "w-after");
+    assert_eq!(find(&pages, "w-after").0, 1);
+    let (left, _) = bottoms(&pages[1], second - 1.0);
+    assert!(after > left);
+}
+
+#[test]
+fn a_starred_figure_in_multicols_goes_after_the_columns_at_full_width() {
+    let body = format!(
+        "{}\n\n\\begin{{figure*}}[h]\\includegraphics[width=0.5\\textwidth]{{a.png}}\\end{{figure*}}",
+        paragraphs(1)
+    );
+    let pages = multicols(2, &body);
+    let found = images(&pages);
+    assert_eq!(found.len(), 1);
+    let (page, _, y, width) = found[0];
+    assert_eq!(page, 0);
+    assert!((width - 0.5 * 345.0).abs() < 1e-3, "{width}");
+    let (left, right) = bottoms(&pages[0], SPLIT_RIGHT);
+    assert!(y > left.max(right));
+}

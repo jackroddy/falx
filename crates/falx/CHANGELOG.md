@@ -54,6 +54,19 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   text block at the top of that page and may not hold a float. Floats
   that wait go out first, in the columns left on the current page and
   then on pages of their own.
+- The reader accepts `\usepackage{multicol}` and
+  `\begin{multicols}{n}[preface]`, read as `Block::Multicols` with n
+  from 2 to 10. The LaTeX writer writes it back and loads `multicol`.
+  Layout sets the preface across the current column and the content in
+  n columns below it, with 12pt above and below. The columns split the
+  lines so that they end at about the same height. When the lines do
+  not fit, the columns fill to the foot of the page and the rest goes
+  on in the next column or page. A line may end a column wherever it
+  falls, so the widow and orphan rule does not hold inside. A
+  `figure*` or `table*` inside goes on after the columns, as wide as
+  the text block. A plain `figure` or `table`, `\newpage` and
+  `\clearpage` inside are errors, and so is a `multicols` below the
+  top level.
 
 ### Changed
 

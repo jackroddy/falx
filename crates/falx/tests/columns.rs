@@ -138,3 +138,27 @@ fn the_three_width_names_differ_in_two_columns() {
     let widths: Vec<f32> = found.iter().map(|f| f.3).collect();
     assert_eq!(widths, [0.5 * COLUMN, 0.5 * COLUMN, 0.5 * TEXT]);
 }
+
+#[test]
+fn newpage_ends_the_column_and_clearpage_ends_the_page() {
+    let body = |command: &str| format!("w-a\n\n{command}\n\nw-b\n\n{command}\n\nw-c");
+    let new = typeset("twocolumn", &body("\\newpage"));
+    assert_eq!(find(&new, "w-a").0, 0);
+    // the paragraph indent is 15pt
+    let (page, x, _) = find(&new, "w-b");
+    assert_eq!((page, x), (0, RIGHT + 15.0));
+    assert_eq!(find(&new, "w-c").0, 1);
+
+    let clear = typeset("twocolumn", &body("\\clearpage"));
+    assert_eq!(find(&clear, "w-b").0, 1);
+    assert_eq!(find(&clear, "w-c").0, 2);
+}
+
+#[test]
+fn both_page_breaks_end_the_page_in_one_column() {
+    for command in ["\\newpage", "\\clearpage"] {
+        let pages = typeset("", &format!("w-a\n\n{command}\n\nw-b"));
+        assert_eq!(find(&pages, "w-a").0, 0);
+        assert_eq!(find(&pages, "w-b").0, 1);
+    }
+}

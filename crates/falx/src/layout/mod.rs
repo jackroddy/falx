@@ -119,7 +119,10 @@ enum Entry {
     Float(Float, Option<Placement>),
     /// A float across both columns, which goes at the top of a page.
     Wide(Float),
-    NewPage,
+    /// Ends the column.
+    EndColumn,
+    /// Ends the page.
+    EndPage,
 }
 
 /// A figure: marks relative to its top-left corner at the left edge of
@@ -458,7 +461,8 @@ impl Setter<'_> {
                 self.entries.push(Entry::Skip(0.8 * size));
                 self.align = align;
             }
-            Block::PageBreak => self.entries.push(Entry::NewPage),
+            Block::NewPage => self.entries.push(Entry::EndColumn),
+            Block::ClearPage => self.entries.push(Entry::EndPage),
         }
         Ok(())
     }

@@ -299,7 +299,8 @@ impl<'d> Writer<'d> {
                     names.join(",")
                 ));
             }
-            Block::PageBreak => out.push_str("\\newpage\n"),
+            Block::NewPage => out.push_str("\\newpage\n"),
+            Block::ClearPage => out.push_str("\\clearpage\n"),
         }
     }
 
@@ -743,7 +744,8 @@ fn indents_after(block: &Block) -> bool {
         Block::Abstract(_)
             | Block::Paragraph { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak
+            | Block::NewPage
+            | Block::ClearPage
     )
 }
 
@@ -1107,11 +1109,13 @@ mod tests {
             "\\begin{abstract}\nShort.\n\nTwo.\n\\end{abstract}\n\
              \\section{S}\nAfter a heading.\n\nIndented.\n\n\\noindent Flush.\n\
              \\newpage\nAfter a break.\n\
+             \\clearpage\nAfter a clear.\n\
              \\begin{quote}\nQuoted.\n\\end{quote}\nAfter a quote.\n\
              \\begin{center}\nCentred \\\\ lines.\n\n\\noindent Second.\n\\end{center}\n",
         );
         assert!(tex.contains("\\noindent Flush."));
         assert!(tex.contains("\\newpage\n"));
+        assert!(tex.contains("\\clearpage\n"));
     }
 
     #[test]

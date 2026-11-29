@@ -114,7 +114,7 @@ fn normalise_blocks(blocks: &mut [Block]) {
                     .iter_mut()
                     .for_each(|item| normalise_inlines(&mut item.inlines));
             }
-            Block::PageBreak => {}
+            Block::NewPage | Block::ClearPage => {}
         }
     }
 }
@@ -195,7 +195,8 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             | Block::Image(_)
             | Block::Align { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak => {}
+            | Block::NewPage
+            | Block::ClearPage => {}
         }
     }
 }
@@ -243,7 +244,8 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Tabular(_)
             | Block::Table { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak => {}
+            | Block::NewPage
+            | Block::ClearPage => {}
         }
     }
 }
@@ -394,7 +396,10 @@ pub enum Block {
     },
     Quote(Vec<Block>),
     Center(Vec<Block>),
-    PageBreak,
+    /// `\newpage`: ends the column, or the page in one column.
+    NewPage,
+    /// `\clearpage`: ends the page.
+    ClearPage,
 }
 
 /// A box in a figure: a loose image or `tabular`, a `minipage`, or a
@@ -1134,7 +1139,8 @@ impl Builder {
                     date,
                 }));
             }
-            "newpage" | "clearpage" => return Ok(Some(Block::PageBreak)),
+            "newpage" => return Ok(Some(Block::NewPage)),
+            "clearpage" => return Ok(Some(Block::ClearPage)),
             "bibliography" => return self.bibliography(c).map(Some),
             "documentclass"
             | "usepackage"
@@ -2053,7 +2059,7 @@ impl Builder {
                         self.resolve(&mut item.blocks)?;
                     }
                 }
-                Block::PageBreak => {}
+                Block::NewPage | Block::ClearPage => {}
             }
         }
         Ok(())

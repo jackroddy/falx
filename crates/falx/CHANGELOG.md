@@ -43,6 +43,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Changed
 
+- `Block::PageBreak` is split into `Block::NewPage` and
+  `Block::ClearPage`. In two columns `\newpage` ends the column and
+  `\clearpage` ends the page. In one column both end the page. The
+  LaTeX writer writes each back by its name.
 - The reader no longer reads `\textwidth` and `\columnwidth` as
   `\linewidth`, and the LaTeX writer writes each back by its own name.
 - The LaTeX writer writes back a float's placement, or none, where it

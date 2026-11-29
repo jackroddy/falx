@@ -66,7 +66,11 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
         waiting.wide.extend(wide);
         for column in 0..frame.columns {
             let x = f32::from(column) * frame.column_step;
-            i = fill(&entries, i, &frame, x, top, &mut waiting, &mut page);
+            let ended;
+            (i, ended) = fill(&entries, i, &frame, x, top, &mut waiting, &mut page);
+            if ended {
+                break;
+            }
         }
         pages.push(page);
     }
@@ -83,7 +87,7 @@ fn place(page: &mut Page, frame: &Frame, marks: &[Mark], x: f32, y: f32) {
 }
 
 /// Fill the column at `x`, below `top`, from entry `i`, and return the
-/// first entry it did not take. A column breaks before the first line
+/// first entry it did not take, and whether an `EndPage` ended it. A column breaks before the first line
 /// that does not fit, or earlier when `Keep` ties that line to the ones
 /// before it. A float goes where it is if its placement allows `h` and
 /// it fits there, then at the foot of the column if it allows `b` and
@@ -98,7 +102,7 @@ fn fill(
     mut top: f32,
     waiting: &mut Waiting,
     page: &mut Page,
-) -> usize {
+) -> (usize, bool) {
     // the floats left over from the column before go first
     let mut pending = Vec::new();
     let mut left_over = std::mem::take(&mut waiting.column).into_iter();
@@ -127,6 +131,7 @@ fn fill(
         [page.marks.len(), pending.len(), bottom.len(), wide.len()]
     };
     let mut j = i;
+    let mut ended = false;
     let next = loop {
         let Some(entry) = entries.get(j) else {
             break j;
@@ -138,8 +143,9 @@ fn fill(
                 }
             }
             Entry::Keep => keep = true,
-            Entry::NewPage => {
+            Entry::EndColumn | Entry::EndPage => {
                 if last.is_some() || top > 0.0 {
+                    ended = matches!(entry, Entry::EndPage);
                     break j + 1;
                 }
             }
@@ -212,7 +218,7 @@ fn fill(
         y += float.height + TEXT_FLOAT_SEP;
     }
     waiting.column = pending;
-    next
+    (next, ended)
 }
 
 #[cfg(test)]

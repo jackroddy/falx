@@ -1,0 +1,70 @@
+\documentclass[twocolumn]{article}
+\usepackage{graphicx}
+
+\title{Two columns in falx}
+\author{A. Author \and B. Author}
+\date{28 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+The \texttt{twocolumn} class option sets the body in two columns. The
+title spans both columns at the top of the first page.
+\end{abstract}
+
+\section{Columns}
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.8\columnwidth]{panel-a.png}
+  \caption{A figure in one column.}
+  \label{fig:column}
+\end{figure}
+
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+
+\section{Spanning floats}
+Figure~\ref{fig:wide} is a \texttt{figure*}. It waits for the top of the
+next page and spans both columns there. Table~\ref{tab:wide} is a
+\texttt{table*} and follows it.
+
+\begin{figure*}
+  \centering
+  \includegraphics[width=0.3\textwidth]{panel-b.png}
+  \hfill
+  \includegraphics[width=0.3\textwidth]{panel-c.png}
+  \caption{A figure across both columns. Each image is \texttt{0.3\textbackslash textwidth} wide.}
+  \label{fig:wide}
+\end{figure*}
+
+\begin{table*}
+  \centering
+  \begin{tabular}{lll}
+    \hline
+    Name & In a column & In a \texttt{figure*} \\
+    \hline
+    \texttt{\textbackslash linewidth} & the column & both columns \\
+    \texttt{\textbackslash columnwidth} & the column & the column \\
+    \texttt{\textbackslash textwidth} & both columns & both columns \\
+    \hline
+  \end{tabular}
+  \caption{The widths each name stands for.}
+  \label{tab:wide}
+\end{table*}
+
+A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave.
+
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+
+A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave.
+
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+
+A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave. A figure in a column is as wide as the column, and a starred figure spans both columns at the top of a page. The text keeps its order around the floats and fills the space they leave.
+
+Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full. Two columns put more words on a page and keep each line short enough to read with ease. falx fills the left column first and then the right one, and starts a new page when both are full.
+\end{document}

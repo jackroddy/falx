@@ -23,6 +23,11 @@ table for math commands sits in `math`, beside the command tables. The
 writer's output loads every package it uses. One trip through a writer may
 change a source's bytes. A second trip reproduces the first byte for byte.
 
+falx renders each construct in a way we pick as reasonable. Matching how
+LaTeX renders a document is an explicit non-goal, also for LaTeX that falx
+wrote. A difference from pdflatex's output is not a bug. pdflatex checks only
+that the writer's output compiles.
+
 falx keeps the math syntax, structure commands such as `\section` and `\label`,
 and paragraph line breaking from LaTeX. It drops the rest. There is no macro
 expansion language, no catcodes, no package system and no second compile pass

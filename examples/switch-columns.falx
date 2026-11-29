@@ -1,0 +1,55 @@
+\documentclass{article}
+\usepackage{graphicx}
+
+\title{Switching the column count}
+\author{A. Author}
+\date{28 November 2026}
+
+\begin{document}
+\twocolumn[
+\maketitle
+
+\begin{center}
+The optional argument of \texttt{\textbackslash twocolumn} spans the full
+width at the top of the first page in two columns.
+\end{center}
+]
+
+\section{Two columns}
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it.
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would.
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.8\columnwidth]{panel-a.png}
+  \caption{A figure in a column.}
+  \label{fig:column}
+\end{figure}
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it.
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it.
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it.
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would. Figure~\ref{fig:waits} goes only at the top of a column, so it waits for the next one.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{panel-c.png}
+  \caption{A figure that waits for the next column, and goes out before the switch back to one column.}
+  \label{fig:waits}
+\end{figure}
+
+The document class sets one column, and \texttt{\textbackslash twocolumn} starts a page in two. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would.
+
+\onecolumn
+\section{One column again}
+\texttt{\textbackslash onecolumn} starts a new page in one column. Figure~\ref{fig:waits} went out first, in the column that was left on the page before. The text that follows runs across the whole text block, as it does in any one column document.
+
+\twocolumn
+\section{Two columns without a preface}
+\texttt{\textbackslash twocolumn} with no optional argument starts a page in two columns with nothing across the top. The text block keeps its width, and the two columns split it. Each line holds fewer words than a line of the one column document would.
+
+\end{document}

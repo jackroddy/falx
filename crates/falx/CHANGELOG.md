@@ -7,6 +7,109 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+### Added
+
+- A justified paragraph breaks lines at the hyphen points of English
+  words, which the `hypher` crate finds, and draws a hyphen at the
+  break. Every hyphen point costs the same. Ragged and centred lines,
+  typewriter text and words with a character other than a letter inside
+  them do not hyphenate.
+- A page no longer ends on the first line of a paragraph or starts on
+  its last. The page breaks earlier, before the whole paragraph if it
+  must, unless that would leave the page empty.
+- `Block::Figure` and `Block::Table` keep the placement argument as a
+  `doc::Placement`, with the letters `h`, `t`, `b`, `p` and `!`. Any
+  other letter is an error. Layout sets a float here if the placement
+  has `h` and it fits, at the foot of the page if it has `b` and fits,
+  and otherwise at the top of the next page. A float with no placement
+  goes here if it fits. A float never goes before one that waits for
+  the next page.
+- The `twocolumn` class option sets `Document::columns` to 2, and the
+  LaTeX writer writes it back. The text block is then the paper width
+  less 72pt on each side, in two columns with a 10pt gap. Layout fills
+  the left column, then the right. A float that does not fit waits for
+  the next column, and the widow and orphan rule holds in each column.
+  The columns do not stretch to the foot of the page, and the last page
+  is not balanced.
+- `figure*` and `table*` set `spanning` on `Block::Figure` and
+  `Block::Table`, and the writer writes them back. In two columns, they
+  and the `\maketitle` block span both columns at the top of a page.
+  The title stays on the page it starts, and a spanning float goes to
+  the top of the next page. In one column they are plain floats.
+- `doc::Width` has `Column` for `\columnwidth` and `Text` for
+  `\textwidth`. In two columns `\textwidth` is the whole text block,
+  and `\columnwidth` and `\linewidth` are a column. Inside a spanning
+  float `\linewidth` is the whole text block.
+- A figure can embed a PDF file. falx sets its first page at the size
+  of the page's crop box, with width and height swapped when `/Rotate`
+  turns the page a quarter turn. `render::pdf` embeds the page as a form
+  XObject, so its text and curves stay vectors.
+  `image::Format` has a `Pdf` variant.
+- `render::raster` draws a PDF figure as a grey box of the figure's
+  size.
+- `\twocolumn[...]` and `\onecolumn` read as `Block::SwitchColumns`,
+  and the LaTeX writer writes them back. Each starts a new page in the
+  other column count. The text block keeps its width, and the columns
+  split it. The optional argument of `\twocolumn` is set across the
+  text block at the top of that page and may not hold a float. Floats
+  that wait go out first, in the columns left on the current page and
+  then on pages of their own.
+- The reader accepts `\usepackage{multicol}` and
+  `\begin{multicols}{n}[preface]`, read as `Block::Multicols` with n
+  from 2 to 10. The LaTeX writer writes it back and loads `multicol`.
+  Layout sets the preface across the current column and the content in
+  n columns below it, with 12pt above and below. The columns split the
+  lines so that they end at about the same height. When the lines do
+  not fit, the columns fill to the foot of the page and the rest goes
+  on in the next column or page. A line may end a column wherever it
+  falls, so the widow and orphan rule does not hold inside. A
+  `figure*` or `table*` inside goes on after the columns, as wide as
+  the text block. A plain `figure` or `table`, `\newpage` and
+  `\clearpage` inside are errors, and so is a `multicols` below the
+  top level.
+
+### Changed
+
+- `Block::PageBreak` is split into `Block::NewPage` and
+  `Block::ClearPage`. In two columns `\newpage` ends the column and
+  `\clearpage` ends the page. In one column both end the page. The
+  LaTeX writer writes each back by its name.
+- The reader no longer reads `\textwidth` and `\columnwidth` as
+  `\linewidth`, and the LaTeX writer writes each back by its own name.
+- The LaTeX writer writes back a float's placement, or none, where it
+  wrote `[t]` on every figure and table.
+- `cite::resolve` checks the characters of a cited entry and declares
+  its Greek letters in a fixed list of fields that any of the four
+  styles can print, whatever the style. A typed character falx does
+  not accept in such a field, such as a `url` under `plain`, is now an
+  error. `Bibitem::url` is true when the entry has a `url` or a `doi`.
+- The reference list no longer follows the `.bst` files. Each entry
+  reads: authors, title, venue or publisher, volume(number), pages,
+  date, then the url and the note. `plain` and `plainnat` sort by the
+  first author's last name, the year and the title. `unsrt` and
+  `unsrtnat` keep the order of first citation. bibtex's list in
+  pdflatex differs from falx's.
+- A name in a `.bib` file is "Last, First" or "First Last", where the
+  last name is the last word. falx no longer reads bibtex's von and Jr
+  parts, so "Vincent van Gogh" sorts under "Gogh". Write "van Gogh,
+  Vincent" to keep "van" in the last name.
+- `\citet` works under every bibliography style, and under none. falx
+  sets the authors' names itself. Under `plain` and `unsrt`, pdflatex
+  sets the LaTeX writer's `\citet` as "(author?)".
+- The reader accepts `square` for `natbib`. It accepts a package option
+  when falx already sets the page as the option asks, and refuses the
+  others.
+- A typed `"` stays a straight quote in text and in a `.bib` field.
+  Before, falx set it as a closing quote outside typewriter text.
+- Sentence case in a reference list keeps the first letter and the
+  text in braces, and lowers every other letter. It no longer keeps a
+  letter after a colon. It lowers letters outside ASCII and keeps a
+  braced accent such as `{\'E}`.
+- `latex::write` loads `natbib` without `numbers`. Under `plainnat`
+  and `unsrtnat`, pdflatex sets the citations as author and year.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

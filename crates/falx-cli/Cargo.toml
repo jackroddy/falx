@@ -1,6 +1,6 @@
 [package]
 name = "falx-cli"
-version = "0.2.0"
+version = "0.3.0"
 description = "the falx command: checks falx documents and renders them to PDF"
 readme = "../../README.md"
 edition.workspace = true
@@ -13,6 +13,6 @@ name = "falx"
 path = "src/main.rs"
 
 [dependencies]
-falx = { path = "../falx", version = "0.2.0" }
+falx = { path = "../falx", version = "0.3.0" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

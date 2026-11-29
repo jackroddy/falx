@@ -1,6 +1,6 @@
 [package]
 name = "falx"
-version = "0.2.0"
+version = "0.3.0"
 description = "falx is almost latex: typesets documents written in a LaTeX inspired syntax"
 readme = "../../README.md"
 edition.workspace = true
@@ -9,7 +9,8 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
-krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
+hypher = { version = "0.1.8", default-features = false, features = ["alloc", "english"] }
+krilla = { version = "0.8.2", default-features = false, features = ["pdf", "raster-images"] }
 rustybuzz = "0.20.1"
 self_cell = "1.3"
 tiny-skia = "0.12"

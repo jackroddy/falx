@@ -14,6 +14,9 @@ pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
     pub size: f32,
+    /// The number of text columns: 2 with the `twocolumn` class option,
+    /// and 1 otherwise.
+    pub columns: u8,
     pub blocks: Vec<Block>,
 }
 
@@ -43,10 +46,14 @@ impl Document {
         let Document {
             paper,
             size,
+            columns,
             blocks,
         } = self.normalised();
         let other = other.normalised();
-        paper == other.paper && size == other.size && blocks == other.blocks
+        paper == other.paper
+            && size == other.size
+            && columns == other.columns
+            && blocks == other.blocks
     }
 
     /// The document with every byte span empty and each formula's source
@@ -107,7 +114,14 @@ fn normalise_blocks(blocks: &mut [Block]) {
                     .iter_mut()
                     .for_each(|item| normalise_inlines(&mut item.inlines));
             }
-            Block::PageBreak => {}
+            Block::SwitchColumns { preface, .. } => normalise_blocks(preface),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                normalise_blocks(preface);
+                normalise_blocks(blocks);
+            }
+            Block::NewPage | Block::ClearPage => {}
         }
     }
 }
@@ -188,7 +202,15 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             | Block::Image(_)
             | Block::Align { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak => {}
+            | Block::NewPage
+            | Block::ClearPage => {}
+            Block::SwitchColumns { preface, .. } => for_each_cite(preface, f),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                for_each_cite(preface, f);
+                for_each_cite(blocks, f);
+            }
         }
     }
 }
@@ -236,7 +258,15 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Tabular(_)
             | Block::Table { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak => {}
+            | Block::NewPage
+            | Block::ClearPage => {}
+            Block::SwitchColumns { preface, .. } => collect_images(preface, found),
+            Block::Multicols {
+                preface, blocks, ..
+            } => {
+                collect_images(preface, found);
+                collect_images(blocks, found);
+            }
         }
     }
 }
@@ -254,6 +284,55 @@ impl Paper {
             Paper::Letter => (612.0, 792.0),
             Paper::A4 => (595.276, 841.89),
         }
+    }
+}
+
+/// The letters of a float's placement argument. The order they are
+/// written in does not matter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    /// `h`, here.
+    pub here: bool,
+    /// `t`, the top of a page.
+    pub top: bool,
+    /// `b`, the bottom of a page.
+    pub bottom: bool,
+    /// `p`, a page of floats.
+    pub page: bool,
+    /// `!`.
+    pub force: bool,
+}
+
+impl Placement {
+    /// Read the placement argument of a `figure` or `table`.
+    fn read(arg: &Option<Arg<'_>>) -> Result<Option<Placement>, Error> {
+        let Some(arg) = arg else {
+            return Ok(None);
+        };
+        let mut placement = Placement::default();
+        for c in arg.raw().chars() {
+            match c {
+                'h' => placement.here = true,
+                't' => placement.top = true,
+                'b' => placement.bottom = true,
+                'p' => placement.page = true,
+                '!' => placement.force = true,
+                ' ' => {}
+                _ => {
+                    return Err(Error::new(
+                        "a placement takes the letters `h`, `t`, `b`, `p` and `!`",
+                        arg.span(),
+                    ));
+                }
+            }
+        }
+        if placement == Placement::default() {
+            return Err(Error::new(
+                "a placement needs at least one of `h`, `t`, `b`, `p` and `!`",
+                arg.span(),
+            ));
+        }
+        Ok(Some(placement))
     }
 }
 
@@ -293,6 +372,10 @@ pub enum Block {
     /// A `figure` float: rows of panels, then the caption.
     Figure {
         number: String,
+        /// True for `figure*`, which spans both columns.
+        spanning: bool,
+        /// The placement argument, such as `[ht]`, or `None` without one.
+        placement: Option<Placement>,
         /// The panels in source order. A blank line or `\\` starts a
         /// new row, and a row too wide for the line wraps.
         rows: Vec<Vec<Panel>>,
@@ -303,6 +386,10 @@ pub enum Block {
     /// A `table` float: a `tabular` with a caption above or below it.
     Table {
         number: String,
+        /// True for `table*`, which spans both columns.
+        spanning: bool,
+        /// The placement argument, such as `[ht]`, or `None` without one.
+        placement: Option<Placement>,
         /// The keys of the `\label`s in the table.
         labels: Vec<String>,
         table: Table,
@@ -330,7 +417,23 @@ pub enum Block {
     },
     Quote(Vec<Block>),
     Center(Vec<Block>),
-    PageBreak,
+    /// `\newpage`: ends the column, or the page in one column.
+    NewPage,
+    /// `\clearpage`: ends the page.
+    ClearPage,
+    /// `\twocolumn` or `\onecolumn`: a new page in `columns` columns,
+    /// with `preface` across the top of it.
+    SwitchColumns {
+        columns: u8,
+        preface: Vec<Block>,
+    },
+    /// `multicols`: `blocks` set in `columns` balanced columns, below
+    /// `preface` across them.
+    Multicols {
+        columns: u8,
+        preface: Vec<Block>,
+        blocks: Vec<Block>,
+    },
 }
 
 /// A box in a figure: a loose image or `tabular`, a `minipage`, or a
@@ -521,9 +624,13 @@ pub struct Image {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Width {
     Points(f32),
-    /// A fraction of the line width, from `0.5\linewidth` or
-    /// `0.5\textwidth`.
+    /// A fraction of the line width, from `0.5\linewidth`.
     Line(f32),
+    /// A fraction of the column width, from `0.5\columnwidth`.
+    Column(f32),
+    /// A fraction of the width of the whole text block, from
+    /// `0.5\textwidth`.
+    Text(f32),
 }
 
 /// Whether the cells of an [`Block::Align`] line up in columns, as in
@@ -600,11 +707,11 @@ pub struct Bibitem {
     pub key: String,
     pub number: usize,
     pub inlines: Vec<Inline>,
-    /// The Greek letters typed in the fields the entry prints, sorted,
+    /// The Greek letters typed in the fields a style can print, sorted,
     /// which the LaTeX writer declares.
     pub greek: Vec<char>,
-    /// Whether the entry prints a `url` or a `doi`, which the `.bbl`
-    /// sets with `\url` or `\doi`.
+    /// Whether the entry has a `url` or a `doi`, which a style can
+    /// print with `\url` or `\doi`.
     pub url: bool,
 }
 
@@ -697,8 +804,8 @@ pub struct Style {
 /// The packages falx implements, each with the options it accepts. A
 /// document may load only these.
 //
-// an option is listed only when pdflatex sets the page with it as
-// falx sets it, checked by compiling with scripts/pdflatex
+// an option is listed only when falx already sets the page as the
+// option asks, so an option for a feature falx lacks is an error
 const PACKAGES: &[(&str, &[&str])] = &[
     ("amsmath", &["reqno"]),
     ("amssymb", &[]),
@@ -709,10 +816,11 @@ const PACKAGES: &[(&str, &[&str])] = &[
         &["hidelinks", "pdfusetitle", "unicode", "breaklinks"],
     ),
     ("booktabs", &[]),
-    ("natbib", &["numbers"]),
+    ("natbib", &["numbers", "square"]),
     ("xcolor", &["rgb"]),
     ("upgreek", &[]),
     ("subcaption", &[]),
+    ("multicol", &[]),
 ];
 
 /// Build the document from its source. `today` is the text `\today`
@@ -726,6 +834,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let mut document = Document {
         paper: Paper::Letter,
         size: 10.0,
+        columns: 1,
         blocks: Vec::new(),
     };
     let mut body = None;
@@ -775,29 +884,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
-    check_citet(&mut document.blocks, builder.bib_style)?;
     Ok(document)
-}
-
-// plain.bst and unsrt.bst give natbib no author names, so pdflatex
-// sets a `\citet` under them as "(author?) [1]"
-fn check_citet(blocks: &mut [Block], style: Option<BibStyle>) -> Result<(), Error> {
-    if matches!(style, Some(BibStyle::PlainNat | BibStyle::UnsrtNat)) {
-        return Ok(());
-    }
-    let mut citet = None;
-    for_each_cite(blocks, &mut |c| {
-        if c.kind == CiteKind::Text && citet.is_none() {
-            citet = Some(c.span.clone());
-        }
-    });
-    match citet {
-        Some(span) => Err(Error::new(
-            "`\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`",
-            span,
-        )),
-        None => Ok(()),
-    }
 }
 
 #[derive(Default)]
@@ -818,6 +905,8 @@ struct Builder {
     bibliography: bool,
     /// How deep the blocks being built are nested.
     depth: u32,
+    /// What the blocks being built sit in.
+    within: Within,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
@@ -837,6 +926,17 @@ enum Kind {
     Equation,
     Figure,
     Table,
+}
+
+/// What the blocks being built sit in, which limits the floats and page
+/// breaks they may hold.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Within {
+    #[default]
+    Body,
+    /// The optional argument of the command or environment named.
+    Preface(&'static str),
+    Multicols,
 }
 
 /// The paragraph being gathered while blocks are built.
@@ -862,6 +962,8 @@ impl Builder {
                     "12pt" => document.size = 12.0,
                     "letterpaper" => document.paper = Paper::Letter,
                     "a4paper" => document.paper = Paper::A4,
+                    "onecolumn" => document.columns = 1,
+                    "twocolumn" => document.columns = 2,
                     "" => {}
                     _ => {
                         return Err(Error::new(
@@ -1085,7 +1187,15 @@ impl Builder {
                     date,
                 }));
             }
-            "newpage" | "clearpage" => return Ok(Some(Block::PageBreak)),
+            "newpage" | "clearpage" if self.within == Within::Multicols => {
+                return Err(Error::new(
+                    format!("`\\{}` cannot go in `multicols`", c.name),
+                    c.span.clone(),
+                ));
+            }
+            "newpage" => return Ok(Some(Block::NewPage)),
+            "clearpage" => return Ok(Some(Block::ClearPage)),
+            "onecolumn" | "twocolumn" => return self.switch_columns(c).map(Some),
             "bibliography" => return self.bibliography(c).map(Some),
             "documentclass"
             | "usepackage"
@@ -1124,6 +1234,66 @@ impl Builder {
             title,
             labels: Vec::new(),
         }))
+    }
+
+    fn switch_columns(&mut self, c: &Command<'_>) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                format!("`\\{}` goes at the top level of the document", c.name),
+                c.span.clone(),
+            ));
+        }
+        let preface = match c.args.first() {
+            Some(Some(Arg::Nodes(nodes, _))) => self.preface(nodes, "`\\twocolumn`")?,
+            _ => Vec::new(),
+        };
+        Ok(Block::SwitchColumns {
+            columns: if c.name == "twocolumn" { 2 } else { 1 },
+            preface,
+        })
+    }
+
+    fn preface(&mut self, nodes: &[Node<'_>], owner: &'static str) -> Result<Vec<Block>, Error> {
+        let within = std::mem::replace(&mut self.within, Within::Preface(owner));
+        let preface = self.blocks(nodes, Style::default());
+        self.within = within;
+        preface
+    }
+
+    fn multicols(
+        &mut self,
+        e: &Environment<'_>,
+        nodes: &[Node<'_>],
+        style: Style,
+    ) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                "`multicols` goes at the top level of the document",
+                e.span.clone(),
+            ));
+        }
+        let count = e.args[0]
+            .as_ref()
+            .expect("the parser reads every required argument");
+        let columns = count.raw().trim().parse::<u8>().ok();
+        let Some(columns) = columns.filter(|n| (2..=10).contains(n)) else {
+            return Err(Error::new(
+                "`multicols` takes a number of columns from 2 to 10",
+                count.span(),
+            ));
+        };
+        let preface = match &e.args[1] {
+            Some(Arg::Nodes(nodes, _)) => self.preface(nodes, "`multicols`")?,
+            _ => Vec::new(),
+        };
+        let within = std::mem::replace(&mut self.within, Within::Multicols);
+        let blocks = self.blocks(nodes, style);
+        self.within = within;
+        Ok(Block::Multicols {
+            columns,
+            preface,
+            blocks: blocks?,
+        })
     }
 
     fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Result<Block, Error> {
@@ -1216,17 +1386,45 @@ impl Builder {
             }
             Body::Nodes(nodes) => nodes,
         };
+        match (self.within, e.name) {
+            (Within::Preface(owner), "figure" | "figure*" | "table" | "table*") => {
+                return Err(Error::new(
+                    format!("a `{}` cannot go in the preface of {owner}", e.name),
+                    e.span.clone(),
+                ));
+            }
+            (Within::Multicols, "figure" | "table") => {
+                return Err(Error::new(
+                    format!("a `{0}` cannot go in `multicols`, and a `{0}*` can", e.name),
+                    e.span.clone(),
+                ));
+            }
+            _ => {}
+        }
         match e.name {
             "abstract" => Ok(Block::Abstract(self.blocks(nodes, style)?)),
             "center" => Ok(Block::Center(self.blocks(nodes, style)?)),
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
-            "figure" => self.figure(nodes),
+            "multicols" => self.multicols(e, nodes, style),
+            "figure" | "figure*" => {
+                let mut figure = self.figure(nodes, Placement::read(&e.args[0])?)?;
+                if let Block::Figure { spanning, .. } = &mut figure {
+                    *spanning = e.name == "figure*";
+                }
+                Ok(figure)
+            }
             "minipage" | "subfigure" => Err(Error::new(
                 format!("a `{}` goes inside a `figure`", e.name),
                 e.span.clone(),
             )),
-            "table" => self.table(nodes),
+            "table" | "table*" => {
+                let mut table = self.table(nodes, Placement::read(&e.args[0])?)?;
+                if let Block::Table { spanning, .. } = &mut table {
+                    *spanning = e.name == "table*";
+                }
+                Ok(table)
+            }
             "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
                 format!("`\\begin{{{name}}}` belongs only at the top of the file"),
@@ -1287,7 +1485,7 @@ impl Builder {
         Ok(Item { label, blocks })
     }
 
-    fn figure(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+    fn figure(&mut self, nodes: &[Node<'_>], placement: Option<Placement>) -> Result<Block, Error> {
         self.figures += 1;
         let number = self.figures.to_string();
         self.current = number.clone();
@@ -1374,6 +1572,8 @@ impl Builder {
         }
         Ok(Block::Figure {
             number,
+            spanning: false,
+            placement,
             rows,
             caption,
             labels: Vec::new(),
@@ -1460,7 +1660,7 @@ impl Builder {
         Ok(panel)
     }
 
-    fn table(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+    fn table(&mut self, nodes: &[Node<'_>], placement: Option<Placement>) -> Result<Block, Error> {
         self.tables += 1;
         let number = self.tables.to_string();
         self.current = number.clone();
@@ -1502,6 +1702,8 @@ impl Builder {
         };
         Ok(Block::Table {
             number,
+            spanning: false,
+            placement,
             labels: Vec::new(),
             table,
             caption,
@@ -1678,7 +1880,7 @@ impl Builder {
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
         match node {
-            Node::Text(text, span) => push_text(out, &typography(text, style.mono), style, span),
+            Node::Text(text, span) => push_text(out, &typography(text), style, span),
             Node::Space(_) => {
                 if !matches!(
                     out.last(),
@@ -1940,6 +2142,7 @@ impl Builder {
                     rows,
                     caption,
                     labels,
+                    ..
                 } => {
                     self.take_keys(Kind::Figure, Some(number), labels);
                     for panel in rows.iter_mut().flatten() {
@@ -1987,7 +2190,14 @@ impl Builder {
                         self.resolve(&mut item.blocks)?;
                     }
                 }
-                Block::PageBreak => {}
+                Block::SwitchColumns { preface, .. } => self.resolve(preface)?,
+                Block::Multicols {
+                    preface, blocks, ..
+                } => {
+                    self.resolve(preface)?;
+                    self.resolve(blocks)?;
+                }
+                Block::NewPage | Block::ClearPage => {}
             }
         }
         Ok(())
@@ -2262,16 +2472,22 @@ fn space_between(c: &Command<'_>) -> Result<Option<Spacing>, Error> {
 }
 
 fn parse_width(value: &str) -> Option<Width> {
-    for line in ["\\linewidth", "\\textwidth", "\\columnwidth"] {
-        if let Some(factor) = value.strip_suffix(line) {
-            let factor = factor.trim();
-            let factor = if factor.is_empty() {
-                1.0
-            } else {
-                factor.parse().ok()?
-            };
-            return Some(Width::Line(factor));
+    let factor = |factor: &str| {
+        let factor = factor.trim();
+        if factor.is_empty() {
+            Some(1.0)
+        } else {
+            factor.parse().ok()
         }
+    };
+    if let Some(f) = value.strip_suffix("\\linewidth") {
+        return Some(Width::Line(factor(f)?));
+    }
+    if let Some(f) = value.strip_suffix("\\columnwidth") {
+        return Some(Width::Column(factor(f)?));
+    }
+    if let Some(f) = value.strip_suffix("\\textwidth") {
+        return Some(Width::Text(factor(f)?));
     }
     // the PDF points in each unit: a TeX point is 1/72.27
     // inch and a PDF point, `bp`, is 1/72, so a width the
@@ -2372,20 +2588,14 @@ fn push_words(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
 }
 
 // the TeX ligatures the fonts leave to the input: dashes and quotes.
-// a typed `"` is the closing quote in pdflatex's text fonts, and a
-// straight quote in its typewriter font
-fn typography(text: &str, mono: bool) -> String {
-    let text = text
-        .replace("---", "\u{2014}")
+// a typed `"` stays straight
+fn typography(text: &str) -> String {
+    text.replace("---", "\u{2014}")
         .replace("--", "\u{2013}")
         .replace("``", "\u{201c}")
         .replace("''", "\u{201d}")
         .replace('`', "\u{2018}")
-        .replace('\'', "\u{2019}");
-    match mono {
-        true => text,
-        false => text.replace('"', "\u{201d}"),
-    }
+        .replace('\'', "\u{2019}")
 }
 
 #[cfg(test)]
@@ -2514,15 +2724,12 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_double_quote_is_a_closing_quote_outside_typewriter_text() {
-        let d = doc("\"a\" b\"'' \\textbf{\"c\"} \\texttt{\"d\"}");
+    fn a_typed_double_quote_stays_straight() {
+        let d = doc("\"a\" b\"'' \\texttt{\"d\"}");
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!()
         };
-        assert_eq!(
-            text(inlines),
-            "\u{201d}a\u{201d} b\u{201d}\u{201d} \u{201d}c\u{201d} \"d\""
-        );
+        assert_eq!(text(inlines), "\"a\" b\"\u{201d} \"d\"");
     }
 
     #[test]
@@ -2556,14 +2763,21 @@ mod tests {
         );
         let Block::Figure {
             number,
+            placement,
             rows,
             caption,
             labels,
+            ..
         } = &d.blocks[0]
         else {
             panic!()
         };
         assert_eq!(number, "1");
+        let top = Placement {
+            top: true,
+            ..Placement::default()
+        };
+        assert_eq!(*placement, Some(top));
         assert_eq!(*labels, ["fig:a"]);
         let [Block::Image(image)] = &rows[0][0].content[..] else {
             panic!()
@@ -2977,6 +3191,15 @@ mod tests {
     }
 
     #[test]
+    fn placement_errors() {
+        let body = |body: &str| {
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
+        };
+        assert!(error(&body("\\begin{figure}[H]\\end{figure}")).contains("the letters `h`"));
+        assert!(error(&body("\\begin{table}[]\\end{table}")).contains("at least one"));
+    }
+
+    #[test]
     fn citation_errors() {
         let body = |body: &str| {
             format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
@@ -3008,22 +3231,89 @@ mod tests {
     }
 
     #[test]
-    fn citet_needs_a_natbib_style() {
-        let source = |style: &str| {
+    fn twocolumn_and_onecolumn_switch_the_column_count() {
+        let d = doc("\\twocolumn[\\section{A}\nIn the preface.]\nB\n\\onecolumn\nC");
+        let Block::SwitchColumns { columns, preface } = &d.blocks[0] else {
+            panic!("{:?}", d.blocks[0]);
+        };
+        assert_eq!(*columns, 2);
+        assert!(matches!(preface[0], Block::Heading { .. }));
+        assert!(matches!(preface[1], Block::Paragraph { .. }));
+        assert!(matches!(d.blocks[1], Block::Paragraph { indent: true, .. }));
+        let Block::SwitchColumns { columns, preface } = &d.blocks[2] else {
+            panic!("{:?}", d.blocks[2]);
+        };
+        assert_eq!((*columns, preface.len()), (1, 0));
+    }
+
+    #[test]
+    fn a_column_switch_holds_no_float_and_sits_at_the_top_level() {
+        let source = |body: &str| {
+            format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
+        };
+        assert_eq!(
+            error(&source("\\twocolumn[\\begin{figure}\\end{figure}]")),
+            "3:12: a `figure` cannot go in the preface of `\\twocolumn`"
+        );
+        assert_eq!(
+            error(&source("\\begin{quote}\\onecolumn\\end{quote}")),
+            "3:14: `\\onecolumn` goes at the top level of the document"
+        );
+    }
+
+    #[test]
+    fn multicols_holds_its_count_preface_and_blocks() {
+        let d = doc("\\begin{multicols}{3}[\\section{A}]\nText.\\end{multicols}");
+        let Block::Multicols {
+            columns,
+            preface,
+            blocks,
+        } = &d.blocks[0]
+        else {
+            panic!("{:?}", d.blocks[0]);
+        };
+        assert_eq!(*columns, 3);
+        assert!(matches!(preface[..], [Block::Heading { .. }]));
+        assert!(matches!(blocks[..], [Block::Paragraph { .. }]));
+    }
+
+    #[test]
+    fn multicols_refuses_plain_floats_and_page_breaks() {
+        let source = |body: &str| {
             format!(
-                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
-                 \\cite{{a}} and\n  \\citet{{b}} \\citet{{c}}\n{style}\\bibliography{{r}}\n\
-                 \\end{{document}}\n"
+                "\\documentclass{{article}}\n\\usepackage{{multicol}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
             )
         };
-        let needs = "5:3: `\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`";
-        assert_eq!(error(&source("")), needs);
-        assert_eq!(error(&source("\\bibliographystyle{plain}\n")), needs);
-        assert_eq!(error(&source("\\bibliographystyle{unsrt}\n")), needs);
-        for style in ["plainnat", "unsrtnat"] {
-            let named = source(&format!("\\bibliographystyle{{{style}}}\n"));
-            assert!(build(&named, "today").is_ok(), "{style}");
-        }
+        let inside = |body: &str| {
+            source(&format!(
+                "\\begin{{multicols}}{{2}}{body}\\end{{multicols}}"
+            ))
+        };
+        assert_eq!(
+            error(&inside("\\begin{figure}\\end{figure}")),
+            "4:21: a `figure` cannot go in `multicols`, and a `figure*` can"
+        );
+        assert_eq!(
+            error(&inside(
+                "\\begin{quote}\\begin{table}\\end{table}\\end{quote}"
+            )),
+            "4:34: a `table` cannot go in `multicols`, and a `table*` can"
+        );
+        assert_eq!(
+            error(&inside("\\newpage")),
+            "4:21: `\\newpage` cannot go in `multicols`"
+        );
+        assert_eq!(
+            error(&source("\\begin{multicols}{1}x\\end{multicols}")),
+            "4:18: `multicols` takes a number of columns from 2 to 10"
+        );
+        assert_eq!(
+            error(&source(
+                "\\begin{quote}\\begin{multicols}{2}x\\end{multicols}\\end{quote}"
+            )),
+            "4:14: `multicols` goes at the top level of the document"
+        );
+        assert!(build(&inside("\\begin{figure*}\\end{figure*}"), "today").is_ok());
     }
 
     #[test]
@@ -3408,7 +3698,7 @@ mod tests {
     #[test]
     fn a_package_takes_the_options_falx_sets_the_same() {
         for preamble in [
-            "\\usepackage[numbers]{natbib}",
+            "\\usepackage[numbers,square]{natbib}",
             "\\usepackage[ hidelinks , unicode ]{hyperref}",
             "\\usepackage[reqno]{amsmath}",
             "\\usepackage[rgb]{xcolor}",

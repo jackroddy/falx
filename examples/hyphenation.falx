@@ -1,0 +1,31 @@
+\documentclass{article}
+
+\title{Hyphenation in falx}
+\author{A. Author}
+\date{28 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Narrow measures show the difference most clearly. Notwithstanding
+considerable experimentation, typographers recommend hyphenation for
+justified paragraphs in comparatively narrow columns, particularly where
+multisyllabic terminology predominates.
+\end{abstract}
+
+\section{Long words}
+falx breaks the lines of a justified paragraph at the hyphen points of
+English words as well as at spaces. Each hyphen point costs the same fixed
+amount, so a line breaks inside a word only when that makes the paragraph
+read better. Characteristically, administrative correspondence, institutional
+documentation and international telecommunications regulations contain
+extraordinarily long words, which otherwise leave conspicuously uneven
+interword spacing.
+
+\section{What does not hyphenate}
+Headings, centred lines and ragged-right text are set without hyphens.
+Neither is text in \texttt{typewriter} type, so \texttt{identifiers\_like\_this}
+stay whole. Words with a hyphen of their own, such as
+state-of-the-art, are left as they are.
+\end{document}

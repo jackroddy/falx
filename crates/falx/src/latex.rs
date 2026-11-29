@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::colour::Colour;
 use crate::doc::{
     AlignKind, AlignRow, Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline,
-    Item, Panel, PanelKind, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
+    Item, Panel, PanelKind, Placement, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
 };
 use crate::math;
 
@@ -77,20 +77,17 @@ impl<'d> Writer<'d> {
             crate::doc::Paper::Letter => "letterpaper",
             crate::doc::Paper::A4 => "a4paper",
         };
+        let columns = if document.columns == 2 {
+            ",twocolumn"
+        } else {
+            ""
+        };
         out.push_str(&format!(
-            "\\documentclass[{}pt,{paper}]{{article}}\n",
+            "\\documentclass[{}pt,{paper}{columns}]{{article}}\n",
             document.size
         ));
         for package in self.packages.borrow().iter() {
-            // falx sets every citation as a number, and natbib sets
-            // author-year with the nat styles unless loaded with
-            // numbers
-            let options = if *package == "natbib" {
-                "[numbers]"
-            } else {
-                ""
-            };
-            out.push_str(&format!("\\usepackage{options}{{{package}}}\n"));
+            out.push_str(&format!("\\usepackage{{{package}}}\n"));
         }
         for (letter, command) in self.greek.borrow().iter() {
             out.push_str(&format!(
@@ -206,12 +203,17 @@ impl<'d> Writer<'d> {
             } => self.equation(number.is_some(), formula, labels, out),
             Block::Align { kind, rows } => self.align(*kind, rows, out),
             Block::Figure {
+                spanning,
+                placement,
                 rows,
                 caption,
                 labels,
                 ..
             } => {
-                out.push_str("\\begin{figure}[t]\n  \\centering\n");
+                let name = if *spanning { "figure*" } else { "figure" };
+                out.push_str(&format!("\\begin{{{name}}}"));
+                write_placement(*placement, out);
+                out.push_str("\n  \\centering\n");
                 for (i, row) in rows.iter().enumerate() {
                     if i > 0 {
                         out.push('\n');
@@ -226,9 +228,11 @@ impl<'d> Writer<'d> {
                     out.push_str("}\n");
                 }
                 labels_on_lines(labels, out);
-                out.push_str("\\end{figure}\n");
+                out.push_str(&format!("\\end{{{name}}}\n"));
             }
             Block::Table {
+                spanning,
+                placement,
                 labels,
                 table,
                 caption,
@@ -236,7 +240,10 @@ impl<'d> Writer<'d> {
                 centered,
                 ..
             } => {
-                out.push_str("\\begin{table}[t]\n");
+                let name = if *spanning { "table*" } else { "table" };
+                out.push_str(&format!("\\begin{{{name}}}"));
+                write_placement(*placement, out);
+                out.push('\n');
                 if *centered {
                     out.push_str("  \\centering\n");
                 }
@@ -257,7 +264,7 @@ impl<'d> Writer<'d> {
                 for key in labels {
                     out.push_str(&format!("  \\label{{{key}}}\n"));
                 }
-                out.push_str("\\end{table}\n");
+                out.push_str(&format!("\\end{{{name}}}\n"));
             }
             Block::Tabular(table) => self.tabular(table, "", out),
             Block::Image(image) => self.image(image, "", out),
@@ -292,7 +299,38 @@ impl<'d> Writer<'d> {
                     names.join(",")
                 ));
             }
-            Block::PageBreak => out.push_str("\\newpage\n"),
+            Block::NewPage => out.push_str("\\newpage\n"),
+            Block::ClearPage => out.push_str("\\clearpage\n"),
+            Block::SwitchColumns { columns, preface } => {
+                if *columns == 1 {
+                    // `\onecolumn` takes no preface, so the blocks
+                    // follow it
+                    out.push_str("\\onecolumn\n");
+                    self.blocks(preface, true, out);
+                } else if preface.is_empty() {
+                    out.push_str("\\twocolumn\n");
+                } else {
+                    out.push_str("\\twocolumn[\n");
+                    self.blocks(preface, true, out);
+                    out.push_str("]\n");
+                }
+            }
+            Block::Multicols {
+                columns,
+                preface,
+                blocks,
+            } => {
+                self.uses("multicol");
+                out.push_str(&format!("\\begin{{multicols}}{{{columns}}}"));
+                if !preface.is_empty() {
+                    out.push_str("[\n");
+                    self.blocks(preface, true, out);
+                    out.push(']');
+                }
+                out.push('\n');
+                self.blocks(blocks, true, out);
+                out.push_str("\\end{multicols}\n");
+            }
         }
     }
 
@@ -684,6 +722,25 @@ fn colour_name(colour: Colour) -> String {
 }
 
 /// Write a `\label` on its own line for each key.
+fn write_placement(placement: Option<Placement>, out: &mut String) {
+    let Some(p) = placement else {
+        return;
+    };
+    out.push('[');
+    for (on, letter) in [
+        (p.force, '!'),
+        (p.here, 'h'),
+        (p.top, 't'),
+        (p.bottom, 'b'),
+        (p.page, 'p'),
+    ] {
+        if on {
+            out.push(letter);
+        }
+    }
+    out.push(']');
+}
+
 fn labels_on_lines(labels: &[String], out: &mut String) {
     for key in labels {
         out.push_str(&format!("  \\label{{{key}}}\n"));
@@ -696,9 +753,13 @@ fn find_title(blocks: &[Block]) -> Option<&Block> {
     for block in blocks {
         let inner = match block {
             Block::Title { .. } => return Some(block),
-            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-                find_title(inner)
-            }
+            Block::Abstract(inner)
+            | Block::Quote(inner)
+            | Block::Center(inner)
+            | Block::SwitchColumns { preface: inner, .. } => find_title(inner),
+            Block::Multicols {
+                preface, blocks, ..
+            } => find_title(preface).or_else(|| find_title(blocks)),
             Block::List { items, .. } => items.iter().find_map(|i| find_title(&i.blocks)),
             _ => None,
         };
@@ -717,7 +778,9 @@ fn indents_after(block: &Block) -> bool {
         Block::Abstract(_)
             | Block::Paragraph { .. }
             | Block::Bibliography { .. }
-            | Block::PageBreak
+            | Block::NewPage
+            | Block::ClearPage
+            | Block::SwitchColumns { .. }
     )
 }
 
@@ -733,10 +796,7 @@ fn spec_text(spec: &Spec) -> String {
             continue;
         };
         match (column.width, column.align) {
-            (Some(Width::Points(points)), _) => text.push_str(&format!("p{{{points}bp}}")),
-            (Some(Width::Line(fraction)), _) => {
-                text.push_str(&format!("p{{{fraction}\\linewidth}}"));
-            }
+            (Some(width), _) => text.push_str(&format!("p{{{}}}", length(width))),
             (None, CellAlign::Left) => text.push('l'),
             (None, CellAlign::Center) => text.push('c'),
             (None, CellAlign::Right) => text.push('r'),
@@ -789,6 +849,8 @@ fn length(width: Width) -> String {
     match width {
         Width::Points(points) => format!("{points}bp"),
         Width::Line(fraction) => format!("{fraction}\\linewidth"),
+        Width::Column(fraction) => format!("{fraction}\\columnwidth"),
+        Width::Text(fraction) => format!("{fraction}\\textwidth"),
     }
 }
 
@@ -1082,11 +1144,75 @@ mod tests {
             "\\begin{abstract}\nShort.\n\nTwo.\n\\end{abstract}\n\
              \\section{S}\nAfter a heading.\n\nIndented.\n\n\\noindent Flush.\n\
              \\newpage\nAfter a break.\n\
+             \\clearpage\nAfter a clear.\n\
              \\begin{quote}\nQuoted.\n\\end{quote}\nAfter a quote.\n\
              \\begin{center}\nCentred \\\\ lines.\n\n\\noindent Second.\n\\end{center}\n",
         );
         assert!(tex.contains("\\noindent Flush."));
         assert!(tex.contains("\\newpage\n"));
+        assert!(tex.contains("\\clearpage\n"));
+    }
+
+    #[test]
+    fn float_placements_round_trip() {
+        let tex = check(
+            "\\begin{figure}[bt!]\\caption{A.}\\end{figure}\n\
+             \\begin{figure}\\caption{B.}\\end{figure}\n\
+             \\begin{table}[h]\\begin{tabular}{l}x\\end{tabular}\\end{table}\n",
+        );
+        assert!(tex.contains("\\begin{figure}[!tb]\n"));
+        assert!(tex.contains("\\begin{figure}\n"));
+        assert!(tex.contains("\\begin{table}[h]\n"));
+        let tb = build(&source("{article}", "\\begin{figure}[tb]\\end{figure}"));
+        let bt = build(&source("{article}", "\\begin{figure}[bt]\\end{figure}"));
+        assert!(tb.same_as(&bt));
+    }
+
+    #[test]
+    fn column_switches_round_trip() {
+        let source = "\\documentclass{article}\n\\title{T}\n\\begin{document}\n\
+            \\twocolumn[\\maketitle\n\\noindent Across.\n\nIndented.]\nTwo.\n\
+            \\onecolumn\nOne.\n\\twocolumn\nTwo again.\n\\end{document}\n";
+        let tex = round_trip(&build(source));
+        assert!(tex.contains("\\title{T}\n"));
+        assert!(tex.contains("\\twocolumn[\n\\maketitle\nAcross.\n\nIndented.\n]\n\nTwo.\n"));
+        assert!(tex.contains("\\onecolumn\n\nOne.\n"));
+        assert!(tex.contains("\\twocolumn\n\nTwo again.\n"));
+    }
+
+    #[test]
+    fn multicols_round_trips_and_loads_multicol() {
+        let tex = check(
+            "\\begin{multicols}{3}[\\section{A}]\nFirst.\n\nSecond.\n\\end{multicols}\n\
+             After.\n\\begin{multicols}{2}Plain.\\end{multicols}\n",
+        );
+        assert!(tex.contains("\\usepackage{multicol}\n"));
+        assert!(tex.contains(
+            "\\begin{multicols}{3}[\n\\section{A}\n]\nFirst.\n\nSecond.\n\\end{multicols}\n"
+        ));
+        assert!(tex.contains("\\begin{multicols}{2}\nPlain.\n\\end{multicols}\n"));
+    }
+
+    #[test]
+    fn two_columns_and_spanning_floats_round_trip() {
+        let source = "\\documentclass[twocolumn]{article}\n\\usepackage{graphicx}\n\\begin{document}\n\
+            \\begin{figure*}[t]\\includegraphics[width=\\textwidth]{a.png}\\end{figure*}\n\
+            \\begin{figure}\\includegraphics[width=0.5\\columnwidth]{a.png}\n\
+            \\includegraphics[width=\\linewidth]{a.png}\\end{figure}\n\
+            \\begin{table*}\\begin{tabular}{p{0.2\\textwidth}}x\\end{tabular}\\end{table*}\n\
+            \\end{document}\n";
+        let document = build(source);
+        assert_eq!(document.columns, 2);
+        let tex = round_trip(&document);
+        assert!(tex.starts_with("\\documentclass[10pt,letterpaper,twocolumn]{article}\n"));
+        assert!(tex.contains("\\begin{figure*}[t]\n"));
+        assert!(tex.contains("\\end{figure*}\n"));
+        assert!(tex.contains("\\begin{table*}\n"));
+        assert!(tex.contains("\\end{table*}\n"));
+        assert!(tex.contains("width=1\\textwidth"));
+        assert!(tex.contains("width=0.5\\columnwidth"));
+        assert!(tex.contains("width=1\\linewidth"));
+        assert!(tex.contains("p{0.2\\textwidth}"));
     }
 
     #[test]
@@ -1265,7 +1391,7 @@ mod tests {
         let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliographystyle{plainnat}\n\\bibliography{one}\n\\end{document}\n";
         let tex = write(&build(source));
         assert!(tex.contains("\\citep{a} \\citet{a}"));
-        assert!(tex.contains("\\usepackage[numbers]{natbib}\n"));
+        assert!(tex.contains("\\usepackage{natbib}\n"));
     }
 
     #[test]
@@ -1332,10 +1458,10 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_double_quote_round_trips_as_a_closing_quote() {
+    fn a_typed_double_quote_round_trips_straight() {
         let tex = check("A \"q\" and '\" and \"' \\texttt{\"t\"}");
         assert!(
-            tex.contains("A ''q'' and '{}'' and ''{}' \\texttt{\"t\"}"),
+            tex.contains("A \"q\" and '\" and \"' \\texttt{\"t\"}"),
             "{tex}"
         );
     }
@@ -1510,24 +1636,24 @@ mod tests {
         let mut document = build(source);
         cite::resolve(&mut document, &files).unwrap();
         let tex = write(&document);
-        let declared = "\\usepackage{upgreek}\n\
+        let declared = "\\usepackage{upgreek}\n\\usepackage{url}\n\
                         \\DeclareUnicodeCharacter{03A9}{\\ensuremath{\\Upomega}}\n\
                         \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\n\
-                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\n";
+                        \\DeclareUnicodeCharacter{03B2}{\\ensuremath{\\upbeta}}\n\
+                        \\DeclareUnicodeCharacter{03B3}{\\ensuremath{\\upgamma}}\n\n";
         assert!(tex.contains(declared), "{tex}");
     }
 
     #[test]
-    fn a_printed_url_or_doi_in_a_cited_entry_loads_url() {
+    fn a_url_or_doi_in_a_cited_entry_loads_url() {
         let bib = "@misc{u, title={T}, url={http://x.org/a_b}}\n\
                    @article{d, title={T}, doi={10.1/a_b}}\n\
                    @book{n, title={T}, publisher={P}}";
         let files = HashMap::from([("one".to_string(), bib.to_string())]);
         for (style, keys, loads) in [
-            ("plainnat", "u", true),
+            ("plain", "u", true),
             ("unsrtnat", "d", true),
             ("plainnat", "n", false),
-            ("plain", "u,d", false),
         ] {
             let source = format!(
                 "\\documentclass{{article}}\n\\begin{{document}}\n\\cite{{{keys}}}\n\

@@ -1,0 +1,37 @@
+\documentclass{article}
+
+\title{Widows and orphans}
+\author{A. Author}
+\date{28 November 2026}
+
+\begin{document}
+\maketitle
+
+\section{One line alone}
+A page break that leaves the first line of a paragraph alone at the foot of a page makes an orphan. A break that carries the last line of a paragraph alone to the top of the next page makes a widow. Both read badly, since the eye loses the paragraph at the turn of the page.
+
+falx keeps its page cutter simple. It fills a page line by line and breaks before the first line that does not fit. When that break would make an orphan or a widow, falx moves it up one line, unless the page would then be empty. The page it leaves ends a line short, and nothing stretches to fill the gap.
+
+The rule works the same way for every paragraph, whatever its length. A paragraph of two or three lines cannot break at all without leaving one line alone, so it moves to the next page whole. A longer paragraph can break anywhere but after its first line or before its last.
+
+A page break that leaves the first line of a paragraph alone at the foot of a page makes an orphan. A break that carries the last line of a paragraph alone to the top of the next page makes a widow. Both read badly, since the eye loses the paragraph at the turn of the page.
+
+\section{Short paragraphs}
+falx keeps its page cutter simple. It fills a page line by line and breaks before the first line that does not fit. When that break would make an orphan or a widow, falx moves it up one line, unless the page would then be empty. The page it leaves ends a line short, and nothing stretches to fill the gap.
+
+The rule works the same way for every paragraph, whatever its length. A paragraph of two or three lines cannot break at all without leaving one line alone, so it moves to the next page whole. A longer paragraph can break anywhere but after its first line or before its last.
+
+A page break that leaves the first line of a paragraph alone at the foot of a page makes an orphan. A break that carries the last line of a paragraph alone to the top of the next page makes a widow. Both read badly, since the eye loses the paragraph at the turn of the page.
+
+falx keeps its page cutter simple. It fills a page line by line and breaks before the first line that does not fit. When that break would make an orphan or a widow, falx moves it up one line, unless the page would then be empty. The page it leaves ends a line short, and nothing stretches to fill the gap.
+
+The rule works the same way for every paragraph, whatever its length. A paragraph of two or three lines cannot break at all without leaving one line alone, so it moves to the next page whole. A longer paragraph can break anywhere but after its first line or before its last.
+
+A paragraph of two lines has no line to spare, so falx always sets both of its lines on one page.
+
+A page break that leaves the first line of a paragraph alone at the foot of a page makes an orphan. A break that carries the last line of a paragraph alone to the top of the next page makes a widow. Both read badly, since the eye loses the paragraph at the turn of the page.
+
+falx keeps its page cutter simple. It fills a page line by line and breaks before the first line that does not fit. When that break would make an orphan or a widow, falx moves it up one line, unless the page would then be empty. The page it leaves ends a line short, and nothing stretches to fill the gap.
+
+The rule works the same way for every paragraph, whatever its length. A paragraph of two or three lines cannot break at all without leaving one line alone, so it moves to the next page whole. A longer paragraph can break anywhere but after its first line or before its last.
+\end{document}

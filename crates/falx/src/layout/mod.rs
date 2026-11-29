@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use crate::colour::Colour;
 use crate::doc::{
-    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table,
+    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Placement, Reference, Style,
+    Table, Width,
 };
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
@@ -115,8 +116,26 @@ enum Entry {
     Skip(f32),
     /// No page break between the entries on either side.
     Keep,
-    Float(Float),
-    NewPage,
+    Float(Float, Option<Placement>),
+    /// A float across both columns, which goes at the top of a page.
+    Wide(Float),
+    /// Ends the column.
+    EndColumn,
+    /// Ends the page.
+    EndPage,
+    /// Ends the page, and sets the pages after it in this many columns.
+    Columns(u8),
+    Multicols(Multicols),
+}
+
+/// The lines of a `multicols`, each with the space above it and the
+/// baseline-to-baseline distance it wants, and the distance from the
+/// left edge of one column to the next.
+#[derive(Clone, Debug)]
+struct Multicols {
+    columns: u8,
+    step: f32,
+    lines: Vec<(f32, Line, f32)>,
 }
 
 /// A figure: marks relative to its top-left corner at the left edge of
@@ -125,6 +144,49 @@ enum Entry {
 struct Float {
     height: f32,
     marks: Vec<Mark>,
+}
+
+/// The margin on each side of the text block in two columns, and the
+/// gap between the columns.
+const TWO_COLUMN_MARGIN: f32 = 72.0;
+const COLUMN_GAP: f32 = 10.0;
+
+// multicol's \multicolsep, without its stretch and shrink
+const MULTICOL_SEP: f32 = 12.0;
+
+/// The lengths that `\linewidth`, `\columnwidth` and `\textwidth`
+/// stand for.
+#[derive(Clone, Copy, Debug)]
+struct Widths {
+    line: f32,
+    column: f32,
+    text: f32,
+}
+
+impl Widths {
+    /// The text block `text` wide, split into `columns` columns.
+    fn split(text: f32, columns: u8) -> Widths {
+        let n = f32::from(columns);
+        let column = (text - (n - 1.0) * COLUMN_GAP) / n;
+        Widths {
+            line: column,
+            column,
+            text,
+        }
+    }
+
+    fn at_line(self, line: f32) -> Widths {
+        Widths { line, ..self }
+    }
+
+    fn resolve(self, width: Width) -> f32 {
+        match width {
+            Width::Points(points) => points,
+            Width::Line(fraction) => fraction * self.line,
+            Width::Column(fraction) => fraction * self.column,
+            Width::Text(fraction) => fraction * self.text,
+        }
+    }
 }
 
 /// The dimensions of a document's text block and its type sizes.
@@ -188,18 +250,30 @@ pub fn layout_with_warnings(
     images: &HashMap<String, Image>,
 ) -> Result<(Vec<Page>, Vec<Warning>), Error> {
     let sizes = Sizes::new(document.size);
+    let (width, height) = document.paper.size();
+    let text = if document.columns == 2 {
+        width - 2.0 * TWO_COLUMN_MARGIN
+    } else {
+        sizes.text_width
+    };
     let mut setter = Setter {
         fonts,
         images,
         sizes,
+        widths: Widths::split(text, document.columns),
+        two_columns: document.columns == 2,
+        in_multicols: false,
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
         warnings: Vec::new(),
     };
-    setter.blocks(&document.blocks, 0.0, sizes.text_width, sizes.normal)?;
-    let (width, height) = document.paper.size();
-    let left = (width - sizes.text_width) / 2.0;
+    for block in &document.blocks {
+        // `\twocolumn` and `\onecolumn` change the column width for
+        // the blocks after them
+        setter.block(block, 0.0, setter.widths.column, sizes.normal)?;
+    }
+    let left = (width - text) / 2.0;
     let top = (height - sizes.text_height) / 2.0;
     let mut pages = pages::cut(
         setter.entries,
@@ -210,6 +284,8 @@ pub fn layout_with_warnings(
             top,
             text_height: sizes.text_height,
             top_skip: sizes.normal,
+            columns: document.columns,
+            text_width: text,
         },
     );
     for (number, page) in pages.iter_mut().enumerate() {
@@ -235,6 +311,14 @@ struct Setter<'a> {
     fonts: &'a Fonts,
     images: &'a HashMap<String, Image>,
     sizes: Sizes,
+    /// The current column and text widths. `line` is the column.
+    widths: Widths,
+    /// True while the blocks are set in two columns, where the title
+    /// and spanning floats go across both.
+    two_columns: bool,
+    /// True while the blocks are set inside `multicols`, where a spanning
+    /// float is as wide as the text block.
+    in_multicols: bool,
     entries: Vec<Entry>,
     align: Align,
     /// How deep the lists being set are nested.
@@ -258,21 +342,16 @@ impl Setter<'_> {
                 authors,
                 date,
             } => {
-                let s = self.sizes;
-                self.entries.push(Entry::Skip(2.0 * em));
-                self.set(title, s.huge, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(1.5 * em));
-                let mut all = Vec::new();
-                for (i, author) in authors.iter().enumerate() {
-                    if i > 0 {
-                        all.push(Inline::Kern(2.0));
-                    }
-                    all.extend(author.iter().cloned());
+                if self.two_columns {
+                    let column = std::mem::take(&mut self.entries);
+                    let text = self.widths.text;
+                    self.title(title, authors, date, 0.0, text)?;
+                    let (marks, height) =
+                        figure::stack(std::mem::replace(&mut self.entries, column));
+                    self.entries.push(Entry::Wide(Float { height, marks }));
+                } else {
+                    self.title(title, authors, date, left, width)?;
                 }
-                self.set(&all, s.large, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(em));
-                self.set(date, s.large, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(1.5 * em));
             }
             Block::Abstract(blocks) => {
                 let small = self.sizes.small;
@@ -352,12 +431,20 @@ impl Setter<'_> {
             }
             Block::Figure {
                 number,
+                spanning,
+                placement,
                 rows,
                 caption,
                 ..
             } => {
+                let wide = *spanning && self.two_columns;
+                let width = if *spanning && (wide || self.in_multicols) {
+                    self.widths.text
+                } else {
+                    width
+                };
                 let float = self.figure(number, rows, caption.as_deref(), width, size)?;
-                self.entries.push(Entry::Float(float));
+                self.push_float(float, wide, *placement);
             }
             Block::Image(image) => {
                 let centred = self.align == Align::Center;
@@ -366,12 +453,20 @@ impl Setter<'_> {
             }
             Block::Table {
                 number,
+                spanning,
+                placement,
                 table,
                 caption,
                 caption_above,
                 centered,
                 ..
             } => {
+                let wide = *spanning && self.two_columns;
+                let width = if *spanning && (wide || self.in_multicols) {
+                    self.widths.text
+                } else {
+                    width
+                };
                 let caption = match caption {
                     Some(text) => {
                         Some(self.caption(&format!("Table {number}:"), text, width, size)?)
@@ -380,7 +475,7 @@ impl Setter<'_> {
                 };
                 let float =
                     self.table_float(table, caption, *caption_above, *centered, width, size)?;
-                self.entries.push(Entry::Float(float));
+                self.push_float(float, wide, *placement);
             }
             Block::Tabular(table) => self.tabular(table, left, width, size)?,
             Block::Bibliography { items, .. } => self.bibliography(items, left, width, size)?,
@@ -398,8 +493,55 @@ impl Setter<'_> {
                 self.entries.push(Entry::Skip(0.8 * size));
                 self.align = align;
             }
-            Block::PageBreak => self.entries.push(Entry::NewPage),
+            Block::NewPage => self.entries.push(Entry::EndColumn),
+            Block::ClearPage => self.entries.push(Entry::EndPage),
+            Block::SwitchColumns { columns, preface } => {
+                self.entries.push(Entry::Columns(*columns));
+                let text = self.widths.text;
+                let column = std::mem::take(&mut self.entries);
+                self.two_columns = false;
+                self.widths = Widths::split(text, 1);
+                self.blocks(preface, 0.0, text, size)?;
+                let (marks, height) = figure::stack(std::mem::replace(&mut self.entries, column));
+                if !marks.is_empty() {
+                    self.entries.push(Entry::Wide(Float { height, marks }));
+                }
+                self.two_columns = *columns == 2;
+                self.widths = Widths::split(text, *columns);
+            }
+            Block::Multicols {
+                columns,
+                preface,
+                blocks,
+            } => self.multicols(*columns, preface, blocks, left, width, size)?,
         }
+        Ok(())
+    }
+
+    fn title(
+        &mut self,
+        title: &[Inline],
+        authors: &[Vec<Inline>],
+        date: &[Inline],
+        left: f32,
+        width: f32,
+    ) -> Result<(), Error> {
+        let s = self.sizes;
+        let em = s.normal;
+        self.entries.push(Entry::Skip(2.0 * em));
+        self.set(title, s.huge, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(1.5 * em));
+        let mut all = Vec::new();
+        for (i, author) in authors.iter().enumerate() {
+            if i > 0 {
+                all.push(Inline::Kern(2.0));
+            }
+            all.extend(author.iter().cloned());
+        }
+        self.set(&all, s.large, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(em));
+        self.set(date, s.large, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(1.5 * em));
         Ok(())
     }
 
@@ -437,11 +579,92 @@ impl Setter<'_> {
         indent: f32,
         align: Align,
     ) -> Result<(), Error> {
-        let lines = paragraph::set(self.fonts, inlines, size, width, indent, align)?;
-        for line in lines {
+        let lines = paragraph::set(
+            self.fonts,
+            inlines,
+            size,
+            self.widths.at_line(width),
+            indent,
+            align,
+        )?;
+        let count = lines.len();
+        for (i, line) in lines.into_iter().enumerate() {
+            // no page ends on a paragraph's first line or starts on
+            // its last, so the cutter moves such a break up a line
+            if i == 1 || (i > 0 && i == count - 1) {
+                self.entries.push(Entry::Keep);
+            }
             self.push_line(line, left, size);
         }
         Ok(())
+    }
+
+    fn multicols(
+        &mut self,
+        columns: u8,
+        preface: &[Block],
+        blocks: &[Block],
+        left: f32,
+        width: f32,
+        size: f32,
+    ) -> Result<(), Error> {
+        self.entries.push(Entry::Skip(MULTICOL_SEP));
+        self.blocks(preface, left, width, size)?;
+        let n = f32::from(columns);
+        let column = (width - (n - 1.0) * COLUMN_GAP) / n;
+        let outer = std::mem::take(&mut self.entries);
+        let widths = self.widths;
+        self.widths = Widths {
+            line: column,
+            column,
+            ..widths
+        };
+        self.in_multicols = true;
+        let set = self.blocks(blocks, left, column, size);
+        self.in_multicols = false;
+        self.widths = widths;
+        set?;
+        let inner = std::mem::replace(&mut self.entries, outer);
+        let mut lines = Vec::new();
+        let mut floats = Vec::new();
+        let mut skip = 0.0;
+        for entry in inner {
+            match entry {
+                Entry::Skip(s) => skip += s,
+                Entry::Line(line, baseline_skip) => {
+                    lines.push((skip, line, baseline_skip));
+                    skip = 0.0;
+                }
+                // the starred floats, which go on after the columns
+                Entry::Float(..) | Entry::Wide(_) => floats.push(entry),
+                // doc lets no page break, column switch or second
+                // `multicols` in, and the columns break between any
+                // two lines
+                Entry::Keep
+                | Entry::EndColumn
+                | Entry::EndPage
+                | Entry::Columns(_)
+                | Entry::Multicols(_) => {}
+            }
+        }
+        if !lines.is_empty() {
+            self.entries.push(Entry::Multicols(Multicols {
+                columns,
+                step: column + COLUMN_GAP,
+                lines,
+            }));
+        }
+        self.entries.push(Entry::Skip(MULTICOL_SEP));
+        self.entries.extend(floats);
+        Ok(())
+    }
+
+    fn push_float(&mut self, float: Float, wide: bool, placement: Option<Placement>) {
+        if wide {
+            self.entries.push(Entry::Wide(float));
+        } else {
+            self.entries.push(Entry::Float(float, placement));
+        }
     }
 
     fn push_line(&mut self, mut line: Line, left: f32, size: f32) {
@@ -507,7 +730,14 @@ impl Setter<'_> {
         let lead = number.map(|n| text::shape(self.fonts, Face::Bold, size, n));
         let indent = lead.as_ref().map_or(0.0, |n| n.width + size);
         self.entries.push(Entry::Skip(above));
-        let mut lines = paragraph::set(self.fonts, &title, size, width, indent, Align::Left)?;
+        let mut lines = paragraph::set(
+            self.fonts,
+            &title,
+            size,
+            self.widths.at_line(width),
+            indent,
+            Align::Left,
+        )?;
         if let (Some(lead), Some(first)) = (lead, lines.first_mut()) {
             first
                 .marks
@@ -589,13 +819,20 @@ impl Setter<'_> {
             let first = self.entries.len();
             self.blocks(&item.blocks, left + margin, width - margin, size)?;
             let label = match &item.label {
-                Some(label) => paragraph::set(self.fonts, label, size, width, 0.0, Align::Left)?
-                    .into_iter()
-                    .next()
-                    .map(|l| {
-                        let w = label_width(&l);
-                        (l.marks, w)
-                    }),
+                Some(label) => paragraph::set(
+                    self.fonts,
+                    label,
+                    size,
+                    self.widths.at_line(width),
+                    0.0,
+                    Align::Left,
+                )?
+                .into_iter()
+                .next()
+                .map(|l| {
+                    let w = label_width(&l);
+                    (l.marks, w)
+                }),
                 None => {
                     let text = if ordered {
                         enumeration(depth, i + 1)
@@ -656,9 +893,23 @@ impl Setter<'_> {
         ];
         inlines.extend(caption.iter().cloned());
         // \@makecaption centers a caption that fits on one line
-        let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
+        let mut lines = paragraph::set(
+            self.fonts,
+            &inlines,
+            size,
+            self.widths.at_line(width),
+            0.0,
+            Align::Justify,
+        )?;
         if lines.len() == 1 {
-            lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
+            lines = paragraph::set(
+                self.fonts,
+                &inlines,
+                size,
+                self.widths.at_line(width),
+                0.0,
+                Align::Center,
+            )?;
         }
         let skip = baseline_skip(size);
         for (i, line) in lines.into_iter().enumerate() {
@@ -671,7 +922,7 @@ impl Setter<'_> {
     }
 
     fn set_table(&mut self, table: &Table, width: f32, size: f32) -> Result<table::Set, Error> {
-        let set = table::set(self.fonts, table, size, width)?;
+        let set = table::set(self.fonts, table, size, self.widths.at_line(width))?;
         if set.width > width + 0.5 {
             self.warnings.push(Warning {
                 message: format!(

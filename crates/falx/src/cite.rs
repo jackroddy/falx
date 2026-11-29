@@ -616,7 +616,7 @@ mod tests {
     #[test]
     fn citet_names_the_authors() {
         let d = resolved(
-            "plainnat",
+            "plain",
             "\\citet{durbin1998} \\citet{olson2018} \\citet{altschul1990} \\citet{smith1981} \
              \\citet{eddy2017}",
         );

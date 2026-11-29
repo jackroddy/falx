@@ -24,6 +24,18 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   last name is the last word. falx no longer reads bibtex's von and Jr
   parts, so "Vincent van Gogh" sorts under "Gogh". Write "van Gogh,
   Vincent" to keep "van" in the last name.
+- `\citet` works under every bibliography style, and under none. falx
+  sets the authors' names itself. Under `plain` and `unsrt`, pdflatex
+  sets the LaTeX writer's `\citet` as "(author?)".
+- The reader accepts `square` for `natbib`. It accepts a package option
+  when falx already sets the page as the option asks, and refuses the
+  others.
+- A typed `"` stays a straight quote in text and in a `.bib` field.
+  Before, falx set it as a closing quote outside typewriter text.
+- Sentence case in a reference list keeps the first letter and the
+  text in braces, and lowers every other letter. It no longer keeps a
+  letter after a colon. It lowers letters outside ASCII and keeps a
+  braced accent such as `{\'E}`.
 
 ## [0.2.0] - 2026-11-28
 

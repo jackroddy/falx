@@ -7,6 +7,19 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Changed
+
+- `falx render` sets the reference list with falx's own plain format
+  and no longer follows the `.bst` file of the style. `plain` and
+  `plainnat` sort by the first author's last name, the year and the
+  title.
+- `falx check` and `falx render` reject a character falx does not
+  accept in any field of a cited entry that a style can print, whatever
+  the style.
+- `falx check` and `falx render` accept `\citet` under every
+  bibliography style.
+- A typed `"` stays a straight quote.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

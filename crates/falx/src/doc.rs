@@ -697,8 +697,8 @@ pub struct Style {
 /// The packages falx implements, each with the options it accepts. A
 /// document may load only these.
 //
-// an option is listed only when pdflatex sets the page with it as
-// falx sets it, checked by compiling with scripts/pdflatex
+// an option is listed only when falx already sets the page as the
+// option asks, so an option for a feature falx lacks is an error
 const PACKAGES: &[(&str, &[&str])] = &[
     ("amsmath", &["reqno"]),
     ("amssymb", &[]),
@@ -709,7 +709,7 @@ const PACKAGES: &[(&str, &[&str])] = &[
         &["hidelinks", "pdfusetitle", "unicode", "breaklinks"],
     ),
     ("booktabs", &[]),
-    ("natbib", &["numbers"]),
+    ("natbib", &["numbers", "square"]),
     ("xcolor", &["rgb"]),
     ("upgreek", &[]),
     ("subcaption", &[]),
@@ -775,29 +775,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     };
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
-    check_citet(&mut document.blocks, builder.bib_style)?;
     Ok(document)
-}
-
-// plain.bst and unsrt.bst give natbib no author names, so pdflatex
-// sets a `\citet` under them as "(author?) [1]"
-fn check_citet(blocks: &mut [Block], style: Option<BibStyle>) -> Result<(), Error> {
-    if matches!(style, Some(BibStyle::PlainNat | BibStyle::UnsrtNat)) {
-        return Ok(());
-    }
-    let mut citet = None;
-    for_each_cite(blocks, &mut |c| {
-        if c.kind == CiteKind::Text && citet.is_none() {
-            citet = Some(c.span.clone());
-        }
-    });
-    match citet {
-        Some(span) => Err(Error::new(
-            "`\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`",
-            span,
-        )),
-        None => Ok(()),
-    }
 }
 
 #[derive(Default)]
@@ -1678,7 +1656,7 @@ impl Builder {
         out: &mut Vec<Inline>,
     ) -> Result<(), Error> {
         match node {
-            Node::Text(text, span) => push_text(out, &typography(text, style.mono), style, span),
+            Node::Text(text, span) => push_text(out, &typography(text), style, span),
             Node::Space(_) => {
                 if !matches!(
                     out.last(),
@@ -2372,20 +2350,14 @@ fn push_words(out: &mut Vec<Inline>, text: &str, style: Style, span: &Span) {
 }
 
 // the TeX ligatures the fonts leave to the input: dashes and quotes.
-// a typed `"` is the closing quote in pdflatex's text fonts, and a
-// straight quote in its typewriter font
-fn typography(text: &str, mono: bool) -> String {
-    let text = text
-        .replace("---", "\u{2014}")
+// a typed `"` stays straight
+fn typography(text: &str) -> String {
+    text.replace("---", "\u{2014}")
         .replace("--", "\u{2013}")
         .replace("``", "\u{201c}")
         .replace("''", "\u{201d}")
         .replace('`', "\u{2018}")
-        .replace('\'', "\u{2019}");
-    match mono {
-        true => text,
-        false => text.replace('"', "\u{201d}"),
-    }
+        .replace('\'', "\u{2019}")
 }
 
 #[cfg(test)]
@@ -2514,15 +2486,12 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_double_quote_is_a_closing_quote_outside_typewriter_text() {
-        let d = doc("\"a\" b\"'' \\textbf{\"c\"} \\texttt{\"d\"}");
+    fn a_typed_double_quote_stays_straight() {
+        let d = doc("\"a\" b\"'' \\texttt{\"d\"}");
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!()
         };
-        assert_eq!(
-            text(inlines),
-            "\u{201d}a\u{201d} b\u{201d}\u{201d} \u{201d}c\u{201d} \"d\""
-        );
+        assert_eq!(text(inlines), "\"a\" b\"\u{201d} \"d\"");
     }
 
     #[test]
@@ -3008,25 +2977,6 @@ mod tests {
     }
 
     #[test]
-    fn citet_needs_a_natbib_style() {
-        let source = |style: &str| {
-            format!(
-                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
-                 \\cite{{a}} and\n  \\citet{{b}} \\citet{{c}}\n{style}\\bibliography{{r}}\n\
-                 \\end{{document}}\n"
-            )
-        };
-        let needs = "5:3: `\\citet` needs `\\bibliographystyle{plainnat}` or `unsrtnat`";
-        assert_eq!(error(&source("")), needs);
-        assert_eq!(error(&source("\\bibliographystyle{plain}\n")), needs);
-        assert_eq!(error(&source("\\bibliographystyle{unsrt}\n")), needs);
-        for style in ["plainnat", "unsrtnat"] {
-            let named = source(&format!("\\bibliographystyle{{{style}}}\n"));
-            assert!(build(&named, "today").is_ok(), "{style}");
-        }
-    }
-
-    #[test]
     fn title_block() {
         let source = "\\documentclass[11pt,a4paper]{article}\n\\title{T}\\author{A \\and B}\n\\begin{document}\\maketitle\\end{document}";
         let d = build(source, "today").unwrap();
@@ -3408,7 +3358,7 @@ mod tests {
     #[test]
     fn a_package_takes_the_options_falx_sets_the_same() {
         for preamble in [
-            "\\usepackage[numbers]{natbib}",
+            "\\usepackage[numbers,square]{natbib}",
             "\\usepackage[ hidelinks , unicode ]{hyperref}",
             "\\usepackage[reqno]{amsmath}",
             "\\usepackage[rgb]{xcolor}",

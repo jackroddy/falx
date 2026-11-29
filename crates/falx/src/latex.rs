@@ -1332,10 +1332,10 @@ mod tests {
     }
 
     #[test]
-    fn a_typed_double_quote_round_trips_as_a_closing_quote() {
+    fn a_typed_double_quote_round_trips_straight() {
         let tex = check("A \"q\" and '\" and \"' \\texttt{\"t\"}");
         assert!(
-            tex.contains("A ''q'' and '{}'' and ''{}' \\texttt{\"t\"}"),
+            tex.contains("A \"q\" and '\" and \"' \\texttt{\"t\"}"),
             "{tex}"
         );
     }

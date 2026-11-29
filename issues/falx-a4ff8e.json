@@ -3,7 +3,7 @@
   "title": "Switching column count with twocolumn and onecolumn",
   "body": "`\\twocolumn[...]` and `\\onecolumn` start a new page in the other column count. The optional argument of `\\twocolumn` is set across the full width at the top of the new page. Both flush waiting floats.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 3,
   "labels": [],
   "parent": "falx-06ec21",
@@ -12,19 +12,22 @@
   ],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-29T03:57:05.887349471Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:16:16.850387745Z",
-  "updated_at": "2026-11-29T03:42:05.887349471Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-29T03:47:56.870846541Z",
+  "closed_at": "2026-11-29T03:47:56.870846541Z",
+  "close_reason": "Landed on `dev` in 00c0c43. `\\twocolumn[...]` and `\\onecolumn` read as `Block::SwitchColumns`, and the writer writes them back. Each starts a page in the other count, with the text block split into the columns. The optional argument spans the top of that page. Waiting floats go out first, in the columns left on the page and then on pages of their own. `examples/switch-columns.falx` shows it.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "e882c31",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "00c0c43",
+      "branch": "dev"
+    }
   }
 }

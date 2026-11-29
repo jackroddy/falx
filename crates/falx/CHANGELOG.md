@@ -14,6 +14,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   styles can print, whatever the style. A typed character falx does
   not accept in such a field, such as a `url` under `plain`, is now an
   error. `Bibitem::url` is true when the entry has a `url` or a `doi`.
+- The reference list no longer follows the `.bst` files. Each entry
+  reads: authors, title, venue or publisher, volume(number), pages,
+  date, then the url and the note. `plain` and `plainnat` sort by the
+  first author's last name, the year and the title. `unsrt` and
+  `unsrtnat` keep the order of first citation. bibtex's list in
+  pdflatex differs from falx's.
 
 ## [0.2.0] - 2026-11-28
 

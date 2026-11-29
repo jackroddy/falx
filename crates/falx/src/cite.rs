@@ -5,7 +5,10 @@ use std::collections::HashMap;
 
 use crate::bib::{self, Entry};
 use crate::bst;
-use crate::doc::{BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, for_each_cite};
+use crate::colour::Colour;
+use crate::doc::{
+    BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
+};
 use crate::lang::{self, Error};
 
 /// Resolve every citation in `document`: give each the text it sets,
@@ -17,8 +20,8 @@ use crate::lang::{self, Error};
 /// in a field of a cited entry that a style can print. That error is at
 /// the `\bibliography` and names the line and column in the `.bib` file.
 /// Entries are numbered in order of first citation for `unsrt` and
-/// `unsrtnat`. `plain` sorts them by author, year and title, and
-/// `plainnat` by author, year and key, each as its `.bst` file does.
+/// `unsrtnat`. `plain` and `plainnat` sort them by the first author's
+/// last name, then the year, then the title.
 pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Result<(), Error> {
     let (style, files) = document
         .blocks
@@ -66,7 +69,9 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
         let file = sources[entry.key.as_str()];
         check_printed(entry, file, &bibs[&file.name])?;
     }
-    let extra_labels = bst::sort(&mut cited, style);
+    if style.sorted() {
+        cited.sort_by_cached_key(|entry| sort_key(entry));
+    }
 
     let numbers: HashMap<&str, usize> = cited
         .iter()
@@ -89,17 +94,13 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
         if let Block::Bibliography { items, .. } = block {
             *items = cited
                 .iter()
-                .zip(&extra_labels)
                 .enumerate()
-                .map(|(i, (entry, &extra_label))| {
-                    let (inlines, _) = bst::bibitem(entry, style, extra_label);
-                    Bibitem {
-                        key: entry.key.clone(),
-                        number: i + 1,
-                        inlines,
-                        greek: greek(entry),
-                        url: entry.field("url").is_some() || entry.field("doi").is_some(),
-                    }
+                .map(|(i, entry)| Bibitem {
+                    key: entry.key.clone(),
+                    number: i + 1,
+                    inlines: bibitem(entry),
+                    greek: greek(entry),
+                    url: entry.field("url").is_some() || entry.field("doi").is_some(),
                 })
                 .collect();
         }
@@ -251,6 +252,206 @@ fn author_names(entry: &Entry) -> String {
     bst::format_lab_names(raw)
 }
 
+/// The order of a sorted reference list: the first author's last name,
+/// the year, then the title, each in lower case.
+fn sort_key(entry: &Entry) -> (String, String, String) {
+    let names = entry.field("author").or(entry.field("editor"));
+    let last = bst::names(names.unwrap_or(""))
+        .first()
+        .map(|name| name.von_last())
+        .unwrap_or_default();
+    let field = |name| bib::text(entry.field(name).unwrap_or(""), false).to_lowercase();
+    (last.to_lowercase(), field("year"), field("title"))
+}
+
+const ITALIC: Style = Style {
+    bold: false,
+    italic: true,
+    mono: false,
+    colour: Colour::BLACK,
+};
+
+const MONO: Style = Style {
+    bold: false,
+    italic: false,
+    mono: true,
+    colour: Colour::BLACK,
+};
+
+/// The entry as the reference list sets it: the authors, the title,
+/// where and when it appeared, the url and the note, each ending with
+/// a period.
+fn bibitem(entry: &Entry) -> Vec<Inline> {
+    let field = |name| {
+        entry
+            .field(name)
+            .map(|value| bib::text(value, false))
+            .filter(|value| !value.is_empty())
+    };
+    let kind = entry.kind.as_str();
+    let whole = matches!(
+        kind,
+        "book" | "inbook" | "booklet" | "manual" | "proceedings" | "phdthesis"
+    );
+
+    let plain = |text: Option<String>| text.map(|text| words(&text, Style::default()));
+    let mut venue = match kind {
+        "article" => vec![field("journal").map(|journal| words(&journal, ITALIC))],
+        "inproceedings" | "conference" | "incollection" => {
+            vec![field("booktitle").map(|booktitle| {
+                let mut piece = words("In", Style::default());
+                piece.push(Inline::Space);
+                piece.extend(words(&booktitle, ITALIC));
+                piece
+            })]
+        }
+        "phdthesis" | "mastersthesis" => {
+            let default = match kind {
+                "phdthesis" => "PhD thesis",
+                _ => "Master\u{2019}s thesis",
+            };
+            vec![
+                plain(field("type").or(Some(default.into()))),
+                plain(field("school")),
+            ]
+        }
+        "techreport" => {
+            let mut report = field("type").unwrap_or("Technical report".into());
+            if let Some(number) = field("number") {
+                report = format!("{report} {number}");
+            }
+            vec![plain(Some(report)), plain(field("institution"))]
+        }
+        _ => vec![plain(field("howpublished"))],
+    };
+    let number = field("number").filter(|_| kind != "techreport");
+    let volume = match (field("volume"), number) {
+        (Some(volume), Some(number)) => Some(format!("{volume}({number})")),
+        (Some(volume), None) => Some(volume),
+        (None, Some(number)) => Some(format!("number {number}")),
+        (None, None) => None,
+    };
+    let date = match (field("month"), field("year")) {
+        (Some(month), Some(year)) => Some(format!("{month} {year}")),
+        (month, year) => month.or(year),
+    };
+    venue.extend([
+        plain(field("publisher").or(field("organization"))),
+        plain(volume),
+        plain(entry.field("pages").map(pages)),
+        plain(date),
+    ]);
+
+    let title = entry.field("title").map(|title| match whole {
+        true => words(&bib::text(title, false), ITALIC),
+        false => words(&bib::text(title, true), Style::default()),
+    });
+    let sections = [
+        Some(names(entry)).filter(|names| !names.is_empty()),
+        title,
+        Some(join(venue.into_iter().flatten())),
+        // a url is set as typed, with no dashes or curled quotes
+        entry.field("url").map(|url| words(url, MONO)),
+        field("note").map(|note| words(&note, Style::default())),
+    ];
+    let mut out = Vec::new();
+    for mut section in sections.into_iter().flatten() {
+        if section.is_empty() {
+            continue;
+        }
+        end_sentence(&mut section);
+        if !out.is_empty() {
+            out.push(Inline::Space);
+        }
+        out.extend(section);
+    }
+    out
+}
+
+/// The authors, or the editors followed by "editor" or "editors".
+fn names(entry: &Entry) -> Vec<Inline> {
+    if let Some(authors) = entry.field("author") {
+        return words(&name_list(authors), Style::default());
+    }
+    let Some(editors) = entry.field("editor") else {
+        return Vec::new();
+    };
+    let label = match bst::names(editors).len() {
+        1 => "editor",
+        _ => "editors",
+    };
+    words(
+        &format!("{}, {label}", name_list(editors)),
+        Style::default(),
+    )
+}
+
+/// The names of a field as the reference list sets them: "A, B, and C".
+fn name_list(raw: &str) -> String {
+    let names = bst::names(raw);
+    let mut out = String::new();
+    for (i, name) in names.iter().enumerate() {
+        if i > 0 && i + 1 == names.len() {
+            if names.len() > 2 {
+                out.push(',');
+            }
+            match name.is_others() {
+                true => out.push_str(" et al."),
+                false => out.push_str(&format!(" and {}", name.full())),
+            }
+            continue;
+        }
+        if i > 0 {
+            out.push_str(", ");
+        }
+        out.push_str(&name.full());
+    }
+    out
+}
+
+/// "pages 3–7" or "page 3".
+fn pages(raw: &str) -> String {
+    let pages = bib::text(&raw.replace("--", "-").replace('-', "--"), false);
+    match pages.contains(['\u{2013}', ',', '+']) {
+        true => format!("pages {pages}"),
+        false => format!("page {pages}"),
+    }
+}
+
+/// Words with a space between each, in one style.
+fn words(text: &str, style: Style) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for (i, word) in text.split_whitespace().enumerate() {
+        if i > 0 {
+            out.push(Inline::Space);
+        }
+        out.push(Inline::Text(word.to_string(), style, 0..0));
+    }
+    out
+}
+
+/// The pieces with a comma and a space between each.
+fn join(pieces: impl Iterator<Item = Vec<Inline>>) -> Vec<Inline> {
+    let mut out = Vec::new();
+    for piece in pieces {
+        if !out.is_empty() {
+            out.push(Inline::Text(",".into(), Style::default(), 0..0));
+            out.push(Inline::Space);
+        }
+        out.extend(piece);
+    }
+    out
+}
+
+/// A period after `section`, unless it ends with one, or with `?` or `!`.
+fn end_sentence(section: &mut Vec<Inline>) {
+    match section.last_mut() {
+        Some(Inline::Text(text, ..)) if text.ends_with(['.', '?', '!']) => {}
+        Some(Inline::Text(text, ..)) => text.push('.'),
+        _ => section.push(Inline::Text(".".into(), Style::default(), 0..0)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -340,35 +541,6 @@ mod tests {
     }
 
     #[test]
-    fn the_sorted_styles_order_entries_as_their_bst_files_do() {
-        // each order is pdflatex's
-        let bib = "\
-@manual{zman, title={M}, organization={The Acme Group}}
-@proceedings{bpro, title={P}, organization={Zeta}, year={2001}}
-@misc{amis, author={Mo Mo}, title={X}}
-@misc{kmis, key={Lee}, title={Y}}
-@article{three, author={Ann Smith and Bo Jones and Cy Lee}, title={Z}, year={1990}}
-@article{two, author={Ann Smith and Cy Lee}, title={A}, year={2001}}
-@book{vonb, editor={de Gaulle, Charles}, title={B}, year={2001}}";
-        let keys = "zman,bpro,amis,kmis,three,two,vonb";
-        let order = |style| {
-            let d = cite_from(style, bib, keys).unwrap();
-            items(&d)
-                .into_iter()
-                .map(|(key, _)| key)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            order("plain"),
-            ["zman", "vonb", "kmis", "amis", "three", "two", "bpro"]
-        );
-        assert_eq!(
-            order("plainnat"),
-            ["zman", "vonb", "kmis", "amis", "two", "three", "bpro"]
-        );
-    }
-
-    #[test]
     fn only_cited_entries_appear() {
         let d = resolved("plain", "\\cite{olson2018}");
         assert_eq!(items(&d), [("olson2018".to_string(), 1)]);
@@ -422,214 +594,87 @@ mod tests {
     }
 
     #[test]
-    fn entries_follow_the_plain_style() {
-        let d = resolved(
-            "plain",
-            "\\cite{smith1981,altschul1990,olson2018,durbin1998,eddy2017}",
-        );
-        assert_eq!(
-            rendered(&d, "smith1981"),
-            "Temple F Smith, Michael S Waterman, et al. Identification of common molecular \
-             subsequences. Journal of molecular biology, 147(1):195\u{2013}197, 1981."
-        );
-        assert_eq!(
-            rendered(&d, "altschul1990"),
-            "Stephen F Altschul, Warren Gish, and Webb Miller. Basic local alignment search \
-             tool. J. Mol. Biol., 215:403\u{2013}410, 1990."
-        );
-        assert_eq!(
-            rendered(&d, "olson2018"),
-            "Daniel Olson and Travis Wheeler. ULTRA: A model. In Proceedings of ACM, \
-             pages 37\u{2013}46, 2018."
-        );
-        assert_eq!(
-            rendered(&d, "durbin1998"),
-            "Richard Durbin. Biological sequence analysis. Cambridge, 1998."
-        );
-        assert_eq!(
-            rendered(&d, "eddy2017"),
-            "Sean R. Eddy. Thread count. Blog, 2017. Accessed: 2026."
-        );
-    }
-
-    #[test]
-    fn only_the_natbib_styles_print_a_misc_url() {
-        let with_url = "Sean R. Eddy. Thread count. Blog, 2017. URL http://example.org/a. \
-                        Accessed: 2026.";
-        let without = "Sean R. Eddy. Thread count. Blog, 2017. Accessed: 2026.";
-        for (style, expected) in [
-            ("plain", without),
-            ("unsrt", without),
-            ("plainnat", with_url),
-            ("unsrtnat", with_url),
-        ] {
-            let d = resolved(style, "\\cite{eddy2017}");
-            assert_eq!(rendered(&d, "eddy2017"), expected, "{style}");
-        }
-    }
-
-    #[test]
-    fn the_natbib_styles_print_isbn_issn_doi_and_url() {
-        let ids = "isbn={I1}, issn={I2}, doi={10.1/d}, url={http://x.org/u}, note={N}";
-        let bib = format!(
-            "@article{{art, author={{A B}}, title={{T}}, journal={{J}}, year={{2001}}, {ids}}}
-@book{{boo, author={{A B}}, title={{T}}, publisher={{P}}, year={{2002}}, {ids}}}
-@misc{{mis, author={{A B}}, title={{T}}, howpublished={{H}}, year={{2003}}, {ids}}}
-@techreport{{tec, author={{A B}}, title={{T}}, institution={{S}}, year={{2004}}, {ids}}}"
-        );
-        let natbib = [
-            (
-                "art",
-                "A B. T. J, 2001. ISSN I2. doi: 10.1/d. URL http://x.org/u. N.",
-            ),
-            (
-                "boo",
-                "A B. T. P, 2002. ISBN I1. doi: 10.1/d. URL http://x.org/u. N.",
-            ),
-            ("mis", "A B. T. H, 2003. ISSN I2. URL http://x.org/u. N."),
-            (
-                "tec",
-                "A B. T. Technical report, S, 2004. URL http://x.org/u. N.",
-            ),
-        ];
-        let plain = [
-            ("art", "A B. T. J, 2001. N."),
-            ("boo", "A B. T. P, 2002. N."),
-            ("mis", "A B. T. H, 2003. N."),
-            ("tec", "A B. T. Technical report, S, 2004. N."),
-        ];
-        for (style, expected) in [
-            ("plainnat", natbib),
-            ("unsrtnat", natbib),
-            ("plain", plain),
-            ("unsrt", plain),
-        ] {
-            let d = cite_from(style, &bib, "art,boo,mis,tec").unwrap();
-            for (key, text) in expected {
-                assert_eq!(rendered(&d, key), text, "{style} {key}");
-            }
-        }
-    }
-
-    #[test]
-    fn a_url_and_a_doi_are_monospace_and_roman() {
-        let bib = "@article{a, title={T}, doi={10.1/d}, url={http://x.org/u}}";
-        let d = cite_from("plainnat", bib, "a").unwrap();
+    fn each_type_sets_names_title_venue_date_url_and_note() {
+        let bib = "\
+@article{art, author={Smith, Ann and Bo Jones and Cy Lee}, title={On {DNA} Repair},
+  journal={J. Mol. Biol.}, volume={215}, number={3}, pages={403-410}, year={1990},
+  note={In press}}
+@book{boo, editor={Ann Smith and others}, title={Sequence Analysis}, publisher={CUP},
+  year={1998}}
+@inproceedings{inp, author={Ann Smith and Bo Jones}, title={Fast Search},
+  booktitle={Proc. ACM}, pages={37--46}, month={June}, year={2018}}
+@incollection{inc, author={Ann Smith}, title={A Chapter}, booktitle={Big Book},
+  publisher={P}, pages={7}, year={2005}}
+@phdthesis{phd, author={Ann Smith}, title={My Thesis}, school={MIT}, year={2010}}
+@mastersthesis{mas, author={Ann Smith}, title={Other Thesis}, school={MIT}, year={2008}}
+@techreport{tec, author={Ann Smith}, title={A Report}, institution={NIST}, number={12},
+  year={2001}}
+@misc{mis, author={Ann Smith}, title={A Blog Post}, howpublished={Blog}, year={2017},
+  url={http://x.org/a--b_c}}";
+        let d = cite_from("unsrt", bib, "art,boo,inp,inc,phd,mas,tec,mis").unwrap();
         let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
             panic!()
         };
-        let mono: Vec<_> = items[0]
-            .inlines
-            .iter()
-            .filter_map(|i| match i {
-                Inline::Text(t, s, _) if s.mono => Some(t.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(mono, ["http://x.org/u."]);
-    }
-
-    #[test]
-    fn every_style_lists_given_names_in_full_with_von_and_jr() {
-        let bib = "@book{king, title={A}, publisher={P}, year={1960},
-  author={King, Jr., Martin Luther and von Neumann, John and Ann {de la} Mare}}";
-        for style in ["plain", "unsrt", "plainnat", "unsrtnat"] {
-            let source = format!(
-                "\\documentclass{{article}}\n\\usepackage{{natbib}}\n\\begin{{document}}\n\
-                 \\cite{{king}}\n\\bibliographystyle{{{style}}}\n\\bibliography{{refs}}\n\
-                 \\end{{document}}\n"
-            );
-            let mut d = doc::build(&source, "today").unwrap();
-            let bibs = HashMap::from([("refs".to_string(), bib.to_string())]);
-            resolve(&mut d, &bibs).unwrap();
-            assert_eq!(
-                rendered(&d, "king"),
-                "Martin Luther King, Jr., John von Neumann, and Ann de la Mare. A. P, 1960."
-            );
-        }
-    }
-
-    #[test]
-    fn a_book_with_only_editors_names_them_as_editors() {
-        let bib =
-            "@book{two, title={T}, editor={Ann Smith and Bo Jones}, publisher={P}, year={2001}}
-@book{one, title={T}, editor={Cy Lee}, publisher={P}, year={2003}}
-@book{more, title={T}, editor={Dee Fox and others}, publisher={P}, year={2004}}
-@book{both, title={T}, author={Eve Moss}, editor={Cy Lee}, publisher={P}, year={2005}}";
-        let d = cite_from("plain", bib, "two,one,more,both").unwrap();
+        let got: Vec<String> = items.iter().map(|i| rendered(&d, &i.key)).collect();
         assert_eq!(
-            rendered(&d, "two"),
-            "Ann Smith and Bo Jones, editors. T. P, 2001."
-        );
-        assert_eq!(rendered(&d, "one"), "Cy Lee, editor. T. P, 2003.");
-        assert_eq!(rendered(&d, "more"), "Dee Fox et al., editors. T. P, 2004.");
-        assert_eq!(rendered(&d, "both"), "Eve Moss. T. P, 2005.");
-    }
-
-    #[test]
-    fn the_edition_is_lower_case_after_the_publisher() {
-        let bib = "@book{a, title={T}, author={A B}, publisher={P}, edition={SECOND}, year={1998}}
-@book{b, title={T}, author={A B}, address={X}, edition={{F}irst}, year={1998}}
-@book{c, title={T}, author={A B}, edition={THIRD}, year={1999}}";
-        let d = cite_from("plain", bib, "a,b,c").unwrap();
-        assert_eq!(rendered(&d, "a"), "A B. T. P, second edition, 1998.");
-        assert_eq!(rendered(&d, "b"), "A B. T. X, First edition, 1998.");
-        assert_eq!(rendered(&d, "c"), "A B. T. Third edition, 1999.");
-    }
-
-    #[test]
-    fn a_phd_thesis_title_keeps_its_case_and_is_italic() {
-        let bib = "@phdthesis{phd, title={Deep Thoughts}, author={G H}, school={S}, year={2010}}
-@mastersthesis{ms, title={Shallow Thoughts}, author={H I}, school={S}, year={2011}}";
-        let d = cite_from("plain", bib, "phd,ms").unwrap();
-        assert_eq!(
-            rendered(&d, "phd"),
-            "G H. Deep Thoughts. PhD thesis, S, 2010."
-        );
-        assert_eq!(
-            rendered(&d, "ms"),
-            "H I. Shallow thoughts. Master\u{2019}s thesis, S, 2011."
-        );
-        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
-            panic!()
-        };
-        let italic: Vec<_> = items
-            .iter()
-            .flat_map(|i| &i.inlines)
-            .filter_map(|i| match i {
-                Inline::Text(t, s, _) if s.italic => Some(t.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(italic, ["Deep", "Thoughts."]);
-    }
-
-    #[test]
-    fn italic_marks_the_journal_and_the_book_title() {
-        let d = resolved("plain", "\\cite{smith1981,durbin1998}");
-        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
-            panic!()
-        };
-        let italic: Vec<_> = items
-            .iter()
-            .flat_map(|i| &i.inlines)
-            .filter_map(|i| match i {
-                Inline::Text(t, s, _) if s.italic => Some(t.as_str()),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(
-            italic,
+            got,
             [
-                "Biological",
-                "sequence",
-                "analysis.",
-                "Journal",
-                "of",
-                "molecular",
-                "biology"
+                "Ann Smith, Bo Jones, and Cy Lee. On DNA repair. J. Mol. Biol., 215(3), \
+                 pages 403\u{2013}410, 1990. In press.",
+                "Ann Smith et al., editors. Sequence Analysis. CUP, 1998.",
+                "Ann Smith and Bo Jones. Fast search. In Proc. ACM, pages 37\u{2013}46, June 2018.",
+                "Ann Smith. A chapter. In Big Book, P, page 7, 2005.",
+                "Ann Smith. My Thesis. PhD thesis, MIT, 2010.",
+                "Ann Smith. Other thesis. Master\u{2019}s thesis, MIT, 2008.",
+                "Ann Smith. A report. Technical report 12, NIST, 2001.",
+                "Ann Smith. A blog post. Blog, 2017. http://x.org/a--b_c.",
             ]
         );
+    }
+
+    #[test]
+    fn italic_marks_the_venue_and_a_whole_work() {
+        let bib = "@article{a, title={T}, journal={J}}\n@book{b, title={B}, publisher={P}}";
+        let d = cite_from("unsrt", bib, "a,b").unwrap();
+        let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
+            panic!()
+        };
+        let italic: Vec<Vec<&str>> = items
+            .iter()
+            .map(|item| {
+                item.inlines
+                    .iter()
+                    .filter_map(|i| match i {
+                        Inline::Text(t, style, _) if style.italic => Some(t.as_str()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .collect();
+        assert_eq!(italic, [vec!["J."], vec!["B."]]);
+    }
+
+    #[test]
+    fn the_sorted_styles_order_by_last_name_year_and_title() {
+        let bib = "\
+@misc{late, author={Ann Smith}, title={B}, year={2001}}
+@misc{early, author={Smith, Cy and Bo Abel}, title={Z}, year={1990}}
+@misc{title, author={Ann Smith}, title={A}, year={2001}}
+@misc{abel, author={Bo Abel}, title={Y}, year={2020}}";
+        let keys = "late,early,title,abel";
+        let order = |style| {
+            let d = cite_from(style, bib, keys).unwrap();
+            items(&d)
+                .into_iter()
+                .map(|(key, _)| key)
+                .collect::<Vec<_>>()
+        };
+        for style in ["plain", "plainnat"] {
+            assert_eq!(order(style), ["abel", "early", "title", "late"], "{style}");
+        }
+        for style in ["unsrt", "unsrtnat"] {
+            assert_eq!(order(style), ["late", "early", "title", "abel"], "{style}");
+        }
     }
 
     fn failure(body: &str, bibs: &HashMap<String, String>) -> String {
@@ -722,164 +767,13 @@ mod tests {
         let bib = "@article{a, title = {On \u{3b1}-helices}, journal = {\u{3a9}}, \
                    url = {\u{3b2}}, year = 2000}";
         let d = cite_from("plain", bib, "a").unwrap();
-        assert_eq!(rendered(&d, "a"), "On \u{3b1}-helices. \u{3a9}, 2000.");
+        assert_eq!(
+            rendered(&d, "a"),
+            "On \u{3b1}-helices. \u{3a9}, 2000. \u{3b2}."
+        );
         let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
             panic!()
         };
         assert_eq!(items[0].greek, ['\u{3a9}', '\u{3b1}', '\u{3b2}']);
-    }
-
-    #[test]
-    fn each_type_follows_its_bst_function() {
-        let bib = "\
-@inbook{inb, author={A B}, title={Inbook Title}, publisher={P}, year={2004}, pages={5--9}}
-@inbook{inb2, editor={C D and E F}, title={Edited}, chapter={3}, volume={2}, series={Notes},
-  publisher={P}, edition={Second}, year={2015}}
-@inbook{inb3, author={A B}, title={T}, chapter={7}, type={Part}, number={12}, series={S},
-  publisher={P}, year={2015}}
-@incollection{inc, author={A B}, title={Incollection Title}, booktitle={Big Book},
-  publisher={P}, year={2005}}
-@incollection{inc2, author={A B}, title={T}, booktitle={Big}, editor={G H}, number={4},
-  series={S}, chapter={2}, pages={7--8}, publisher={P}, address={City}, edition={third},
-  year={2016}}
-@manual{man, author={A B}, title={Manual Title}, organization={Org}, year={2007}}
-@manual{man2, title={Manual Title}, organization={The Org}, address={Place}, year={2017}}
-@proceedings{pro, editor={K L}, title={Proceedings Title}, publisher={P}, year={2011}}
-@proceedings{pro2, title={Org Proc}, organization={Soc}, publisher={P}, year={2018}}
-@techreport{tec, author={A B}, title={T}, institution={I}, year={2012}}
-@techreport{tec2, author={A B}, title={T}, type={Research Note}, number={RN-7},
-  institution={I}, year={2019}}
-@techreport{tec3, author={A B}, title={T}, type={white PAPER}, institution={I}, year={2019}}
-@unpublished{unp, author={A B}, title={T}, note={Draft}, year={2013}}
-@misc{mis, author={A B}, title={Misc title}, year={2014}}
-@online{onl, author={A B}, title={Online title}, year={2014}}";
-        let keys = "inb,inb2,inb3,inc,inc2,man,man2,pro,pro2,tec,tec2,tec3,unp,mis,onl";
-        let both = [
-            ("inb", "A B. Inbook Title, pages 5\u{2013}9. P, 2004."),
-            (
-                "inb2",
-                "C D and E F, editors. Edited, volume 2 of Notes, chapter 3. P, second \
-                 edition, 2015.",
-            ),
-            ("inb3", "A B. T, part 7. Number 12 in S. P, 2015."),
-            ("inc", "A B. Incollection title. In Big Book. P, 2005."),
-            (
-                "inc2",
-                "A B. T. In G H, editor, Big, number 4 in S, chapter 2, pages 7\u{2013}8. \
-                 P, City, third edition, 2016.",
-            ),
-            ("man", "A B. Manual Title. Org, 2007."),
-            ("tec", "A B. T. Technical report, I, 2012."),
-            ("tec2", "A B. T. Research Note RN-7, I, 2019."),
-            ("tec3", "A B. T. white paper, I, 2019."),
-            ("unp", "A B. T. Draft, 2013."),
-            ("mis", "A B. Misc title, 2014."),
-            ("onl", "A B. Online title, 2014."),
-        ];
-        let plain = [
-            ("man2", "The Org, Place. Manual Title, 2017."),
-            ("pro", "K L, editor. Proceedings Title. P, 2011."),
-            ("pro2", "Soc. Org Proc. P, 2018."),
-        ];
-        let natbib = [
-            ("man2", "Manual Title. The Org, Place, 2017."),
-            ("pro", "K L, editor. Proceedings Title, 2011. P."),
-            ("pro2", "Org Proc, 2018. Soc, P."),
-        ];
-        for (style, own) in [
-            ("plain", plain),
-            ("unsrt", plain),
-            ("plainnat", natbib),
-            ("unsrtnat", natbib),
-        ] {
-            let d = cite_from(style, bib, keys).unwrap();
-            for (key, text) in both.iter().chain(&own) {
-                assert_eq!(rendered(&d, key), *text, "{style} {key}");
-            }
-        }
-    }
-
-    #[test]
-    fn every_type_and_the_order_follow_the_bst_files() {
-        // each expected list is pdflatex's, read with pdftotext
-        let bib = "\
-@article{art, editor={Ed Itor}, key={K}, title={T}, journal={J}, pages={7}, year={2001}}
-@inproceedings{inp, author={A B}, title={T}, booktitle={B}, editor={C D}, volume={2},
-  series={S}, organization={O}, publisher={P}, year={2002}}
-@inproceedings{inp2, author={A B}, title={T}, booktitle={B}, number={4}, series={S},
-  address={X}, organization={O}, publisher={P}, year={2003}}
-@book{boo, author={A B}, title={T}, volume={3}, series={S}, publisher={P}, year={2004}}
-@book{boo2, author={A B}, title={T}, number={5}, series={S}, publisher={P}, year={2005}}
-@booklet{bkl, title={T}, howpublished={H}, address={X}, publisher={P}, journal={J},
-  year={2006}}
-@phdthesis{phd, editor={E F}, title={T}, school={S}, year={2007}}
-@manual{zman, title={M}, organization={The Acme Group}}
-@proceedings{bpro, title={P}, organization={Zeta}, year={2001}}
-@misc{amis, author={Mo Mo}, title={X}}
-@misc{same1, key={Same}}
-@misc{same2, key={Same}, note={two}}";
-        let keys = "art,inp,inp2,boo,boo2,bkl,phd,zman,bpro,amis,same1,same2";
-        let plain = [
-            "T. H, X, 2006.",
-            "T. PhD thesis, S, 2007.",
-            "The Acme Group. M.",
-            "A B. T. In C D, editor, B, volume 2 of S. O, P, 2002.",
-            "A B. T. In B, number 4 in S, X, 2003. O, P.",
-            "A B. T, volume 3 of S. P, 2004.",
-            "A B. T. Number 5 in S. P, 2005.",
-            "T. J, page 7, 2001.",
-            "Mo Mo. X.",
-            "",
-            "two.",
-            "Zeta. P, 2001.",
-        ];
-        // natbib prints the key when there is no author, and an empty
-        // date after it, since both entries have the label `Same(`
-        let natbib = [
-            "T. H, X, 2006.",
-            "T. PhD thesis, S, 2007.",
-            "M. The Acme Group.",
-            "A B. T. In C D, editor, B, volume 2 of S. O, P, 2002.",
-            "A B. T. In B, number 4 in S, X, 2003. O, P.",
-            "A B. T, volume 3 of S. P, 2004.",
-            "A B. T. Number 5 in S. P, 2005.",
-            "K. T. J, page 7, 2001.",
-            "Mo Mo. X.",
-            "Same, .",
-            "Same, . two.",
-            "P, 2001. Zeta.",
-        ];
-        for (style, expected) in [("plain", plain), ("plainnat", natbib)] {
-            let d = cite_from(style, bib, keys).unwrap();
-            let Block::Bibliography { items, .. } = d.blocks.last().unwrap() else {
-                panic!()
-            };
-            let got: Vec<String> = items.iter().map(|i| rendered(&d, &i.key)).collect();
-            assert_eq!(got, expected, "{style}");
-            assert_eq!(
-                citations(&d),
-                ["[8, 4, 5, 6, 7, 1, 2, 3, 12, 9, 10, 11]"],
-                "{style}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_url_and_a_doi_keep_their_dashes_and_quotes() {
-        let bib = "@article{a, title={It's ``T''}, journal={J--K}, doi={10.1/a--b'c},
-  url={http://x.org/a--b'c}}";
-        let d = cite_from("plainnat", bib, "a").unwrap();
-        assert_eq!(
-            rendered(&d, "a"),
-            "It\u{2019}s \u{201c}t\u{201d}. J\u{2013}K. doi: 10.1/a--b'c. \
-             URL http://x.org/a--b'c."
-        );
-    }
-
-    #[test]
-    fn a_misc_entry_prints_no_journal() {
-        let bib = "@misc{a, title={T}, journal={J}, volume={1}, publisher={P}, year={2000}}";
-        let d = cite_from("plain", bib, "a").unwrap();
-        assert_eq!(rendered(&d, "a"), "T, 2000.");
     }
 }

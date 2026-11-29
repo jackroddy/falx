@@ -310,17 +310,10 @@ pub fn text(value: &str, sentence_case: bool) -> String {
     }
 }
 
-/// A value as [`text`] gives it, in the case that `change.case$` sets
-/// with `"l"`.
-pub(crate) fn lower(value: &str) -> String {
-    convert(value, Case::Lower)
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Case {
     Keep,
     Title,
-    Lower,
 }
 
 fn convert(value: &str, case: Case) -> String {
@@ -339,7 +332,6 @@ fn convert(value: &str, case: Case) -> String {
         let keeps = match case {
             Case::Keep => true,
             Case::Title => i == 0 || prev_colon && chars[i - 1].is_whitespace(),
-            Case::Lower => false,
         };
         let lowers = special || depth == 0 && !keeps;
         i += 1;
@@ -684,7 +676,6 @@ mod tests {
             text("{\\'E}tudes {\\'E}T \\'Etudes {DNA}", true),
             "\u{c9}tudes \u{e9}t \u{e9}tudes DNA"
         );
-        assert_eq!(lower("SECOND: Revised {F}irst"), "second: revised First");
     }
 
     #[test]

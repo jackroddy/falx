@@ -14,6 +14,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   break. Every hyphen point costs the same. Ragged and centred lines,
   typewriter text and words with a character other than a letter inside
   them do not hyphenate.
+- A page no longer ends on the first line of a paragraph or starts on
+  its last. The page breaks earlier, before the whole paragraph if it
+  must, unless that would leave the page empty.
 
 ### Changed
 

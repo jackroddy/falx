@@ -11,6 +11,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 - `falx render` breaks the lines of a justified paragraph inside English
   words, with a hyphen.
+- `falx render` no longer ends a page on the first line of a paragraph
+  or starts one on its last.
 
 ### Changed
 

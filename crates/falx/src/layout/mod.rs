@@ -438,7 +438,13 @@ impl Setter<'_> {
         align: Align,
     ) -> Result<(), Error> {
         let lines = paragraph::set(self.fonts, inlines, size, width, indent, align)?;
-        for line in lines {
+        let count = lines.len();
+        for (i, line) in lines.into_iter().enumerate() {
+            // no page ends on a paragraph's first line or starts on
+            // its last, so the cutter moves such a break up a line
+            if i == 1 || (i > 0 && i == count - 1) {
+                self.entries.push(Entry::Keep);
+            }
             self.push_line(line, left, size);
         }
         Ok(())

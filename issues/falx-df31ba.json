@@ -1,0 +1,28 @@
+{
+  "id": "falx-df31ba",
+  "title": "Figures embed SVG files",
+  "body": "`image::Image::new` reads PNG and JPEG, and PDF once falx-8d2fb7 is back. An SVG figure is an error. pdflatex cannot include an SVG without the `svg` package, which runs Inkscape with shell escape, so the LaTeX side needs a different route.\n\n## Plan\n\n- `image::Format::Svg`: parse with `usvg` (MIT/Apache), with its `text` feature but not `system-fonts`, and hand it falx's own fonts so text in an SVG sets the same on every machine. The size comes from the SVG's width and height, or its viewBox.\n- PDF output: `krilla-svg` 0.8.1, which matches krilla 0.8, draws the parsed tree as vectors.\n- Raster output for the viewer and PNG: `resvg` onto the tiny-skia pixmap falx already draws on, if its tiny-skia version matches. Otherwise a grey placeholder like PDF figures.\n- LaTeX writer: `falx latex` in `falx-cli` converts each SVG to a PDF beside the written `.tex` with `krilla-svg`, and the writer names the PDF in `\\includegraphics`. The library only returns the PDF bytes, since it never writes files. No `svg` package, no Inkscape.\n\n## Cost\n\n- About 150 lines in the library: the format, sizing, the PDF and raster drawing, and errors.\n- About 50 lines in `falx-cli`: the conversion step in `falx latex`.\n- Tests and an example SVG, perhaps 100 lines.\n- Dependencies: `usvg` brings roughly 15 to 25 crates with text support, among them roxmltree, kurbo, fontdb, harfrust and skrifa. That is a noticeable rise in build time and binary size for a library that has 7 direct dependencies today. Without the `text` feature it is about half that, but text in SVGs would not draw.\n- Estimate: a day of work, plus a decision on text support.",
+  "type": "feature",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-29T03:41:10.338423155Z",
+  "updated_at": "2026-11-29T03:41:10.338423155Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "be35bab",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

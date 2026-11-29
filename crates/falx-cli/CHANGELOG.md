@@ -19,6 +19,7 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `falx check` and `falx render` accept `\citet` under every
   bibliography style.
 - A typed `"` stays a straight quote.
+- `falx latex` loads natbib without `numbers`.
 
 ## [0.2.0] - 2026-11-28
 

@@ -82,15 +82,7 @@ impl<'d> Writer<'d> {
             document.size
         ));
         for package in self.packages.borrow().iter() {
-            // falx sets every citation as a number, and natbib sets
-            // author-year with the nat styles unless loaded with
-            // numbers
-            let options = if *package == "natbib" {
-                "[numbers]"
-            } else {
-                ""
-            };
-            out.push_str(&format!("\\usepackage{options}{{{package}}}\n"));
+            out.push_str(&format!("\\usepackage{{{package}}}\n"));
         }
         for (letter, command) in self.greek.borrow().iter() {
             out.push_str(&format!(
@@ -1265,7 +1257,7 @@ mod tests {
         let source = "\\documentclass{article}\n\\begin{document}\n\\cite{a} \\citet{a}\n\\bibliographystyle{plainnat}\n\\bibliography{one}\n\\end{document}\n";
         let tex = write(&build(source));
         assert!(tex.contains("\\citep{a} \\citet{a}"));
-        assert!(tex.contains("\\usepackage[numbers]{natbib}\n"));
+        assert!(tex.contains("\\usepackage{natbib}\n"));
     }
 
     #[test]

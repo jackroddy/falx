@@ -36,6 +36,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   text in braces, and lowers every other letter. It no longer keeps a
   letter after a colon. It lowers letters outside ASCII and keeps a
   braced accent such as `{\'E}`.
+- `latex::write` loads `natbib` without `numbers`. Under `plainnat`
+  and `unsrtnat`, pdflatex sets the citations as author and year.
 
 ## [0.2.0] - 2026-11-28
 

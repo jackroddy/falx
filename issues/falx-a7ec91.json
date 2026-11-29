@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-29T03:42:57.8216579Z",
   "defer_until": null,
   "created_at": "2026-11-29T03:26:41.130060832Z",
-  "updated_at": "2026-11-29T03:27:57.8216579Z",
+  "updated_at": "2026-11-29T03:29:40.976317648Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "2754a356",
+      "at": "2026-11-29T03:29:40.976316878Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Tried on 2026-11-28 and reverted: an extra cost in `lines.rs`'s `consider` for a hyphen break after a hyphen break leaves `examples/hyphenation.falx` at three hyphens in a row at 3000, 10000, 30000 and even 1e9. The three-hyphen layout is feasible in the first pass at tolerance 100. Every layout without it needs a line of badness 200 to 300, reachable only in the last pass, which never runs once an earlier pass succeeds. Even with the tolerance raised, a loose line costs about 67000 demerits, so only a cost near 1e9 changed the result. A fix needs a higher second-pass tolerance, a second search when consecutive hyphens appear, or a very large cost.",
+      "commit": "be35bab",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "12ce356",

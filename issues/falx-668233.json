@@ -1,0 +1,28 @@
+{
+  "id": "falx-668233",
+  "title": "A source needs no documentclass or document environment",
+  "body": "`doc::build` rejects a source that does not open with `\\documentclass`, and one that has no `\\begin{document}`.\n\n## Proposal\n\n- Without `\\documentclass`, `build` keeps the defaults it already sets: article, letter paper, 10pt, one column.\n- Without `\\begin{document}`, the body starts at the first node that is not a preamble command, and runs to the end of the file.\n- When a `\\begin{document}` is present, it ends the preamble as it does today, with or without a `\\documentclass` before it.\n- A bare source and the same source wrapped in the boilerplate build documents that pass `Document::same_as`. `latex::write` writes the boilerplate back out.",
+  "type": "feature",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-29T23:50:32.661324355Z",
+  "updated_at": "2026-11-29T23:50:32.661324355Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "9242659",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

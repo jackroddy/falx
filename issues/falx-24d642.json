@@ -16,7 +16,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-28T23:45:01.160156277Z",
+  "updated_at": "2026-11-29T03:06:11.430960663Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -37,6 +37,14 @@
       "commit": "2481b24",
       "branch": "dev",
       "edited_at": "2026-11-28T10:09:53.514020658Z"
+    },
+    {
+      "id": "af346f4e",
+      "at": "2026-11-29T03:06:11.430959663Z",
+      "author": "Jack Roddy/1b37c524",
+      "text": "Jack chose on 2026-11-28 a simple design, replacing the earlier notes: the hypher crate for English hyphen points, each point a break in the existing line breaker at one fixed cost, justified paragraphs only. No `\\-` or `\\hyphenation` for now.",
+      "commit": "e5c4623",
+      "branch": "dev"
     }
   ],
   "stamps": {

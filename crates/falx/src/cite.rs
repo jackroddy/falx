@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use crate::bib::{self, Entry};
-use crate::bst;
 use crate::colour::Colour;
 use crate::doc::{
     BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
@@ -244,22 +243,99 @@ fn note_text(note: &str) -> String {
 /// How `\citet` names the authors: `Smith`, `Smith and Jones` or `Smith et al.`.
 fn author_names(entry: &Entry) -> String {
     let raw = entry.field("author").or_else(|| entry.field("editor"));
-    let raw = raw.unwrap_or("");
-    if bst::names(raw).is_empty() {
-        let fallback = entry.field("organization").or(entry.field("title"));
-        return fallback.map_or(entry.key.clone(), |v| bib::text(v, false));
+    let (names, others) = split_names(raw.unwrap_or(""));
+    match &names[..] {
+        [] => {
+            let fallback = entry.field("organization").or(entry.field("title"));
+            fallback.map_or(entry.key.clone(), |v| bib::text(v, false))
+        }
+        [one] if !others => one.last.clone(),
+        [one, two] if !others => format!("{} and {}", one.last, two.last),
+        [first, ..] => format!("{} et al.", first.last),
     }
-    bst::format_lab_names(raw)
+}
+
+/// A name from a field of names, as text.
+struct Name {
+    first: String,
+    last: String,
+}
+
+impl Name {
+    /// The name as the reference list sets it: "Ann Smith".
+    fn full(&self) -> String {
+        match self.first.is_empty() {
+            true => self.last.clone(),
+            false => format!("{} {}", self.first, self.last),
+        }
+    }
+}
+
+/// The names of a field of names, split at each `and` outside braces,
+/// and whether the list ends with `and others`. A name is "Last, First"
+/// or "First Last", where the last name is the last word.
+fn split_names(raw: &str) -> (Vec<Name>, bool) {
+    let mut names: Vec<Vec<&str>> = vec![Vec::new()];
+    for word in outside_braces(raw, char::is_whitespace) {
+        match word.eq_ignore_ascii_case("and") {
+            true => names.push(Vec::new()),
+            false => names.last_mut().expect("a name").push(word),
+        }
+    }
+    names.retain(|name| !name.is_empty());
+    let others = names.last().is_some_and(|name| *name == ["others"]);
+    if others {
+        names.pop();
+    }
+    let names = names
+        .iter()
+        .map(|words| {
+            let name = words.join(" ");
+            let parts = outside_braces(&name, |c| c == ',');
+            let (first, last) = match &parts[..] {
+                [last, .., first] => (first.to_string(), last.to_string()),
+                _ => match words.split_last() {
+                    Some((last, first)) => (first.join(" "), last.to_string()),
+                    None => (String::new(), String::new()),
+                },
+            };
+            Name {
+                first: bib::text(&first, false),
+                last: bib::text(&last, false),
+            }
+        })
+        .collect();
+    (names, others)
+}
+
+/// The pieces of `text` between the characters that `at` names
+/// outside braces, trimmed, with empty pieces left out.
+fn outside_braces(text: &str, at: impl Fn(char) -> bool) -> Vec<&str> {
+    let mut pieces = Vec::new();
+    let mut depth = 0usize;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '{' => depth += 1,
+            '}' => depth = depth.saturating_sub(1),
+            c if depth == 0 && at(c) => {
+                pieces.push(text[start..i].trim());
+                start = i + c.len_utf8();
+            }
+            _ => {}
+        }
+    }
+    pieces.push(text[start..].trim());
+    pieces.retain(|piece| !piece.is_empty());
+    pieces
 }
 
 /// The order of a sorted reference list: the first author's last name,
 /// the year, then the title, each in lower case.
 fn sort_key(entry: &Entry) -> (String, String, String) {
     let names = entry.field("author").or(entry.field("editor"));
-    let last = bst::names(names.unwrap_or(""))
-        .first()
-        .map(|name| name.von_last())
-        .unwrap_or_default();
+    let (names, _) = split_names(names.unwrap_or(""));
+    let last = names.first().map_or("", |name| name.last.as_str());
     let field = |name| bib::text(entry.field(name).unwrap_or(""), false).to_lowercase();
     (last.to_lowercase(), field("year"), field("title"))
 }
@@ -376,8 +452,8 @@ fn names(entry: &Entry) -> Vec<Inline> {
     let Some(editors) = entry.field("editor") else {
         return Vec::new();
     };
-    let label = match bst::names(editors).len() {
-        1 => "editor",
+    let label = match split_names(editors) {
+        (names, false) if names.len() == 1 => "editor",
         _ => "editors",
     };
     words(
@@ -388,25 +464,16 @@ fn names(entry: &Entry) -> Vec<Inline> {
 
 /// The names of a field as the reference list sets them: "A, B, and C".
 fn name_list(raw: &str) -> String {
-    let names = bst::names(raw);
-    let mut out = String::new();
-    for (i, name) in names.iter().enumerate() {
-        if i > 0 && i + 1 == names.len() {
-            if names.len() > 2 {
-                out.push(',');
-            }
-            match name.is_others() {
-                true => out.push_str(" et al."),
-                false => out.push_str(&format!(" and {}", name.full())),
-            }
-            continue;
-        }
-        if i > 0 {
-            out.push_str(", ");
-        }
-        out.push_str(&name.full());
+    let (names, others) = split_names(raw);
+    let mut names: Vec<String> = names.iter().map(Name::full).collect();
+    match (names.len(), others) {
+        (0, _) => String::new(),
+        (1, false) => names.remove(0),
+        (1, true) => format!("{} et al.", names[0]),
+        (_, true) => format!("{}, et al.", names.join(", ")),
+        (2, false) => format!("{} and {}", names[0], names[1]),
+        (n, false) => format!("{}, and {}", names[..n - 1].join(", "), names[n - 1]),
     }
-    out
 }
 
 /// "pages 3–7" or "page 3".
@@ -675,6 +742,29 @@ mod tests {
         for style in ["unsrt", "unsrtnat"] {
             assert_eq!(order(style), ["late", "early", "title", "abel"], "{style}");
         }
+    }
+
+    #[test]
+    fn names_split_at_and_into_first_and_last() {
+        let (names, others) =
+            split_names("Smith, Ann B. and Vincent van Gogh and {Barnes and Noble} and others");
+        let got: Vec<(&str, &str)> = names
+            .iter()
+            .map(|n| (n.first.as_str(), n.last.as_str()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("Ann B.", "Smith"),
+                ("Vincent van", "Gogh"),
+                ("", "Barnes and Noble")
+            ]
+        );
+        assert!(others);
+        assert_eq!(
+            name_list("Ann Smith and Bo Jones and others"),
+            "Ann Smith, Bo Jones, et al."
+        );
     }
 
     fn failure(body: &str, bibs: &HashMap<String, String>) -> String {

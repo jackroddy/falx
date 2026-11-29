@@ -20,6 +20,10 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   first author's last name, the year and the title. `unsrt` and
   `unsrtnat` keep the order of first citation. bibtex's list in
   pdflatex differs from falx's.
+- A name in a `.bib` file is "Last, First" or "First Last", where the
+  last name is the last word. falx no longer reads bibtex's von and Jr
+  parts, so "Vincent van Gogh" sorts under "Gogh". Write "van Gogh,
+  Vincent" to keep "van" in the last name.
 
 ## [0.2.0] - 2026-11-28
 

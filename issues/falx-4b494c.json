@@ -3,26 +3,29 @@
   "title": "Cut the code that exists only to match bibtex and pdflatex",
   "body": "A survey of 0.2.0 found about 1,330 code and 545 test lines whose only purpose is to make falx's output match bibtex's or pdflatex's, which `CLAUDE.md` now makes a non-goal (commit 56dc077). Almost all of it is the reference list in `bst.rs`. Jack chose these cuts on 2026-11-28.\n\n- Replace `bst::bibitem`, the function-for-function port of plain, unsrt, plainnat and unsrtnat, with one plain formatter: authors, title, venue or publisher, volume, pages, year, note.\n- Sort the list by first author's last name, year and title, in place of the `presort` keys, `purify` and natbib's `extra.label`.\n- Split names simply: `and` between names, \"Last, First\" or \"First Last\", and `and others`, without bibtex's von and jr rules.\n- Check characters, declare Greek letters and load `url` for a fixed list of fields any style can print, in place of the port's lists per entry type, so the writer's output still compiles in pdflatex.\n- Drop `check_citet`, so `\\citet` works under every style.\n- Accept package options more freely, leave a typed `\"` straight, and simplify sentence case to keeping the first letter and braced text.\n- Drop the writer's `[numbers]` option for natbib.\n\nAll four style names stay accepted. They reduce to sorted or unsorted in falx, and the writer still names the style for bibtex. The changes are breaking for the `falx` crate and go into 0.3.0.",
   "type": "task",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-29T00:14:41.452162837Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T23:59:21.657423035Z",
-  "updated_at": "2026-11-28T23:59:41.452162837Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-29T00:08:45.107912588Z",
+  "closed_at": "2026-11-29T00:08:45.107912588Z",
+  "close_reason": "Landed on dev in five commits. 6144c6d checks a fixed list of fields that any style can print. 03d1de7 replaces the `bst.rs` port with one plain formatter in `cite.rs` and sorts by first author's last name, year and title. fd2f056 splits names as \"Last, First\" or \"First Last\" and deletes `bst.rs`. 1eda6bd drops `check_citet`, accepts `square` for natbib, leaves a typed `\"` straight and simplifies sentence case. e5c4623 drops the writer's `[numbers]`.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "56dc077",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "e5c4623",
+      "branch": "dev"
+    }
   }
 }

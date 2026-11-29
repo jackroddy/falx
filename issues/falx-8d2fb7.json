@@ -13,9 +13,9 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.711003669Z",
-  "updated_at": "2026-11-29T03:42:03.046673829Z",
+  "updated_at": "2026-11-29T03:47:38.326210744Z",
   "closed_at": "2026-11-29T03:42:03.046673829Z",
-  "close_reason": "Landed on `dev` in 3ff4d2d, a cherry-pick of e882c31 that also updates `Cargo.lock`. `Image::new` reads a PDF and sizes it by the first page's crop box. `render::pdf` embeds the page as a form XObject. `render::raster` draws a grey box. `examples/figures.falx` sets `examples/falx-page.pdf` in its last section.",
+  "close_reason": "Landed on `dev` in f0e1a18, a cherry-pick of e882c31 that also updates `Cargo.lock`. `Image::new` reads a PDF and sizes it by the first page's crop box. `render::pdf` embeds the page as a form XObject. `render::raster` draws a grey box. `examples/figures.falx` sets `examples/falx-page.pdf` in its last section.",
   "resolution": "done",
   "notes": [
     {

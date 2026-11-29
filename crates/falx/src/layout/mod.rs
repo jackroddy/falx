@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use crate::colour::Colour;
 use crate::doc::{
-    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Reference, Style, Table,
+    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Placement, Reference, Style, Table,
 };
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
@@ -115,7 +115,7 @@ enum Entry {
     Skip(f32),
     /// No page break between the entries on either side.
     Keep,
-    Float(Float),
+    Float(Float, Option<Placement>),
     NewPage,
 }
 
@@ -352,12 +352,13 @@ impl Setter<'_> {
             }
             Block::Figure {
                 number,
+                placement,
                 rows,
                 caption,
                 ..
             } => {
                 let float = self.figure(number, rows, caption.as_deref(), width, size)?;
-                self.entries.push(Entry::Float(float));
+                self.entries.push(Entry::Float(float, *placement));
             }
             Block::Image(image) => {
                 let centred = self.align == Align::Center;
@@ -366,6 +367,7 @@ impl Setter<'_> {
             }
             Block::Table {
                 number,
+                placement,
                 table,
                 caption,
                 caption_above,
@@ -380,7 +382,7 @@ impl Setter<'_> {
                 };
                 let float =
                     self.table_float(table, caption, *caption_above, *centered, width, size)?;
-                self.entries.push(Entry::Float(float));
+                self.entries.push(Entry::Float(float, *placement));
             }
             Block::Tabular(table) => self.tabular(table, left, width, size)?,
             Block::Bibliography { items, .. } => self.bibliography(items, left, width, size)?,

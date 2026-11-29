@@ -257,6 +257,55 @@ impl Paper {
     }
 }
 
+/// The letters of a float's placement argument. The order they are
+/// written in does not matter.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placement {
+    /// `h`, here.
+    pub here: bool,
+    /// `t`, the top of a page.
+    pub top: bool,
+    /// `b`, the bottom of a page.
+    pub bottom: bool,
+    /// `p`, a page of floats.
+    pub page: bool,
+    /// `!`.
+    pub force: bool,
+}
+
+impl Placement {
+    /// Read the placement argument of a `figure` or `table`.
+    fn read(arg: &Option<Arg<'_>>) -> Result<Option<Placement>, Error> {
+        let Some(arg) = arg else {
+            return Ok(None);
+        };
+        let mut placement = Placement::default();
+        for c in arg.raw().chars() {
+            match c {
+                'h' => placement.here = true,
+                't' => placement.top = true,
+                'b' => placement.bottom = true,
+                'p' => placement.page = true,
+                '!' => placement.force = true,
+                ' ' => {}
+                _ => {
+                    return Err(Error::new(
+                        "a placement takes the letters `h`, `t`, `b`, `p` and `!`",
+                        arg.span(),
+                    ));
+                }
+            }
+        }
+        if placement == Placement::default() {
+            return Err(Error::new(
+                "a placement needs at least one of `h`, `t`, `b`, `p` and `!`",
+                arg.span(),
+            ));
+        }
+        Ok(Some(placement))
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Block {
     Title {
@@ -293,6 +342,8 @@ pub enum Block {
     /// A `figure` float: rows of panels, then the caption.
     Figure {
         number: String,
+        /// The placement argument, such as `[ht]`, or `None` without one.
+        placement: Option<Placement>,
         /// The panels in source order. A blank line or `\\` starts a
         /// new row, and a row too wide for the line wraps.
         rows: Vec<Vec<Panel>>,
@@ -303,6 +354,8 @@ pub enum Block {
     /// A `table` float: a `tabular` with a caption above or below it.
     Table {
         number: String,
+        /// The placement argument, such as `[ht]`, or `None` without one.
+        placement: Option<Placement>,
         /// The keys of the `\label`s in the table.
         labels: Vec<String>,
         table: Table,
@@ -1199,12 +1252,12 @@ impl Builder {
             "center" => Ok(Block::Center(self.blocks(nodes, style)?)),
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
-            "figure" => self.figure(nodes),
+            "figure" => self.figure(nodes, Placement::read(&e.args[0])?),
             "minipage" | "subfigure" => Err(Error::new(
                 format!("a `{}` goes inside a `figure`", e.name),
                 e.span.clone(),
             )),
-            "table" => self.table(nodes),
+            "table" => self.table(nodes, Placement::read(&e.args[0])?),
             "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
                 format!("`\\begin{{{name}}}` belongs only at the top of the file"),
@@ -1265,7 +1318,7 @@ impl Builder {
         Ok(Item { label, blocks })
     }
 
-    fn figure(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+    fn figure(&mut self, nodes: &[Node<'_>], placement: Option<Placement>) -> Result<Block, Error> {
         self.figures += 1;
         let number = self.figures.to_string();
         self.current = number.clone();
@@ -1352,6 +1405,7 @@ impl Builder {
         }
         Ok(Block::Figure {
             number,
+            placement,
             rows,
             caption,
             labels: Vec::new(),
@@ -1438,7 +1492,7 @@ impl Builder {
         Ok(panel)
     }
 
-    fn table(&mut self, nodes: &[Node<'_>]) -> Result<Block, Error> {
+    fn table(&mut self, nodes: &[Node<'_>], placement: Option<Placement>) -> Result<Block, Error> {
         self.tables += 1;
         let number = self.tables.to_string();
         self.current = number.clone();
@@ -1480,6 +1534,7 @@ impl Builder {
         };
         Ok(Block::Table {
             number,
+            placement,
             labels: Vec::new(),
             table,
             caption,
@@ -1918,6 +1973,7 @@ impl Builder {
                     rows,
                     caption,
                     labels,
+                    ..
                 } => {
                     self.take_keys(Kind::Figure, Some(number), labels);
                     for panel in rows.iter_mut().flatten() {
@@ -2525,6 +2581,7 @@ mod tests {
         );
         let Block::Figure {
             number,
+            placement,
             rows,
             caption,
             labels,
@@ -2533,6 +2590,11 @@ mod tests {
             panic!()
         };
         assert_eq!(number, "1");
+        let top = Placement {
+            top: true,
+            ..Placement::default()
+        };
+        assert_eq!(*placement, Some(top));
         assert_eq!(*labels, ["fig:a"]);
         let [Block::Image(image)] = &rows[0][0].content[..] else {
             panic!()
@@ -2943,6 +3005,15 @@ mod tests {
             ),
             "2:1: `\\DeclareUnicodeCharacter` belongs before `\\begin{document}`"
         );
+    }
+
+    #[test]
+    fn placement_errors() {
+        let body = |body: &str| {
+            format!("\\documentclass{{article}}\\begin{{document}}{body}\\end{{document}}")
+        };
+        assert!(error(&body("\\begin{figure}[H]\\end{figure}")).contains("the letters `h`"));
+        assert!(error(&body("\\begin{table}[]\\end{table}")).contains("at least one"));
     }
 
     #[test]

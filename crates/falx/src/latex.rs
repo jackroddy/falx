@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::colour::Colour;
 use crate::doc::{
     AlignKind, AlignRow, Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline,
-    Item, Panel, PanelKind, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
+    Item, Panel, PanelKind, Placement, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
 };
 use crate::math;
 
@@ -198,12 +198,15 @@ impl<'d> Writer<'d> {
             } => self.equation(number.is_some(), formula, labels, out),
             Block::Align { kind, rows } => self.align(*kind, rows, out),
             Block::Figure {
+                placement,
                 rows,
                 caption,
                 labels,
                 ..
             } => {
-                out.push_str("\\begin{figure}[t]\n  \\centering\n");
+                out.push_str("\\begin{figure}");
+                write_placement(*placement, out);
+                out.push_str("\n  \\centering\n");
                 for (i, row) in rows.iter().enumerate() {
                     if i > 0 {
                         out.push('\n');
@@ -221,6 +224,7 @@ impl<'d> Writer<'d> {
                 out.push_str("\\end{figure}\n");
             }
             Block::Table {
+                placement,
                 labels,
                 table,
                 caption,
@@ -228,7 +232,9 @@ impl<'d> Writer<'d> {
                 centered,
                 ..
             } => {
-                out.push_str("\\begin{table}[t]\n");
+                out.push_str("\\begin{table}");
+                write_placement(*placement, out);
+                out.push('\n');
                 if *centered {
                     out.push_str("  \\centering\n");
                 }
@@ -676,6 +682,25 @@ fn colour_name(colour: Colour) -> String {
 }
 
 /// Write a `\label` on its own line for each key.
+fn write_placement(placement: Option<Placement>, out: &mut String) {
+    let Some(p) = placement else {
+        return;
+    };
+    out.push('[');
+    for (on, letter) in [
+        (p.force, '!'),
+        (p.here, 'h'),
+        (p.top, 't'),
+        (p.bottom, 'b'),
+        (p.page, 'p'),
+    ] {
+        if on {
+            out.push(letter);
+        }
+    }
+    out.push(']');
+}
+
 fn labels_on_lines(labels: &[String], out: &mut String) {
     for key in labels {
         out.push_str(&format!("  \\label{{{key}}}\n"));
@@ -1079,6 +1104,21 @@ mod tests {
         );
         assert!(tex.contains("\\noindent Flush."));
         assert!(tex.contains("\\newpage\n"));
+    }
+
+    #[test]
+    fn float_placements_round_trip() {
+        let tex = check(
+            "\\begin{figure}[bt!]\\caption{A.}\\end{figure}\n\
+             \\begin{figure}\\caption{B.}\\end{figure}\n\
+             \\begin{table}[h]\\begin{tabular}{l}x\\end{tabular}\\end{table}\n",
+        );
+        assert!(tex.contains("\\begin{figure}[!tb]\n"));
+        assert!(tex.contains("\\begin{figure}\n"));
+        assert!(tex.contains("\\begin{table}[h]\n"));
+        let tb = build(&source("{article}", "\\begin{figure}[tb]\\end{figure}"));
+        let bt = build(&source("{article}", "\\begin{figure}[bt]\\end{figure}"));
+        assert!(tb.same_as(&bt));
     }
 
     #[test]

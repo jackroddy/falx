@@ -53,3 +53,64 @@ fn a_page_of_one_paragraph_still_breaks() {
         assert!(ys.len() >= 2);
     }
 }
+
+/// The page and the baseline of the mark that sets exactly `text`.
+fn find(pages: &[Page], text: &str) -> (usize, f32) {
+    for (i, page) in pages.iter().enumerate() {
+        for mark in &page.marks {
+            if matches!(&mark.kind, Kind::Glyphs { text: t, .. } if t == text) {
+                return (i, mark.y);
+            }
+        }
+    }
+    panic!("no mark sets {text}");
+}
+
+fn figure(placement: &str, caption: &str) -> String {
+    format!("\\begin{{figure}}{placement}\\caption{{{caption}}}\\end{{figure}}")
+}
+
+#[test]
+fn a_float_goes_where_its_placement_says() {
+    for (placement, page) in [
+        ("", 0),
+        ("[h]", 0),
+        ("[b]", 0),
+        ("[!b]", 0),
+        ("[t]", 1),
+        ("[p]", 1),
+        ("[tb]", 0),
+    ] {
+        let body = format!("Before.\n\n{}\n\nAfter.", figure(placement, "Here."));
+        let pages = typeset(&body);
+        let (at, y) = find(&pages, "Here.");
+        assert_eq!(at, page, "{placement}");
+        if at == 0 {
+            // `h` sets the float between the paragraphs, and `b` below both
+            let (_, after) = find(&pages, "After.");
+            assert_eq!(y > after, placement.contains('b'), "{placement}");
+        }
+    }
+}
+
+#[test]
+fn a_bottom_float_sits_at_the_foot_of_the_page() {
+    let pages = typeset(&format!("Before.\n\n{}\n\nAfter.", figure("[b]", "Foot.")));
+    let (_, y) = find(&pages, "Foot.");
+    let (_, after) = find(&pages, "After.");
+    assert!(y > after + 400.0, "{y} {after}");
+}
+
+#[test]
+fn a_float_that_fits_does_not_pass_one_that_waits() {
+    let body = format!(
+        "Before.\n\n{}\n\n{}\n\nAfter.",
+        figure("[t]", "Waits."),
+        figure("[h]", "Fits.")
+    );
+    let pages = typeset(&body);
+    let (waits, y_waits) = find(&pages, "Waits.");
+    let (fits, y_fits) = find(&pages, "Fits.");
+    assert_eq!((waits, fits), (1, 1));
+    assert!(y_waits < y_fits);
+}

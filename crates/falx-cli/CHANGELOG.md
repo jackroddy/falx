@@ -13,9 +13,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   words, with a hyphen.
 - `falx render` no longer ends a page on the first line of a paragraph
   or starts one on its last.
+- `falx render` places a figure or table by the letters `h`, `t`, `b`
+  and `p` of its placement argument.
 
 ### Changed
 
+- `falx latex` writes back a float's placement argument, or none, where
+  it wrote `[t]` on every figure and table.
 - `falx render` sets the reference list with falx's own plain format
   and no longer follows the `.bst` file of the style. `plain` and
   `plainnat` sort by the first author's last name, the year and the

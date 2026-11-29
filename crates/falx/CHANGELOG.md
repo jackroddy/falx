@@ -17,9 +17,18 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - A page no longer ends on the first line of a paragraph or starts on
   its last. The page breaks earlier, before the whole paragraph if it
   must, unless that would leave the page empty.
+- `Block::Figure` and `Block::Table` keep the placement argument as a
+  `doc::Placement`, with the letters `h`, `t`, `b`, `p` and `!`. Any
+  other letter is an error. Layout sets a float here if the placement
+  has `h` and it fits, at the foot of the page if it has `b` and fits,
+  and otherwise at the top of the next page. A float with no placement
+  goes here if it fits. A float never goes before one that waits for
+  the next page.
 
 ### Changed
 
+- The LaTeX writer writes back a float's placement, or none, where it
+  wrote `[t]` on every figure and table.
 - `cite::resolve` checks the characters of a cited entry and declares
   its Greek letters in a fixed list of fields that any of the four
   styles can print, whatever the style. A typed character falx does

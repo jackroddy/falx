@@ -22,8 +22,11 @@ const TEXT_FLOAT_SEP: f32 = 20.0;
 
 /// Cut `entries` into pages. A page breaks before the first line that
 /// does not fit, or earlier when `Keep` ties that line to the ones
-/// before it. A figure goes where it is when it fits there, and at the
-/// top of the next page otherwise.
+/// before it. A float goes where it is if its placement allows `h` and
+/// it fits there, then at the foot of the page if it allows `b` and
+/// fits, and otherwise at the top of the next page. A float that allows
+/// `t` or `p` goes where it is while the page holds no text. A float
+/// with no placement is `ht`.
 pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut pending: Vec<Float> = Vec::new();
@@ -60,9 +63,13 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
         let mut last: Option<(f32, f32)> = None;
         let mut skip = 0.0;
         let mut keep = false;
+        // the floats at the foot of the page, and the height left above
+        // them for text
+        let mut bottom: Vec<Float> = Vec::new();
+        let mut room = frame.text_height;
         // the last place a break is allowed: the entry, and how many
-        // marks and pending floats the page had there
-        let mut allowed: Option<(usize, usize, usize)> = None;
+        // marks, pending floats and floats at the foot the page had there
+        let mut allowed: Option<(usize, usize, usize, usize)> = None;
         let mut j = i;
         loop {
             let Some(entry) = entries.get(j) else {
@@ -96,16 +103,17 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
                         }
                     };
                     if last.is_some() && !keep {
-                        allowed = Some((j, page.marks.len(), pending.len()));
+                        allowed = Some((j, page.marks.len(), pending.len(), bottom.len()));
                     }
                     keep = false;
                     // floats at the top of the page count as content, so
                     // a page they fill sends the line on to the next one
-                    if (last.is_some() || top > 0.0) && baseline > frame.text_height {
-                        let (at, marks, floats) =
-                            allowed.unwrap_or((j, page.marks.len(), pending.len()));
+                    if (last.is_some() || top > 0.0) && baseline > room {
+                        let (at, marks, floats, foot) =
+                            allowed.unwrap_or((j, page.marks.len(), pending.len(), bottom.len()));
                         page.marks.truncate(marks);
                         pending.truncate(floats);
+                        bottom.truncate(foot);
                         i = at;
                         break;
                     }
@@ -113,21 +121,40 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
                     last = Some((baseline, line.depth));
                     skip = 0.0;
                 }
-                Entry::Float(float) => {
-                    let bottom = last.map_or(top, |(b, d)| b + d);
+                Entry::Float(float, placement) => {
+                    let (here, top_ok, foot) = match placement {
+                        Some(p) if p.here || p.top || p.bottom || p.page => {
+                            (p.here, p.top || p.page, p.bottom)
+                        }
+                        _ => (true, true, false),
+                    };
+                    let end = last.map_or(top, |(b, d)| b + d);
                     let sep = if last.is_some() { IN_TEXT_SEP } else { 0.0 };
-                    if pending.is_empty() && bottom + sep + float.height <= frame.text_height {
-                        place(&mut page, &float.marks, bottom + sep);
+                    // a float may go before the floats that wait for
+                    // the next page only if none waits
+                    let free = pending.is_empty();
+                    // with no text on the page yet, here is the top
+                    let now = here || (top_ok && last.is_none());
+                    if free && now && end + sep + float.height <= room {
+                        place(&mut page, &float.marks, end + sep);
                         // the float stands in for a line with no depth
                         // and the separation below it
-                        last = Some((bottom + sep + float.height, 0.0));
+                        last = Some((end + sep + float.height, 0.0));
                         skip = IN_TEXT_SEP - LINE_SKIP;
+                    } else if free && foot && end + float.height + TEXT_FLOAT_SEP <= room {
+                        room -= float.height + TEXT_FLOAT_SEP;
+                        bottom.push(float.clone());
                     } else {
                         pending.push(float.clone());
                     }
                 }
             }
             j += 1;
+        }
+        let mut y = room + TEXT_FLOAT_SEP;
+        for float in &bottom {
+            place(&mut page, &float.marks, y);
+            y += float.height + TEXT_FLOAT_SEP;
         }
         pages.push(page);
     }
@@ -176,10 +203,13 @@ mod tests {
         // lines to fill the first page and spill onto the next, where
         // the float waits at the top and fills that page
         let mut entries = vec![line()];
-        entries.push(Entry::Float(Float {
-            height: 540.0,
-            marks: vec![rule()],
-        }));
+        entries.push(Entry::Float(
+            Float {
+                height: 540.0,
+                marks: vec![rule()],
+            },
+            None,
+        ));
         entries.extend((0..60).map(|_| line()));
         let text_height = frame.text_height;
         let pages = cut(entries, frame);

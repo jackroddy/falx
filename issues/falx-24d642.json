@@ -3,7 +3,7 @@
   "title": "Paragraphs break without hyphenation",
   "body": "`layout::lines::breaks` breaks only at glue and penalties. `layout::paragraph::set` adds no hyphenation points, so a long word that does not fit leaves a loose line or an overfull one, mostly in narrow columns such as the abstract and lists.\n\n## Proposal\n\nLiang's hyphenation patterns, the US English set TeX uses (`hyph-en-us`), insert flagged penalties at each hyphen point with `\\hyphenpenalty` 50. The line breaker charges `\\doublehyphendemerits` and `\\finalhyphendemerits` as TeX does. Patterns load once and are embedded like the fonts.\n\n## Open\n\nThe license of the pattern file must allow bundling in a MIT or Apache crate.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
@@ -13,13 +13,13 @@
   ],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-29T03:24:50.107174205Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-24T21:17:43.732946216Z",
-  "updated_at": "2026-11-29T03:09:50.107174205Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-29T03:10:12.197129546Z",
+  "closed_at": "2026-11-29T03:10:12.197129546Z",
+  "close_reason": "Landed on dev in fbcc5a4 as the simple design: hypher's English hyphen points are penalties of 50 in a justified paragraph, and a line that breaks in a word draws a hyphen. There is no \\- and no \\hyphenation, and typewriter text does not hyphenate. examples/hyphenation.falx shows it.",
+  "resolution": "done",
   "notes": [
     {
       "id": "e920bf19",
@@ -52,6 +52,9 @@
       "commit": "6b32781",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "fbcc5a4",
+      "branch": "dev"
+    }
   }
 }

@@ -14,6 +14,9 @@ pub struct Document {
     pub paper: Paper,
     /// The body font size in points: 10, 11 or 12.
     pub size: f32,
+    /// The number of text columns: 2 with the `twocolumn` class option,
+    /// and 1 otherwise.
+    pub columns: u8,
     pub blocks: Vec<Block>,
 }
 
@@ -43,10 +46,14 @@ impl Document {
         let Document {
             paper,
             size,
+            columns,
             blocks,
         } = self.normalised();
         let other = other.normalised();
-        paper == other.paper && size == other.size && blocks == other.blocks
+        paper == other.paper
+            && size == other.size
+            && columns == other.columns
+            && blocks == other.blocks
     }
 
     /// The document with every byte span empty and each formula's source
@@ -342,6 +349,8 @@ pub enum Block {
     /// A `figure` float: rows of panels, then the caption.
     Figure {
         number: String,
+        /// True for `figure*`, which spans both columns.
+        spanning: bool,
         /// The placement argument, such as `[ht]`, or `None` without one.
         placement: Option<Placement>,
         /// The panels in source order. A blank line or `\\` starts a
@@ -354,6 +363,8 @@ pub enum Block {
     /// A `table` float: a `tabular` with a caption above or below it.
     Table {
         number: String,
+        /// True for `table*`, which spans both columns.
+        spanning: bool,
         /// The placement argument, such as `[ht]`, or `None` without one.
         placement: Option<Placement>,
         /// The keys of the `\label`s in the table.
@@ -574,9 +585,13 @@ pub struct Image {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Width {
     Points(f32),
-    /// A fraction of the line width, from `0.5\linewidth` or
-    /// `0.5\textwidth`.
+    /// A fraction of the line width, from `0.5\linewidth`.
     Line(f32),
+    /// A fraction of the column width, from `0.5\columnwidth`.
+    Column(f32),
+    /// A fraction of the width of the whole text block, from
+    /// `0.5\textwidth`.
+    Text(f32),
 }
 
 /// Whether the cells of an [`Block::Align`] line up in columns, as in
@@ -779,6 +794,7 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let mut document = Document {
         paper: Paper::Letter,
         size: 10.0,
+        columns: 1,
         blocks: Vec::new(),
     };
     let mut body = None;
@@ -893,6 +909,8 @@ impl Builder {
                     "12pt" => document.size = 12.0,
                     "letterpaper" => document.paper = Paper::Letter,
                     "a4paper" => document.paper = Paper::A4,
+                    "onecolumn" => document.columns = 1,
+                    "twocolumn" => document.columns = 2,
                     "" => {}
                     _ => {
                         return Err(Error::new(
@@ -1252,12 +1270,24 @@ impl Builder {
             "center" => Ok(Block::Center(self.blocks(nodes, style)?)),
             "quote" => Ok(Block::Quote(self.blocks(nodes, style)?)),
             "itemize" | "enumerate" => self.list(e, nodes, style),
-            "figure" => self.figure(nodes, Placement::read(&e.args[0])?),
+            "figure" | "figure*" => {
+                let mut figure = self.figure(nodes, Placement::read(&e.args[0])?)?;
+                if let Block::Figure { spanning, .. } = &mut figure {
+                    *spanning = e.name == "figure*";
+                }
+                Ok(figure)
+            }
             "minipage" | "subfigure" => Err(Error::new(
                 format!("a `{}` goes inside a `figure`", e.name),
                 e.span.clone(),
             )),
-            "table" => self.table(nodes, Placement::read(&e.args[0])?),
+            "table" | "table*" => {
+                let mut table = self.table(nodes, Placement::read(&e.args[0])?)?;
+                if let Block::Table { spanning, .. } = &mut table {
+                    *spanning = e.name == "table*";
+                }
+                Ok(table)
+            }
             "tabular" => Ok(Block::Tabular(self.tabular(e)?)),
             name => Err(Error::new(
                 format!("`\\begin{{{name}}}` belongs only at the top of the file"),
@@ -1405,6 +1435,7 @@ impl Builder {
         }
         Ok(Block::Figure {
             number,
+            spanning: false,
             placement,
             rows,
             caption,
@@ -1534,6 +1565,7 @@ impl Builder {
         };
         Ok(Block::Table {
             number,
+            spanning: false,
             placement,
             labels: Vec::new(),
             table,
@@ -2296,16 +2328,22 @@ fn space_between(c: &Command<'_>) -> Result<Option<Spacing>, Error> {
 }
 
 fn parse_width(value: &str) -> Option<Width> {
-    for line in ["\\linewidth", "\\textwidth", "\\columnwidth"] {
-        if let Some(factor) = value.strip_suffix(line) {
-            let factor = factor.trim();
-            let factor = if factor.is_empty() {
-                1.0
-            } else {
-                factor.parse().ok()?
-            };
-            return Some(Width::Line(factor));
+    let factor = |factor: &str| {
+        let factor = factor.trim();
+        if factor.is_empty() {
+            Some(1.0)
+        } else {
+            factor.parse().ok()
         }
+    };
+    if let Some(f) = value.strip_suffix("\\linewidth") {
+        return Some(Width::Line(factor(f)?));
+    }
+    if let Some(f) = value.strip_suffix("\\columnwidth") {
+        return Some(Width::Column(factor(f)?));
+    }
+    if let Some(f) = value.strip_suffix("\\textwidth") {
+        return Some(Width::Text(factor(f)?));
     }
     // the PDF points in each unit: a TeX point is 1/72.27
     // inch and a PDF point, `bp`, is 1/72, so a width the
@@ -2585,6 +2623,7 @@ mod tests {
             rows,
             caption,
             labels,
+            ..
         } = &d.blocks[0]
         else {
             panic!()

@@ -77,8 +77,13 @@ impl<'d> Writer<'d> {
             crate::doc::Paper::Letter => "letterpaper",
             crate::doc::Paper::A4 => "a4paper",
         };
+        let columns = if document.columns == 2 {
+            ",twocolumn"
+        } else {
+            ""
+        };
         out.push_str(&format!(
-            "\\documentclass[{}pt,{paper}]{{article}}\n",
+            "\\documentclass[{}pt,{paper}{columns}]{{article}}\n",
             document.size
         ));
         for package in self.packages.borrow().iter() {
@@ -198,13 +203,15 @@ impl<'d> Writer<'d> {
             } => self.equation(number.is_some(), formula, labels, out),
             Block::Align { kind, rows } => self.align(*kind, rows, out),
             Block::Figure {
+                spanning,
                 placement,
                 rows,
                 caption,
                 labels,
                 ..
             } => {
-                out.push_str("\\begin{figure}");
+                let name = if *spanning { "figure*" } else { "figure" };
+                out.push_str(&format!("\\begin{{{name}}}"));
                 write_placement(*placement, out);
                 out.push_str("\n  \\centering\n");
                 for (i, row) in rows.iter().enumerate() {
@@ -221,9 +228,10 @@ impl<'d> Writer<'d> {
                     out.push_str("}\n");
                 }
                 labels_on_lines(labels, out);
-                out.push_str("\\end{figure}\n");
+                out.push_str(&format!("\\end{{{name}}}\n"));
             }
             Block::Table {
+                spanning,
                 placement,
                 labels,
                 table,
@@ -232,7 +240,8 @@ impl<'d> Writer<'d> {
                 centered,
                 ..
             } => {
-                out.push_str("\\begin{table}");
+                let name = if *spanning { "table*" } else { "table" };
+                out.push_str(&format!("\\begin{{{name}}}"));
                 write_placement(*placement, out);
                 out.push('\n');
                 if *centered {
@@ -255,7 +264,7 @@ impl<'d> Writer<'d> {
                 for key in labels {
                     out.push_str(&format!("  \\label{{{key}}}\n"));
                 }
-                out.push_str("\\end{table}\n");
+                out.push_str(&format!("\\end{{{name}}}\n"));
             }
             Block::Tabular(table) => self.tabular(table, "", out),
             Block::Image(image) => self.image(image, "", out),
@@ -750,10 +759,7 @@ fn spec_text(spec: &Spec) -> String {
             continue;
         };
         match (column.width, column.align) {
-            (Some(Width::Points(points)), _) => text.push_str(&format!("p{{{points}bp}}")),
-            (Some(Width::Line(fraction)), _) => {
-                text.push_str(&format!("p{{{fraction}\\linewidth}}"));
-            }
+            (Some(width), _) => text.push_str(&format!("p{{{}}}", length(width))),
             (None, CellAlign::Left) => text.push('l'),
             (None, CellAlign::Center) => text.push('c'),
             (None, CellAlign::Right) => text.push('r'),
@@ -806,6 +812,8 @@ fn length(width: Width) -> String {
     match width {
         Width::Points(points) => format!("{points}bp"),
         Width::Line(fraction) => format!("{fraction}\\linewidth"),
+        Width::Column(fraction) => format!("{fraction}\\columnwidth"),
+        Width::Text(fraction) => format!("{fraction}\\textwidth"),
     }
 }
 
@@ -1119,6 +1127,28 @@ mod tests {
         let tb = build(&source("{article}", "\\begin{figure}[tb]\\end{figure}"));
         let bt = build(&source("{article}", "\\begin{figure}[bt]\\end{figure}"));
         assert!(tb.same_as(&bt));
+    }
+
+    #[test]
+    fn two_columns_and_spanning_floats_round_trip() {
+        let source = "\\documentclass[twocolumn]{article}\n\\usepackage{graphicx}\n\\begin{document}\n\
+            \\begin{figure*}[t]\\includegraphics[width=\\textwidth]{a.png}\\end{figure*}\n\
+            \\begin{figure}\\includegraphics[width=0.5\\columnwidth]{a.png}\n\
+            \\includegraphics[width=\\linewidth]{a.png}\\end{figure}\n\
+            \\begin{table*}\\begin{tabular}{p{0.2\\textwidth}}x\\end{tabular}\\end{table*}\n\
+            \\end{document}\n";
+        let document = build(source);
+        assert_eq!(document.columns, 2);
+        let tex = round_trip(&document);
+        assert!(tex.starts_with("\\documentclass[10pt,letterpaper,twocolumn]{article}\n"));
+        assert!(tex.contains("\\begin{figure*}[t]\n"));
+        assert!(tex.contains("\\end{figure*}\n"));
+        assert!(tex.contains("\\begin{table*}\n"));
+        assert!(tex.contains("\\end{table*}\n"));
+        assert!(tex.contains("width=1\\textwidth"));
+        assert!(tex.contains("width=0.5\\columnwidth"));
+        assert!(tex.contains("width=1\\linewidth"));
+        assert!(tex.contains("p{0.2\\textwidth}"));
     }
 
     #[test]

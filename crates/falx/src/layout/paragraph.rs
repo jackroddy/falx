@@ -3,12 +3,12 @@
 use std::borrow::Cow;
 
 use crate::colour::Colour;
-use crate::doc::{Inline, Style, Width};
+use crate::doc::{Inline, Style};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
 use crate::lang::Span;
 use crate::layout::lines::{self, FIL, FORBIDDEN, FORCED, Item};
-use crate::layout::{Kind, Line, Mark};
+use crate::layout::{Kind, Line, Mark, Widths};
 use crate::math::{self, MathBox};
 use crate::text;
 
@@ -107,16 +107,17 @@ impl<'a> List<'a> {
 /// The penalty for a break at a hyphen point, TeX's `\hyphenpenalty`.
 const HYPHEN_PENALTY: f32 = 50.0;
 
-/// Set `inlines` at `size` in lines of `width`, the first moved right
-/// by `indent`.
+/// Set `inlines` at `size` in lines of `widths.line`, the first moved
+/// right by `indent`.
 pub fn set(
     fonts: &Fonts,
     inlines: &[Inline],
     size: f32,
-    width: f32,
+    widths: Widths,
     indent: f32,
     align: Align,
 ) -> Result<Vec<Line>, Error> {
+    let width = widths.line;
     let rigid = align != Align::Justify;
     let inlines = &*words_of_citations(inlines);
     let mut list = List::default();
@@ -183,11 +184,12 @@ pub fn set(
             }
             Inline::Kern(ems) => list.push(Item::Box { width: ems * size }, None),
             Inline::Skip(skip) => {
-                let skip = match skip {
-                    Width::Points(points) => *points,
-                    Width::Line(fraction) => fraction * width,
-                };
-                list.push(Item::Box { width: skip }, None);
+                list.push(
+                    Item::Box {
+                        width: widths.resolve(*skip),
+                    },
+                    None,
+                );
             }
             Inline::LineBreak => {
                 list.push(penalty(FORBIDDEN), None);
@@ -468,6 +470,12 @@ mod tests {
             .collect()
     }
 
+    const NARROW: Widths = Widths {
+        line: 120.0,
+        column: 120.0,
+        text: 120.0,
+    };
+
     const LONG: &str = "Characteristically administrative correspondence \
         internationally standardised telecommunications documentation";
 
@@ -485,7 +493,7 @@ mod tests {
     #[test]
     fn a_narrow_justified_paragraph_breaks_inside_words() {
         let fonts = Fonts::embedded();
-        let lines = set(&fonts, &words(LONG), 10.0, 120.0, 0.0, Align::Justify).unwrap();
+        let lines = set(&fonts, &words(LONG), 10.0, NARROW, 0.0, Align::Justify).unwrap();
         let texts = line_texts(&lines);
         assert!(texts.iter().any(|t| t.ends_with('-')), "{texts:?}");
         let joined = texts.join(" ").replace("- ", "");
@@ -495,7 +503,7 @@ mod tests {
     #[test]
     fn ragged_and_mono_text_does_not_hyphenate() {
         let fonts = Fonts::embedded();
-        let lines = set(&fonts, &words(LONG), 10.0, 120.0, 0.0, Align::Left).unwrap();
+        let lines = set(&fonts, &words(LONG), 10.0, NARROW, 0.0, Align::Left).unwrap();
         assert!(!line_texts(&lines).iter().any(|t| t.ends_with('-')));
         let mono = Style {
             mono: true,
@@ -508,7 +516,7 @@ mod tests {
                 other => other,
             })
             .collect();
-        let lines = set(&fonts, &inlines, 10.0, 120.0, 0.0, Align::Justify).unwrap();
+        let lines = set(&fonts, &inlines, 10.0, NARROW, 0.0, Align::Justify).unwrap();
         assert!(!line_texts(&lines).iter().any(|t| t.ends_with('-')));
     }
 }

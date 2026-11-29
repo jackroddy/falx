@@ -1,11 +1,13 @@
 //! Figures: panels set into rows, with the subcaptions under them.
 
 use crate::colour::Colour;
-use crate::doc::{Image as Figure, Inline, Panel, PanelKind, Spacing, VAlign, Width};
+use crate::doc::{Image as Figure, Inline, Panel, PanelKind, Spacing, VAlign};
 use crate::lang::Error;
 use crate::layout::pages::LINE_SKIP;
 use crate::layout::paragraph::Align;
-use crate::layout::{Entry, Float, Kind, Line, Mark, Setter, Warning, baseline_skip, extent};
+use crate::layout::{
+    Entry, Float, Kind, Line, Mark, Setter, Warning, Widths, baseline_skip, extent,
+};
 
 /// A panel set at its own size: marks from its top-left corner.
 struct Boxed {
@@ -47,7 +49,7 @@ impl Setter<'_> {
                 let leading = i == 0 && panel.gap == Spacing::Space;
                 let (gap, fill) = match leading {
                     true => (0.0, false),
-                    false => gap_width(panel.gap, width, size),
+                    false => gap_width(panel.gap, self.widths.at_line(width), size),
                 };
                 if !line.is_empty() && used + gap + boxed.width > width + 0.01 {
                     y += set_line(&mut line, width, size, first, y, &mut marks);
@@ -78,7 +80,7 @@ impl Setter<'_> {
     /// Set a panel's content, and the subcaption under a subfigure's.
     /// `line` is the width of the line the panel stands in.
     fn set_panel(&mut self, panel: &Panel, line: f32, size: f32) -> Result<Boxed, Error> {
-        let named = panel.width.map(|w| resolve(w, line));
+        let named = panel.width.map(|w| self.widths.at_line(line).resolve(w));
         let inner = named.unwrap_or(line);
         let align = if panel.centered {
             Align::Center
@@ -121,7 +123,9 @@ impl Setter<'_> {
                 figure.span.clone(),
             ));
         };
-        let w = figure.width.map_or(image.width, |w| resolve(w, width));
+        let w = figure
+            .width
+            .map_or(image.width, |w| self.widths.at_line(width).resolve(w));
         let h = w * image.height / image.width;
         if w > width + 0.5 {
             self.warnings.push(Warning {
@@ -153,21 +157,14 @@ impl Setter<'_> {
     }
 }
 
-fn resolve(width: Width, line: f32) -> f32 {
-    match width {
-        Width::Points(points) => points,
-        Width::Line(fraction) => fraction * line,
-    }
-}
-
 /// The width of a gap, and whether it is an `\hfill`.
-fn gap_width(gap: Spacing, line: f32, size: f32) -> (f32, bool) {
+fn gap_width(gap: Spacing, widths: Widths, size: f32) -> (f32, bool) {
     match gap {
         // the interword space of the roman fonts is a third of an em
         Spacing::Space => (size / 3.0, false),
         Spacing::Fill => (0.0, true),
         Spacing::Em(ems) => (ems * size, false),
-        Spacing::Width(width) => (resolve(width, line), false),
+        Spacing::Width(width) => (widths.resolve(width), false),
     }
 }
 
@@ -221,7 +218,7 @@ fn set_line(
 
 /// Stack lines as a page does, from the top of the first. Returns the
 /// marks and the height.
-fn stack(entries: Vec<Entry>) -> (Vec<Mark>, f32) {
+pub(super) fn stack(entries: Vec<Entry>) -> (Vec<Mark>, f32) {
     let mut marks = Vec::new();
     // the last baseline, and the depth below it
     let mut last: Option<(f32, f32)> = None;
@@ -245,7 +242,7 @@ fn stack(entries: Vec<Entry>) -> (Vec<Mark>, f32) {
                 last = Some((baseline, line.depth));
                 skip = 0.0;
             }
-            Entry::Keep | Entry::Float(..) | Entry::NewPage => {}
+            Entry::Keep | Entry::Float(..) | Entry::Wide(_) | Entry::NewPage => {}
         }
     }
     (marks, last.map_or(0.0, |(b, d)| b + d))

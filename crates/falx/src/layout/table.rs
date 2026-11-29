@@ -2,11 +2,11 @@
 //! LaTeX's `array` package and booktabs.
 
 use crate::colour::Colour;
-use crate::doc::{Cell, CellAlign, Column, Gap, Row as DocRow, Rule, Spec, Table, Trim, Width};
+use crate::doc::{Cell, CellAlign, Column, Gap, Row as DocRow, Rule, Spec, Table, Trim};
 use crate::fonts::Fonts;
 use crate::lang::{Error, Span};
 use crate::layout::paragraph::{self, Align};
-use crate::layout::{Kind, Line, Mark, baseline_skip, extent};
+use crate::layout::{Kind, Line, Mark, Widths, baseline_skip, extent};
 
 // \tabcolsep, \arrayrulewidth and \doublerulesep
 const TAB_COL_SEP: f32 = 6.0;
@@ -103,16 +103,9 @@ fn rules_start(gap: Gap, at: usize) -> f32 {
     if at > 0 { pad(gap) } else { 0.0 }
 }
 
-fn resolve(width: Width, line: f32) -> f32 {
-    match width {
-        Width::Points(points) => points,
-        Width::Line(fraction) => fraction * line,
-    }
-}
-
-/// Set `table` at `size`, with `line` the width `\linewidth` stands for
-/// in a `p` column's width.
-pub fn set(fonts: &Fonts, table: &Table, size: f32, line: f32) -> Result<Set, Error> {
+/// Set `table` at `size`, with `widths` the lengths a `p` column's width
+/// may name.
+pub fn set(fonts: &Fonts, table: &Table, size: f32, widths: Widths) -> Result<Set, Error> {
     let spec = &table.spec;
     let n = spec.columns.len();
     let skip = baseline_skip(size);
@@ -120,7 +113,9 @@ pub fn set(fonts: &Fonts, table: &Table, size: f32, line: f32) -> Result<Set, Er
     let mut items = Vec::with_capacity(table.rows.len());
     for row in &table.rows {
         match row {
-            DocRow::Cells(cells) => items.push(Item::Cells(place(fonts, cells, spec, size, line)?)),
+            DocRow::Cells(cells) => {
+                items.push(Item::Cells(place(fonts, cells, spec, size, widths)?))
+            }
             DocRow::Rule(rule, source) => items.push(Item::Rule(rule, source)),
         }
     }
@@ -131,7 +126,7 @@ pub fn set(fonts: &Fonts, table: &Table, size: f32, line: f32) -> Result<Set, Er
     let fixed: Vec<Option<f32>> = spec
         .columns
         .iter()
-        .map(|c| c.width.map(|w| resolve(w, line)))
+        .map(|c| c.width.map(|w| widths.resolve(w)))
         .collect();
     let mut widths: Vec<f32> = fixed.iter().map(|w| w.unwrap_or(0.0)).collect();
     let longest = items
@@ -267,7 +262,7 @@ fn place<'a>(
     cells: &'a [Cell],
     spec: &Spec,
     size: f32,
-    line: f32,
+    widths: Widths,
 ) -> Result<Vec<Placed<'a>>, Error> {
     let mut placed = Vec::with_capacity(cells.len());
     let mut start = 0;
@@ -278,13 +273,21 @@ fn place<'a>(
         };
         let (lines, natural) = match column.width {
             Some(width) => {
-                let width = resolve(width, line);
-                let lines = paragraph::set(fonts, &cell.inlines, size, width, 0.0, Align::Justify)?;
+                let width = widths.resolve(width);
+                let lines = paragraph::set(
+                    fonts,
+                    &cell.inlines,
+                    size,
+                    widths.at_line(width),
+                    0.0,
+                    Align::Justify,
+                )?;
                 (lines, width)
             }
             None => {
+                let unbounded = widths.at_line(UNBOUNDED);
                 let lines =
-                    paragraph::set(fonts, &cell.inlines, size, UNBOUNDED, 0.0, Align::Left)?;
+                    paragraph::set(fonts, &cell.inlines, size, unbounded, 0.0, Align::Left)?;
                 let natural = lines.first().map_or(0.0, |l| extent(&l.marks));
                 (lines, natural)
             }
@@ -436,7 +439,12 @@ mod tests {
         let Block::Tabular(table) = &document.blocks[0] else {
             panic!("a tabular")
         };
-        set(&Fonts::embedded(), table, 10.0, 345.0).unwrap()
+        let widths = Widths {
+            line: 345.0,
+            column: 345.0,
+            text: 345.0,
+        };
+        set(&Fonts::embedded(), table, 10.0, widths).unwrap()
     }
 
     fn width_of(text: &str) -> f32 {

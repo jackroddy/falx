@@ -15,9 +15,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   or starts one on its last.
 - `falx render` places a figure or table by the letters `h`, `t`, `b`
   and `p` of its placement argument.
+- `falx render` sets a document with the `twocolumn` class option in two
+  columns, with the title, `figure*` and `table*` across both.
 
 ### Changed
 
+- `falx latex` writes `\textwidth` and `\columnwidth` back by name,
+  where it wrote `\linewidth`.
 - `falx latex` writes back a float's placement argument, or none, where
   it wrote `[t]` on every figure and table.
 - `falx render` sets the reference list with falx's own plain format

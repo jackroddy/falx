@@ -13,7 +13,8 @@ use std::collections::HashMap;
 
 use crate::colour::Colour;
 use crate::doc::{
-    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Placement, Reference, Style, Table,
+    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Placement, Reference, Style,
+    Table, Width,
 };
 use crate::fonts::{Face, Fonts};
 use crate::image::Image;
@@ -116,6 +117,8 @@ enum Entry {
     /// No page break between the entries on either side.
     Keep,
     Float(Float, Option<Placement>),
+    /// A float across both columns, which goes at the top of a page.
+    Wide(Float),
     NewPage,
 }
 
@@ -125,6 +128,35 @@ enum Entry {
 struct Float {
     height: f32,
     marks: Vec<Mark>,
+}
+
+/// The margin on each side of the text block in two columns, and the
+/// gap between the columns.
+const TWO_COLUMN_MARGIN: f32 = 72.0;
+const COLUMN_GAP: f32 = 10.0;
+
+/// The lengths that `\linewidth`, `\columnwidth` and `\textwidth`
+/// stand for.
+#[derive(Clone, Copy, Debug)]
+struct Widths {
+    line: f32,
+    column: f32,
+    text: f32,
+}
+
+impl Widths {
+    fn at_line(self, line: f32) -> Widths {
+        Widths { line, ..self }
+    }
+
+    fn resolve(self, width: Width) -> f32 {
+        match width {
+            Width::Points(points) => points,
+            Width::Line(fraction) => fraction * self.line,
+            Width::Column(fraction) => fraction * self.column,
+            Width::Text(fraction) => fraction * self.text,
+        }
+    }
 }
 
 /// The dimensions of a document's text block and its type sizes.
@@ -188,18 +220,36 @@ pub fn layout_with_warnings(
     images: &HashMap<String, Image>,
 ) -> Result<(Vec<Page>, Vec<Warning>), Error> {
     let sizes = Sizes::new(document.size);
+    let (width, height) = document.paper.size();
+    let two_columns = document.columns == 2;
+    let widths = if two_columns {
+        let text = width - 2.0 * TWO_COLUMN_MARGIN;
+        let column = (text - COLUMN_GAP) / 2.0;
+        Widths {
+            line: column,
+            column,
+            text,
+        }
+    } else {
+        Widths {
+            line: sizes.text_width,
+            column: sizes.text_width,
+            text: sizes.text_width,
+        }
+    };
     let mut setter = Setter {
         fonts,
         images,
         sizes,
+        widths,
+        two_columns,
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
         warnings: Vec::new(),
     };
-    setter.blocks(&document.blocks, 0.0, sizes.text_width, sizes.normal)?;
-    let (width, height) = document.paper.size();
-    let left = (width - sizes.text_width) / 2.0;
+    setter.blocks(&document.blocks, 0.0, widths.column, sizes.normal)?;
+    let left = (width - widths.text) / 2.0;
     let top = (height - sizes.text_height) / 2.0;
     let mut pages = pages::cut(
         setter.entries,
@@ -210,6 +260,8 @@ pub fn layout_with_warnings(
             top,
             text_height: sizes.text_height,
             top_skip: sizes.normal,
+            columns: document.columns,
+            column_step: widths.column + COLUMN_GAP,
         },
     );
     for (number, page) in pages.iter_mut().enumerate() {
@@ -235,6 +287,11 @@ struct Setter<'a> {
     fonts: &'a Fonts,
     images: &'a HashMap<String, Image>,
     sizes: Sizes,
+    /// The document's column and text widths. `line` is the column.
+    widths: Widths,
+    /// True when the document is set in two columns, where the title
+    /// and spanning floats go across both.
+    two_columns: bool,
     entries: Vec<Entry>,
     align: Align,
     /// How deep the lists being set are nested.
@@ -258,21 +315,16 @@ impl Setter<'_> {
                 authors,
                 date,
             } => {
-                let s = self.sizes;
-                self.entries.push(Entry::Skip(2.0 * em));
-                self.set(title, s.huge, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(1.5 * em));
-                let mut all = Vec::new();
-                for (i, author) in authors.iter().enumerate() {
-                    if i > 0 {
-                        all.push(Inline::Kern(2.0));
-                    }
-                    all.extend(author.iter().cloned());
+                if self.two_columns {
+                    let column = std::mem::take(&mut self.entries);
+                    let text = self.widths.text;
+                    self.title(title, authors, date, 0.0, text)?;
+                    let (marks, height) =
+                        figure::stack(std::mem::replace(&mut self.entries, column));
+                    self.entries.push(Entry::Wide(Float { height, marks }));
+                } else {
+                    self.title(title, authors, date, left, width)?;
                 }
-                self.set(&all, s.large, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(em));
-                self.set(date, s.large, left, width, 0.0, Align::Center)?;
-                self.entries.push(Entry::Skip(1.5 * em));
             }
             Block::Abstract(blocks) => {
                 let small = self.sizes.small;
@@ -352,13 +404,16 @@ impl Setter<'_> {
             }
             Block::Figure {
                 number,
+                spanning,
                 placement,
                 rows,
                 caption,
                 ..
             } => {
+                let wide = *spanning && self.two_columns;
+                let width = if wide { self.widths.text } else { width };
                 let float = self.figure(number, rows, caption.as_deref(), width, size)?;
-                self.entries.push(Entry::Float(float, *placement));
+                self.push_float(float, wide, *placement);
             }
             Block::Image(image) => {
                 let centred = self.align == Align::Center;
@@ -367,6 +422,7 @@ impl Setter<'_> {
             }
             Block::Table {
                 number,
+                spanning,
                 placement,
                 table,
                 caption,
@@ -374,6 +430,8 @@ impl Setter<'_> {
                 centered,
                 ..
             } => {
+                let wide = *spanning && self.two_columns;
+                let width = if wide { self.widths.text } else { width };
                 let caption = match caption {
                     Some(text) => {
                         Some(self.caption(&format!("Table {number}:"), text, width, size)?)
@@ -382,7 +440,7 @@ impl Setter<'_> {
                 };
                 let float =
                     self.table_float(table, caption, *caption_above, *centered, width, size)?;
-                self.entries.push(Entry::Float(float, *placement));
+                self.push_float(float, wide, *placement);
             }
             Block::Tabular(table) => self.tabular(table, left, width, size)?,
             Block::Bibliography { items, .. } => self.bibliography(items, left, width, size)?,
@@ -402,6 +460,33 @@ impl Setter<'_> {
             }
             Block::PageBreak => self.entries.push(Entry::NewPage),
         }
+        Ok(())
+    }
+
+    fn title(
+        &mut self,
+        title: &[Inline],
+        authors: &[Vec<Inline>],
+        date: &[Inline],
+        left: f32,
+        width: f32,
+    ) -> Result<(), Error> {
+        let s = self.sizes;
+        let em = s.normal;
+        self.entries.push(Entry::Skip(2.0 * em));
+        self.set(title, s.huge, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(1.5 * em));
+        let mut all = Vec::new();
+        for (i, author) in authors.iter().enumerate() {
+            if i > 0 {
+                all.push(Inline::Kern(2.0));
+            }
+            all.extend(author.iter().cloned());
+        }
+        self.set(&all, s.large, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(em));
+        self.set(date, s.large, left, width, 0.0, Align::Center)?;
+        self.entries.push(Entry::Skip(1.5 * em));
         Ok(())
     }
 
@@ -439,7 +524,14 @@ impl Setter<'_> {
         indent: f32,
         align: Align,
     ) -> Result<(), Error> {
-        let lines = paragraph::set(self.fonts, inlines, size, width, indent, align)?;
+        let lines = paragraph::set(
+            self.fonts,
+            inlines,
+            size,
+            self.widths.at_line(width),
+            indent,
+            align,
+        )?;
         let count = lines.len();
         for (i, line) in lines.into_iter().enumerate() {
             // no page ends on a paragraph's first line or starts on
@@ -450,6 +542,14 @@ impl Setter<'_> {
             self.push_line(line, left, size);
         }
         Ok(())
+    }
+
+    fn push_float(&mut self, float: Float, wide: bool, placement: Option<Placement>) {
+        if wide {
+            self.entries.push(Entry::Wide(float));
+        } else {
+            self.entries.push(Entry::Float(float, placement));
+        }
     }
 
     fn push_line(&mut self, mut line: Line, left: f32, size: f32) {
@@ -515,7 +615,14 @@ impl Setter<'_> {
         let lead = number.map(|n| text::shape(self.fonts, Face::Bold, size, n));
         let indent = lead.as_ref().map_or(0.0, |n| n.width + size);
         self.entries.push(Entry::Skip(above));
-        let mut lines = paragraph::set(self.fonts, &title, size, width, indent, Align::Left)?;
+        let mut lines = paragraph::set(
+            self.fonts,
+            &title,
+            size,
+            self.widths.at_line(width),
+            indent,
+            Align::Left,
+        )?;
         if let (Some(lead), Some(first)) = (lead, lines.first_mut()) {
             first
                 .marks
@@ -597,13 +704,20 @@ impl Setter<'_> {
             let first = self.entries.len();
             self.blocks(&item.blocks, left + margin, width - margin, size)?;
             let label = match &item.label {
-                Some(label) => paragraph::set(self.fonts, label, size, width, 0.0, Align::Left)?
-                    .into_iter()
-                    .next()
-                    .map(|l| {
-                        let w = label_width(&l);
-                        (l.marks, w)
-                    }),
+                Some(label) => paragraph::set(
+                    self.fonts,
+                    label,
+                    size,
+                    self.widths.at_line(width),
+                    0.0,
+                    Align::Left,
+                )?
+                .into_iter()
+                .next()
+                .map(|l| {
+                    let w = label_width(&l);
+                    (l.marks, w)
+                }),
                 None => {
                     let text = if ordered {
                         enumeration(depth, i + 1)
@@ -664,9 +778,23 @@ impl Setter<'_> {
         ];
         inlines.extend(caption.iter().cloned());
         // \@makecaption centers a caption that fits on one line
-        let mut lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Justify)?;
+        let mut lines = paragraph::set(
+            self.fonts,
+            &inlines,
+            size,
+            self.widths.at_line(width),
+            0.0,
+            Align::Justify,
+        )?;
         if lines.len() == 1 {
-            lines = paragraph::set(self.fonts, &inlines, size, width, 0.0, Align::Center)?;
+            lines = paragraph::set(
+                self.fonts,
+                &inlines,
+                size,
+                self.widths.at_line(width),
+                0.0,
+                Align::Center,
+            )?;
         }
         let skip = baseline_skip(size);
         for (i, line) in lines.into_iter().enumerate() {
@@ -679,7 +807,7 @@ impl Setter<'_> {
     }
 
     fn set_table(&mut self, table: &Table, width: f32, size: f32) -> Result<table::Set, Error> {
-        let set = table::set(self.fonts, table, size, width)?;
+        let set = table::set(self.fonts, table, size, self.widths.at_line(width))?;
         if set.width > width + 0.5 {
             self.warnings.push(Warning {
                 message: format!(

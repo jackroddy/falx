@@ -12,6 +12,10 @@ pub struct Frame {
     /// The distance from the top of the text block to the first
     /// baseline, at least.
     pub top_skip: f32,
+    /// The number of columns, 1 or 2.
+    pub columns: u8,
+    /// The distance from the left edge of one column to the next.
+    pub column_step: f32,
 }
 
 // LaTeX's \lineskip, the gap between lines too tall for the
@@ -20,145 +24,195 @@ pub const LINE_SKIP: f32 = 1.0;
 const IN_TEXT_SEP: f32 = 12.0;
 const TEXT_FLOAT_SEP: f32 = 20.0;
 
-/// Cut `entries` into pages. A page breaks before the first line that
-/// does not fit, or earlier when `Keep` ties that line to the ones
-/// before it. A float goes where it is if its placement allows `h` and
-/// it fits there, then at the foot of the page if it allows `b` and
-/// fits, and otherwise at the top of the next page. A float that allows
-/// `t` or `p` goes where it is while the page holds no text. A float
-/// with no placement is `ht`.
+/// The floats that wait for the next column, and the spanning floats
+/// that wait for the next page, each in order.
+#[derive(Default)]
+struct Waiting {
+    column: Vec<Float>,
+    wide: Vec<Float>,
+}
+
+/// Cut `entries` into pages. Each page fills its columns from left to
+/// right, below the spanning floats at its top. A spanning float goes
+/// at the top of the page where it stands if nothing is set there yet,
+/// and at the top of the next page otherwise.
 pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
     let mut pages = Vec::new();
-    let mut pending: Vec<Float> = Vec::new();
+    let mut waiting = Waiting::default();
     let mut i = 0;
-    while i < entries.len() || !pending.is_empty() {
+    while i < entries.len() || !waiting.column.is_empty() || !waiting.wide.is_empty() {
         let mut page = Page {
             width: frame.width,
             height: frame.height,
             marks: Vec::new(),
         };
-        let place = |page: &mut Page, marks: &[Mark], y: f32| {
-            page.marks.extend(
-                marks
-                    .iter()
-                    .cloned()
-                    .map(|m| m.shifted(frame.left, frame.top + y)),
-            );
-        };
-
-        // the floats left over from the page before go first
+        let mut wide = std::mem::take(&mut waiting.wide);
+        while waiting.column.is_empty()
+            && let Some(Entry::Wide(float)) = entries.get(i)
+        {
+            wide.push(float.clone());
+            i += 1;
+        }
         let mut top = 0.0;
-        let mut waiting = std::mem::take(&mut pending).into_iter();
-        for float in waiting.by_ref() {
+        let mut wide = wide.into_iter();
+        for float in wide.by_ref() {
             if top > 0.0 && top + float.height > frame.text_height {
-                pending.push(float);
+                waiting.wide.push(float);
                 break;
             }
-            place(&mut page, &float.marks, top);
+            place(&mut page, &frame, &float.marks, 0.0, top);
             top += float.height + TEXT_FLOAT_SEP;
         }
-        pending.extend(waiting);
-
-        // the last baseline and the depth below it
-        let mut last: Option<(f32, f32)> = None;
-        let mut skip = 0.0;
-        let mut keep = false;
-        // the floats at the foot of the page, and the height left above
-        // them for text
-        let mut bottom: Vec<Float> = Vec::new();
-        let mut room = frame.text_height;
-        // the last place a break is allowed: the entry, and how many
-        // marks, pending floats and floats at the foot the page had there
-        let mut allowed: Option<(usize, usize, usize, usize)> = None;
-        let mut j = i;
-        loop {
-            let Some(entry) = entries.get(j) else {
-                i = j;
-                break;
-            };
-            match entry {
-                Entry::Skip(s) => {
-                    if last.is_some() {
-                        skip += s;
-                    }
-                }
-                Entry::Keep => keep = true,
-                Entry::NewPage => {
-                    if last.is_some() || top > 0.0 {
-                        i = j + 1;
-                        break;
-                    }
-                }
-                Entry::Line(line, baseline_skip) => {
-                    let baseline = match last {
-                        None => top + frame.top_skip.max(line.height),
-                        Some((b, d)) => {
-                            let gap = baseline_skip - d - line.height;
-                            b + skip
-                                + if gap >= 0.0 {
-                                    *baseline_skip
-                                } else {
-                                    d + LINE_SKIP + line.height
-                                }
-                        }
-                    };
-                    if last.is_some() && !keep {
-                        allowed = Some((j, page.marks.len(), pending.len(), bottom.len()));
-                    }
-                    keep = false;
-                    // floats at the top of the page count as content, so
-                    // a page they fill sends the line on to the next one
-                    if (last.is_some() || top > 0.0) && baseline > room {
-                        let (at, marks, floats, foot) =
-                            allowed.unwrap_or((j, page.marks.len(), pending.len(), bottom.len()));
-                        page.marks.truncate(marks);
-                        pending.truncate(floats);
-                        bottom.truncate(foot);
-                        i = at;
-                        break;
-                    }
-                    place(&mut page, &line.marks, baseline);
-                    last = Some((baseline, line.depth));
-                    skip = 0.0;
-                }
-                Entry::Float(float, placement) => {
-                    let (here, top_ok, foot) = match placement {
-                        Some(p) if p.here || p.top || p.bottom || p.page => {
-                            (p.here, p.top || p.page, p.bottom)
-                        }
-                        _ => (true, true, false),
-                    };
-                    let end = last.map_or(top, |(b, d)| b + d);
-                    let sep = if last.is_some() { IN_TEXT_SEP } else { 0.0 };
-                    // a float may go before the floats that wait for
-                    // the next page only if none waits
-                    let free = pending.is_empty();
-                    // with no text on the page yet, here is the top
-                    let now = here || (top_ok && last.is_none());
-                    if free && now && end + sep + float.height <= room {
-                        place(&mut page, &float.marks, end + sep);
-                        // the float stands in for a line with no depth
-                        // and the separation below it
-                        last = Some((end + sep + float.height, 0.0));
-                        skip = IN_TEXT_SEP - LINE_SKIP;
-                    } else if free && foot && end + float.height + TEXT_FLOAT_SEP <= room {
-                        room -= float.height + TEXT_FLOAT_SEP;
-                        bottom.push(float.clone());
-                    } else {
-                        pending.push(float.clone());
-                    }
-                }
-            }
-            j += 1;
-        }
-        let mut y = room + TEXT_FLOAT_SEP;
-        for float in &bottom {
-            place(&mut page, &float.marks, y);
-            y += float.height + TEXT_FLOAT_SEP;
+        waiting.wide.extend(wide);
+        for column in 0..frame.columns {
+            let x = f32::from(column) * frame.column_step;
+            i = fill(&entries, i, &frame, x, top, &mut waiting, &mut page);
         }
         pages.push(page);
     }
     pages
+}
+
+fn place(page: &mut Page, frame: &Frame, marks: &[Mark], x: f32, y: f32) {
+    page.marks.extend(
+        marks
+            .iter()
+            .cloned()
+            .map(|m| m.shifted(frame.left + x, frame.top + y)),
+    );
+}
+
+/// Fill the column at `x`, below `top`, from entry `i`, and return the
+/// first entry it did not take. A column breaks before the first line
+/// that does not fit, or earlier when `Keep` ties that line to the ones
+/// before it. A float goes where it is if its placement allows `h` and
+/// it fits there, then at the foot of the column if it allows `b` and
+/// fits, and otherwise at the top of the next column. A float that
+/// allows `t` or `p` goes where it is while the column holds no text. A
+/// float with no placement is `ht`.
+fn fill(
+    entries: &[Entry],
+    i: usize,
+    frame: &Frame,
+    x: f32,
+    mut top: f32,
+    waiting: &mut Waiting,
+    page: &mut Page,
+) -> usize {
+    // the floats left over from the column before go first
+    let mut pending = Vec::new();
+    let mut left_over = std::mem::take(&mut waiting.column).into_iter();
+    for float in left_over.by_ref() {
+        if top > 0.0 && top + float.height > frame.text_height {
+            pending.push(float);
+            break;
+        }
+        place(page, frame, &float.marks, x, top);
+        top += float.height + TEXT_FLOAT_SEP;
+    }
+    pending.extend(left_over);
+
+    // the last baseline and the depth below it
+    let mut last: Option<(f32, f32)> = None;
+    let mut skip = 0.0;
+    let mut keep = false;
+    // the floats at the foot of the column, and the height left above
+    // them for text
+    let mut bottom: Vec<Float> = Vec::new();
+    let mut room = frame.text_height;
+    // the last place a break is allowed: the entry, and how many marks,
+    // pending floats, floats at the foot and spanning floats there were
+    let mut allowed: Option<(usize, [usize; 4])> = None;
+    let counts = |page: &Page, pending: &[Float], bottom: &[Float], wide: &[Float]| {
+        [page.marks.len(), pending.len(), bottom.len(), wide.len()]
+    };
+    let mut j = i;
+    let next = loop {
+        let Some(entry) = entries.get(j) else {
+            break j;
+        };
+        match entry {
+            Entry::Skip(s) => {
+                if last.is_some() {
+                    skip += s;
+                }
+            }
+            Entry::Keep => keep = true,
+            Entry::NewPage => {
+                if last.is_some() || top > 0.0 {
+                    break j + 1;
+                }
+            }
+            Entry::Line(line, baseline_skip) => {
+                let baseline = match last {
+                    None => top + frame.top_skip.max(line.height),
+                    Some((b, d)) => {
+                        let gap = baseline_skip - d - line.height;
+                        b + skip
+                            + if gap >= 0.0 {
+                                *baseline_skip
+                            } else {
+                                d + LINE_SKIP + line.height
+                            }
+                    }
+                };
+                if last.is_some() && !keep {
+                    allowed = Some((j, counts(page, &pending, &bottom, &waiting.wide)));
+                }
+                keep = false;
+                // floats at the top of the column count as content, so
+                // a column they fill sends the line on to the next one
+                if (last.is_some() || top > 0.0) && baseline > room {
+                    let (at, [marks, floats, foot, wide]) =
+                        allowed.unwrap_or((j, counts(page, &pending, &bottom, &waiting.wide)));
+                    page.marks.truncate(marks);
+                    pending.truncate(floats);
+                    bottom.truncate(foot);
+                    waiting.wide.truncate(wide);
+                    break at;
+                }
+                place(page, frame, &line.marks, x, baseline);
+                last = Some((baseline, line.depth));
+                skip = 0.0;
+            }
+            Entry::Float(float, placement) => {
+                let (here, top_ok, foot) = match placement {
+                    Some(p) if p.here || p.top || p.bottom || p.page => {
+                        (p.here, p.top || p.page, p.bottom)
+                    }
+                    _ => (true, true, false),
+                };
+                let end = last.map_or(top, |(b, d)| b + d);
+                let sep = if last.is_some() { IN_TEXT_SEP } else { 0.0 };
+                // a float may go before the floats that wait for the
+                // next column only if none waits
+                let free = pending.is_empty();
+                // with no text in the column yet, here is the top
+                let now = here || (top_ok && last.is_none());
+                if free && now && end + sep + float.height <= room {
+                    place(page, frame, &float.marks, x, end + sep);
+                    // the float stands in for a line with no depth and
+                    // the separation below it
+                    last = Some((end + sep + float.height, 0.0));
+                    skip = IN_TEXT_SEP - LINE_SKIP;
+                } else if free && foot && end + float.height + TEXT_FLOAT_SEP <= room {
+                    room -= float.height + TEXT_FLOAT_SEP;
+                    bottom.push(float.clone());
+                } else {
+                    pending.push(float.clone());
+                }
+            }
+            Entry::Wide(float) => waiting.wide.push(float.clone()),
+        }
+        j += 1;
+    };
+    let mut y = room + TEXT_FLOAT_SEP;
+    for float in &bottom {
+        place(page, frame, &float.marks, x, y);
+        y += float.height + TEXT_FLOAT_SEP;
+    }
+    waiting.column = pending;
+    next
 }
 
 #[cfg(test)]
@@ -188,6 +242,8 @@ mod tests {
             top: 0.0,
             text_height: 550.0,
             top_skip: 10.0,
+            columns: 1,
+            column_step: 0.0,
         };
         let line = || {
             Entry::Line(

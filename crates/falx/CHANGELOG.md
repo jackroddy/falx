@@ -24,9 +24,27 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   and otherwise at the top of the next page. A float with no placement
   goes here if it fits. A float never goes before one that waits for
   the next page.
+- The `twocolumn` class option sets `Document::columns` to 2, and the
+  LaTeX writer writes it back. The text block is then the paper width
+  less 72pt on each side, in two columns with a 10pt gap. Layout fills
+  the left column, then the right. A float that does not fit waits for
+  the next column, and the widow and orphan rule holds in each column.
+  The columns do not stretch to the foot of the page, and the last page
+  is not balanced.
+- `figure*` and `table*` set `spanning` on `Block::Figure` and
+  `Block::Table`, and the writer writes them back. In two columns, they
+  and the `\maketitle` block span both columns at the top of a page.
+  The title stays on the page it starts, and a spanning float goes to
+  the top of the next page. In one column they are plain floats.
+- `doc::Width` has `Column` for `\columnwidth` and `Text` for
+  `\textwidth`. In two columns `\textwidth` is the whole text block,
+  and `\columnwidth` and `\linewidth` are a column. Inside a spanning
+  float `\linewidth` is the whole text block.
 
 ### Changed
 
+- The reader no longer reads `\textwidth` and `\columnwidth` as
+  `\linewidth`, and the LaTeX writer writes each back by its own name.
 - The LaTeX writer writes back a float's placement, or none, where it
   wrote `[t]` on every figure and table.
 - `cite::resolve` checks the characters of a cited entry and declares

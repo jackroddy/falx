@@ -7,6 +7,11 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- `falx render` breaks the lines of a justified paragraph inside English
+  words, with a hyphen.
+
 ### Changed
 
 - `falx render` sets the reference list with falx's own plain format

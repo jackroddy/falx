@@ -7,6 +7,14 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- A justified paragraph breaks lines at the hyphen points of English
+  words, which the `hypher` crate finds, and draws a hyphen at the
+  break. Every hyphen point costs the same. Ragged and centred lines,
+  typewriter text and words with a character other than a letter inside
+  them do not hyphenate.
+
 ### Changed
 
 - `cite::resolve` checks the characters of a cited entry and declares

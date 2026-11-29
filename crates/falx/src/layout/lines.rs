@@ -1,5 +1,5 @@
 //! Breaking a paragraph into lines by the method of Knuth and Plass,
-//! "Breaking Paragraphs into Lines" (1981), without hyphenation.
+//! "Breaking Paragraphs into Lines" (1981).
 
 /// One element of a paragraph as the line breaker sees it.
 #[derive(Clone, Copy, Debug, PartialEq)]

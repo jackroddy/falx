@@ -9,6 +9,7 @@ repository.workspace = true
 license.workspace = true
 
 [dependencies]
+hypher = { version = "0.1.8", default-features = false, features = ["alloc", "english"] }
 krilla = { version = "0.8.2", default-features = false, features = ["raster-images"] }
 rustybuzz = "0.20.1"
 self_cell = "1.3"

@@ -301,6 +301,20 @@ impl<'d> Writer<'d> {
             }
             Block::NewPage => out.push_str("\\newpage\n"),
             Block::ClearPage => out.push_str("\\clearpage\n"),
+            Block::SwitchColumns { columns, preface } => {
+                if *columns == 1 {
+                    // `\onecolumn` takes no preface, so the blocks
+                    // follow it
+                    out.push_str("\\onecolumn\n");
+                    self.blocks(preface, true, out);
+                } else if preface.is_empty() {
+                    out.push_str("\\twocolumn\n");
+                } else {
+                    out.push_str("\\twocolumn[\n");
+                    self.blocks(preface, true, out);
+                    out.push_str("]\n");
+                }
+            }
         }
     }
 
@@ -723,9 +737,10 @@ fn find_title(blocks: &[Block]) -> Option<&Block> {
     for block in blocks {
         let inner = match block {
             Block::Title { .. } => return Some(block),
-            Block::Abstract(inner) | Block::Quote(inner) | Block::Center(inner) => {
-                find_title(inner)
-            }
+            Block::Abstract(inner)
+            | Block::Quote(inner)
+            | Block::Center(inner)
+            | Block::SwitchColumns { preface: inner, .. } => find_title(inner),
             Block::List { items, .. } => items.iter().find_map(|i| find_title(&i.blocks)),
             _ => None,
         };
@@ -746,6 +761,7 @@ fn indents_after(block: &Block) -> bool {
             | Block::Bibliography { .. }
             | Block::NewPage
             | Block::ClearPage
+            | Block::SwitchColumns { .. }
     )
 }
 
@@ -1131,6 +1147,18 @@ mod tests {
         let tb = build(&source("{article}", "\\begin{figure}[tb]\\end{figure}"));
         let bt = build(&source("{article}", "\\begin{figure}[bt]\\end{figure}"));
         assert!(tb.same_as(&bt));
+    }
+
+    #[test]
+    fn column_switches_round_trip() {
+        let source = "\\documentclass{article}\n\\title{T}\n\\begin{document}\n\
+            \\twocolumn[\\maketitle\n\\noindent Across.\n\nIndented.]\nTwo.\n\
+            \\onecolumn\nOne.\n\\twocolumn\nTwo again.\n\\end{document}\n";
+        let tex = round_trip(&build(source));
+        assert!(tex.contains("\\title{T}\n"));
+        assert!(tex.contains("\\twocolumn[\n\\maketitle\nAcross.\n\nIndented.\n]\n\nTwo.\n"));
+        assert!(tex.contains("\\onecolumn\n\nOne.\n"));
+        assert!(tex.contains("\\twocolumn\n\nTwo again.\n"));
     }
 
     #[test]

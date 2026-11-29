@@ -114,6 +114,7 @@ fn normalise_blocks(blocks: &mut [Block]) {
                     .iter_mut()
                     .for_each(|item| normalise_inlines(&mut item.inlines));
             }
+            Block::SwitchColumns { preface, .. } => normalise_blocks(preface),
             Block::NewPage | Block::ClearPage => {}
         }
     }
@@ -197,6 +198,7 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
             | Block::Bibliography { .. }
             | Block::NewPage
             | Block::ClearPage => {}
+            Block::SwitchColumns { preface, .. } => for_each_cite(preface, f),
         }
     }
 }
@@ -246,6 +248,7 @@ fn collect_images<'d>(blocks: &'d [Block], found: &mut Vec<&'d Image>) {
             | Block::Bibliography { .. }
             | Block::NewPage
             | Block::ClearPage => {}
+            Block::SwitchColumns { preface, .. } => collect_images(preface, found),
         }
     }
 }
@@ -400,6 +403,12 @@ pub enum Block {
     NewPage,
     /// `\clearpage`: ends the page.
     ClearPage,
+    /// `\twocolumn` or `\onecolumn`: a new page in `columns` columns,
+    /// with `preface` across the top of it.
+    SwitchColumns {
+        columns: u8,
+        preface: Vec<Block>,
+    },
 }
 
 /// A box in a figure: a loose image or `tabular`, a `minipage`, or a
@@ -870,6 +879,8 @@ struct Builder {
     bibliography: bool,
     /// How deep the blocks being built are nested.
     depth: u32,
+    /// Whether the blocks being built are the preface of `\twocolumn`.
+    in_preface: bool,
     /// The number a `\label` takes: the section, equation or figure
     /// last numbered.
     current: String,
@@ -1141,6 +1152,7 @@ impl Builder {
             }
             "newpage" => return Ok(Some(Block::NewPage)),
             "clearpage" => return Ok(Some(Block::ClearPage)),
+            "onecolumn" | "twocolumn" => return self.switch_columns(c).map(Some),
             "bibliography" => return self.bibliography(c).map(Some),
             "documentclass"
             | "usepackage"
@@ -1179,6 +1191,28 @@ impl Builder {
             title,
             labels: Vec::new(),
         }))
+    }
+
+    fn switch_columns(&mut self, c: &Command<'_>) -> Result<Block, Error> {
+        if self.depth > 1 {
+            return Err(Error::new(
+                format!("`\\{}` goes at the top level of the document", c.name),
+                c.span.clone(),
+            ));
+        }
+        let preface = match c.args.first() {
+            Some(Some(Arg::Nodes(nodes, _))) => {
+                self.in_preface = true;
+                let preface = self.blocks(nodes, Style::default());
+                self.in_preface = false;
+                preface?
+            }
+            _ => Vec::new(),
+        };
+        Ok(Block::SwitchColumns {
+            columns: if c.name == "twocolumn" { 2 } else { 1 },
+            preface,
+        })
     }
 
     fn equation(&mut self, m: &Math<'_>, numbered: bool) -> Result<Block, Error> {
@@ -1271,6 +1305,12 @@ impl Builder {
             }
             Body::Nodes(nodes) => nodes,
         };
+        if self.in_preface && matches!(e.name, "figure" | "figure*" | "table" | "table*") {
+            return Err(Error::new(
+                format!("a `{}` cannot go in the preface of `\\twocolumn`", e.name),
+                e.span.clone(),
+            ));
+        }
         match e.name {
             "abstract" => Ok(Block::Abstract(self.blocks(nodes, style)?)),
             "center" => Ok(Block::Center(self.blocks(nodes, style)?)),
@@ -2059,6 +2099,7 @@ impl Builder {
                         self.resolve(&mut item.blocks)?;
                     }
                 }
+                Block::SwitchColumns { preface, .. } => self.resolve(preface)?,
                 Block::NewPage | Block::ClearPage => {}
             }
         }
@@ -3089,6 +3130,37 @@ mod tests {
         assert_eq!(
             error(&body("\\bibliographystyle{ieee}")),
             "1:58: falx knows the bibliography styles `plain`, `unsrt`, `plainnat` and `unsrtnat`, not `ieee`"
+        );
+    }
+
+    #[test]
+    fn twocolumn_and_onecolumn_switch_the_column_count() {
+        let d = doc("\\twocolumn[\\section{A}\nIn the preface.]\nB\n\\onecolumn\nC");
+        let Block::SwitchColumns { columns, preface } = &d.blocks[0] else {
+            panic!("{:?}", d.blocks[0]);
+        };
+        assert_eq!(*columns, 2);
+        assert!(matches!(preface[0], Block::Heading { .. }));
+        assert!(matches!(preface[1], Block::Paragraph { .. }));
+        assert!(matches!(d.blocks[1], Block::Paragraph { indent: true, .. }));
+        let Block::SwitchColumns { columns, preface } = &d.blocks[2] else {
+            panic!("{:?}", d.blocks[2]);
+        };
+        assert_eq!((*columns, preface.len()), (1, 0));
+    }
+
+    #[test]
+    fn a_column_switch_holds_no_float_and_sits_at_the_top_level() {
+        let source = |body: &str| {
+            format!("\\documentclass{{article}}\n\\begin{{document}}\n{body}\n\\end{{document}}\n")
+        };
+        assert_eq!(
+            error(&source("\\twocolumn[\\begin{figure}\\end{figure}]")),
+            "3:12: a `figure` cannot go in the preface of `\\twocolumn`"
+        );
+        assert_eq!(
+            error(&source("\\begin{quote}\\onecolumn\\end{quote}")),
+            "3:14: `\\onecolumn` goes at the top level of the document"
         );
     }
 

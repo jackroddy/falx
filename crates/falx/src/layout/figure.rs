@@ -242,8 +242,12 @@ pub(super) fn stack(entries: Vec<Entry>) -> (Vec<Mark>, f32) {
                 last = Some((baseline, line.depth));
                 skip = 0.0;
             }
-            Entry::Keep | Entry::Float(..) | Entry::Wide(_) | Entry::EndColumn | Entry::EndPage => {
-            }
+            Entry::Keep
+            | Entry::Float(..)
+            | Entry::Wide(_)
+            | Entry::EndColumn
+            | Entry::EndPage
+            | Entry::Columns(_) => {}
         }
     }
     (marks, last.map_or(0.0, |(b, d)| b + d))

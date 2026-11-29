@@ -1,6 +1,6 @@
 //! Cutting the vertical list into pages.
 
-use crate::layout::{Entry, Float, Mark, Page};
+use crate::layout::{COLUMN_GAP, Entry, Float, Mark, Page};
 
 /// Where the text block sits on the paper.
 pub struct Frame {
@@ -12,10 +12,9 @@ pub struct Frame {
     /// The distance from the top of the text block to the first
     /// baseline, at least.
     pub top_skip: f32,
-    /// The number of columns, 1 or 2.
+    /// The number of columns on the first page, 1 or 2.
     pub columns: u8,
-    /// The distance from the left edge of one column to the next.
-    pub column_step: f32,
+    pub text_width: f32,
 }
 
 // LaTeX's \lineskip, the gap between lines too tall for the
@@ -35,12 +34,23 @@ struct Waiting {
 /// Cut `entries` into pages. Each page fills its columns from left to
 /// right, below the spanning floats at its top. A spanning float goes
 /// at the top of the page where it stands if nothing is set there yet,
-/// and at the top of the next page otherwise.
+/// and at the top of the next page otherwise. `Entry::Columns` ends the
+/// page, and the floats that wait go on pages of their own before the
+/// column count changes.
 pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
     let mut pages = Vec::new();
     let mut waiting = Waiting::default();
+    let mut columns = frame.columns;
     let mut i = 0;
     while i < entries.len() || !waiting.column.is_empty() || !waiting.wide.is_empty() {
+        if waiting.column.is_empty()
+            && waiting.wide.is_empty()
+            && let Some(Entry::Columns(n)) = entries.get(i)
+        {
+            columns = *n;
+            i += 1;
+            continue;
+        }
         let mut page = Page {
             width: frame.width,
             height: frame.height,
@@ -64,8 +74,9 @@ pub fn cut(entries: Vec<Entry>, frame: Frame) -> Vec<Page> {
             top += float.height + TEXT_FLOAT_SEP;
         }
         waiting.wide.extend(wide);
-        for column in 0..frame.columns {
-            let x = f32::from(column) * frame.column_step;
+        let step = (frame.text_width + COLUMN_GAP) / f32::from(columns);
+        for column in 0..columns {
+            let x = f32::from(column) * step;
             let ended;
             (i, ended) = fill(&entries, i, &frame, x, top, &mut waiting, &mut page);
             if ended {
@@ -87,9 +98,9 @@ fn place(page: &mut Page, frame: &Frame, marks: &[Mark], x: f32, y: f32) {
 }
 
 /// Fill the column at `x`, below `top`, from entry `i`, and return the
-/// first entry it did not take, and whether an `EndPage` ended it. A column breaks before the first line
-/// that does not fit, or earlier when `Keep` ties that line to the ones
-/// before it. A float goes where it is if its placement allows `h` and
+/// first entry it did not take, and whether it ended the page. A column
+/// breaks before the first line that does not fit, or earlier when
+/// `Keep` ties that line to the ones before it. A float goes where it is if its placement allows `h` and
 /// it fits there, then at the foot of the column if it allows `b` and
 /// fits, and otherwise at the top of the next column. A float that
 /// allows `t` or `p` goes where it is while the column holds no text. A
@@ -143,6 +154,13 @@ fn fill(
                 }
             }
             Entry::Keep => keep = true,
+            // left for `cut`, which changes the count once no float
+            // waits, and the floats that wait fill the columns left
+            // on this page first
+            Entry::Columns(_) => {
+                ended = pending.is_empty();
+                break j;
+            }
             Entry::EndColumn | Entry::EndPage => {
                 if last.is_some() || top > 0.0 {
                     ended = matches!(entry, Entry::EndPage);
@@ -249,7 +267,7 @@ mod tests {
             text_height: 550.0,
             top_skip: 10.0,
             columns: 1,
-            column_step: 0.0,
+            text_width: 345.0,
         };
         let line = || {
             Entry::Line(

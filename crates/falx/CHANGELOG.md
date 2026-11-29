@@ -47,6 +47,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `image::Format` has a `Pdf` variant.
 - `render::raster` draws a PDF figure as a grey box of the figure's
   size.
+- `\twocolumn[...]` and `\onecolumn` read as `Block::SwitchColumns`,
+  and the LaTeX writer writes them back. Each starts a new page in the
+  other column count. The text block keeps its width, and the columns
+  split it. The optional argument of `\twocolumn` is set across the
+  text block at the top of that page and may not hold a float. Floats
+  that wait go out first, in the columns left on the current page and
+  then on pages of their own.
 
 ### Changed
 

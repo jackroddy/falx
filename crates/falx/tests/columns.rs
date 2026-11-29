@@ -162,3 +162,86 @@ fn both_page_breaks_end_the_page_in_one_column() {
         assert_eq!(find(&pages, "w-b").0, 1);
     }
 }
+
+// in one column the text block is 345pt wide from x = 133.5, so after
+// `\twocolumn` each column is 167.5pt and the right one starts at 311
+const ONE_LEFT: f32 = 133.5;
+const SPLIT_RIGHT: f32 = 311.0;
+
+#[test]
+fn twocolumn_starts_a_page_in_two_columns_with_the_preface_across() {
+    let body = format!(
+        "w-a\n\n\\twocolumn[\\noindent w-preface {}]\n\n{}",
+        paragraphs(1),
+        paragraphs(8).replace("w0 ", "w-first ")
+    );
+    let pages = typeset("", &body);
+    assert_eq!(find(&pages, "w-a").0, 0);
+    let (page, x, preface) = find(&pages, "w-preface");
+    assert_eq!((page, x), (1, ONE_LEFT));
+    // the preface runs across the whole 345pt text block
+    let widest = pages[1]
+        .marks
+        .iter()
+        .filter(|m| m.y < preface + 1.0)
+        .map(|m| m.x)
+        .fold(0.0, f32::max);
+    assert!(widest > SPLIT_RIGHT, "{widest}");
+    let (page, x, y) = find(&pages, "w-first");
+    assert_eq!((page, x), (1, ONE_LEFT + 15.0));
+    assert!(y > preface + 20.0);
+    let right = pages[1]
+        .marks
+        .iter()
+        .any(|m| m.x >= SPLIT_RIGHT && m.y < y + 12.0);
+    assert!(right, "no text in the right column beside the first line");
+}
+
+#[test]
+fn onecolumn_starts_a_page_in_one_column() {
+    let body = format!("w-a\n\n\\onecolumn\n\n\\noindent w-b {}", paragraphs(1));
+    let pages = typeset("twocolumn", &body);
+    assert_eq!(find(&pages, "w-a").0, 0);
+    let (page, x, y) = find(&pages, "w-b");
+    assert_eq!((page, x), (1, 72.0));
+    // the first line runs past the left column into the right one
+    let end = pages[1]
+        .marks
+        .iter()
+        .filter(|m| (m.y - y).abs() < 1e-3)
+        .map(|m| m.x)
+        .fold(0.0, f32::max);
+    assert!(end > RIGHT, "{end}");
+}
+
+#[test]
+fn floats_that_wait_go_out_before_the_column_count_changes() {
+    let body = "w-a\n\n\\begin{figure}[t]\\includegraphics[width=\\linewidth]{a.png}\\end{figure}\n\n\
+                \\onecolumn\n\nw-b";
+    let pages = typeset("twocolumn", body);
+    // the figure waits for the right column of the first page
+    let found = images(&pages);
+    assert_eq!((found[0].0, found[0].1), (0, RIGHT));
+    assert_eq!(find(&pages, "w-b").0, 1);
+
+    let mut body = String::from("w-a\n\n");
+    for _ in 0..5 {
+        body.push_str(
+            "\\begin{figure}[t]\\includegraphics[width=\\linewidth]{a.png}\\end{figure}\n",
+        );
+    }
+    body.push_str("\\onecolumn\n\nw-b");
+    let pages = typeset("twocolumn", &body);
+    // three fill the right column, and the rest get a page of their own
+    let pages_of: Vec<usize> = images(&pages).iter().map(|f| f.0).collect();
+    assert_eq!(pages_of, [0, 0, 0, 1, 1]);
+    assert_eq!(find(&pages, "w-b").0, 2);
+}
+
+#[test]
+fn a_switch_at_the_top_of_a_page_adds_no_page() {
+    let pages = typeset("", "\\twocolumn\n\nw-a\n\n\\clearpage\n\\onecolumn\n\nw-b");
+    assert_eq!(find(&pages, "w-a").0, 0);
+    assert_eq!(find(&pages, "w-b").0, 1);
+    assert_eq!(pages.len(), 2);
+}

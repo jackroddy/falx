@@ -123,6 +123,8 @@ enum Entry {
     EndColumn,
     /// Ends the page.
     EndPage,
+    /// Ends the page, and sets the pages after it in this many columns.
+    Columns(u8),
 }
 
 /// A figure: marks relative to its top-left corner at the left edge of
@@ -148,6 +150,17 @@ struct Widths {
 }
 
 impl Widths {
+    /// The text block `text` wide, split into `columns` columns.
+    fn split(text: f32, columns: u8) -> Widths {
+        let n = f32::from(columns);
+        let column = (text - (n - 1.0) * COLUMN_GAP) / n;
+        Widths {
+            line: column,
+            column,
+            text,
+        }
+    }
+
     fn at_line(self, line: f32) -> Widths {
         Widths { line, ..self }
     }
@@ -224,35 +237,28 @@ pub fn layout_with_warnings(
 ) -> Result<(Vec<Page>, Vec<Warning>), Error> {
     let sizes = Sizes::new(document.size);
     let (width, height) = document.paper.size();
-    let two_columns = document.columns == 2;
-    let widths = if two_columns {
-        let text = width - 2.0 * TWO_COLUMN_MARGIN;
-        let column = (text - COLUMN_GAP) / 2.0;
-        Widths {
-            line: column,
-            column,
-            text,
-        }
+    let text = if document.columns == 2 {
+        width - 2.0 * TWO_COLUMN_MARGIN
     } else {
-        Widths {
-            line: sizes.text_width,
-            column: sizes.text_width,
-            text: sizes.text_width,
-        }
+        sizes.text_width
     };
     let mut setter = Setter {
         fonts,
         images,
         sizes,
-        widths,
-        two_columns,
+        widths: Widths::split(text, document.columns),
+        two_columns: document.columns == 2,
         entries: Vec::new(),
         align: Align::Justify,
         lists: 0,
         warnings: Vec::new(),
     };
-    setter.blocks(&document.blocks, 0.0, widths.column, sizes.normal)?;
-    let left = (width - widths.text) / 2.0;
+    for block in &document.blocks {
+        // `\twocolumn` and `\onecolumn` change the column width for
+        // the blocks after them
+        setter.block(block, 0.0, setter.widths.column, sizes.normal)?;
+    }
+    let left = (width - text) / 2.0;
     let top = (height - sizes.text_height) / 2.0;
     let mut pages = pages::cut(
         setter.entries,
@@ -264,7 +270,7 @@ pub fn layout_with_warnings(
             text_height: sizes.text_height,
             top_skip: sizes.normal,
             columns: document.columns,
-            column_step: widths.column + COLUMN_GAP,
+            text_width: text,
         },
     );
     for (number, page) in pages.iter_mut().enumerate() {
@@ -290,9 +296,9 @@ struct Setter<'a> {
     fonts: &'a Fonts,
     images: &'a HashMap<String, Image>,
     sizes: Sizes,
-    /// The document's column and text widths. `line` is the column.
+    /// The current column and text widths. `line` is the column.
     widths: Widths,
-    /// True when the document is set in two columns, where the title
+    /// True while the blocks are set in two columns, where the title
     /// and spanning floats go across both.
     two_columns: bool,
     entries: Vec<Entry>,
@@ -463,6 +469,20 @@ impl Setter<'_> {
             }
             Block::NewPage => self.entries.push(Entry::EndColumn),
             Block::ClearPage => self.entries.push(Entry::EndPage),
+            Block::SwitchColumns { columns, preface } => {
+                self.entries.push(Entry::Columns(*columns));
+                let text = self.widths.text;
+                let column = std::mem::take(&mut self.entries);
+                self.two_columns = false;
+                self.widths = Widths::split(text, 1);
+                self.blocks(preface, 0.0, text, size)?;
+                let (marks, height) = figure::stack(std::mem::replace(&mut self.entries, column));
+                if !marks.is_empty() {
+                    self.entries.push(Entry::Wide(Float { height, marks }));
+                }
+                self.two_columns = *columns == 2;
+                self.widths = Widths::split(text, *columns);
+            }
         }
         Ok(())
     }

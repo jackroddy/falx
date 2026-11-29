@@ -19,6 +19,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   columns, with the title, `figure*` and `table*` across both.
 - `falx render` embeds a PDF figure in PDF output. PNG output draws it
   as a grey box of the figure's size.
+- `falx render` starts a new page in two columns at `\twocolumn` and in
+  one at `\onecolumn`, with the optional argument of `\twocolumn`
+  across the top.
 
 ### Changed
 

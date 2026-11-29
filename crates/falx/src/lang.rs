@@ -237,6 +237,8 @@ pub const COMMANDS: &[Signature] = &[
     sig("par", &[], false),
     sig("newpage", &[], false),
     sig("clearpage", &[], false),
+    sig("onecolumn", &[], false),
+    sig("twocolumn", &[Optional], false),
     sig("hfill", &[], false),
     sig("hspace", &[RequiredRaw], false),
     sig("quad", &[], false),

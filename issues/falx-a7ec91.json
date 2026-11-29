@@ -1,0 +1,28 @@
+{
+  "id": "falx-a7ec91",
+  "title": "A hyphen right after a hyphen costs nothing extra",
+  "body": "Since commit fbcc5a4 each hyphen point is a break of fixed cost 50 in `layout/lines.rs`. Nothing discourages consecutive hyphenated lines, and `examples/hyphenation.falx` breaks three lines in a row at hyphens. Jack chose on 2026-11-28 to add a small fixed cost for a line that ends at a hyphen right after one that did.",
+  "type": "feature",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": "falx-06ec21",
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-29T03:26:41.130060832Z",
+  "updated_at": "2026-11-29T03:26:41.130060832Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "12ce356",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

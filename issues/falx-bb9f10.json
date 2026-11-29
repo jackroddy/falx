@@ -1,0 +1,28 @@
+{
+  "id": "falx-bb9f10",
+  "title": "The falx CLI writes PDFs in the palette from falx.toml",
+  "body": "`render::pdf` writes every page black on white. `render::raster` fills the page with `Color::WHITE` before it draws the marks, and layout gives text and rules `Colour::BLACK`.\n\nJack chose to give `falx-gui` a palette first. A `Palette` value in the library holds two colours, `paper` for the page and `ink` for text and rules the author left uncoloured. `falx-gui` reads it from `falx.toml` in `$XDG_CONFIG_HOME/falx/`, or in `~/.config/falx/` when that variable is unset. Text set with `\\textcolor` or `\\color` keeps the author's colour, so `doc::Style` and `Mark` carry `Option<Colour>`, where `None` means ink. The PDFs that `falx-cli` writes stay black on white.\n\n## Proposal\n\n`falx-cli` reads the same `falx.toml` and passes its `Palette` to `render::pdf`. When `paper` is not white, `render::pdf` fills each page with it before drawing the marks.\n\n## Open\n\n- Does the CLI use the palette by default, or only when a flag asks for it? A PDF someone prints or sends on should probably stay black on white.\n- Both programs parse the same file. The parser can go in the library as a function from `&str` to `Palette`, or each program can keep its own copy.",
+  "type": "feature",
+  "status": "open",
+  "priority": 3,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-29T23:49:39.582393192Z",
+  "updated_at": "2026-11-29T23:49:39.582393192Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "9242659",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

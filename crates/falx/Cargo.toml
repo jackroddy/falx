@@ -1,6 +1,6 @@
 [package]
 name = "falx"
-version = "0.2.0"
+version = "0.3.0"
 description = "falx is almost latex: typesets documents written in a LaTeX inspired syntax"
 readme = "../../README.md"
 edition.workspace = true

@@ -7,11 +7,19 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-28
+
 ### Added
 
 - The viewer opens a document with a PDF figure and shows the figure as
   a grey box of its size. The page itself shows only in the PDF that
   `falx render` writes.
+
+### Changed
+
+- The viewer renders with `falx` 0.3.0, so documents show hyphenation,
+  floats by their placement, two columns, column switches and
+  `multicols`.
 
 ## [0.2.0] - 2026-11-28
 

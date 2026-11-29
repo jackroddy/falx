@@ -453,7 +453,7 @@ dependencies = [
 
 [[package]]
 name = "falx"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "hypher",
  "krilla",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "falx-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -476,7 +476,7 @@ dependencies = [
 
 [[package]]
 name = "falx-gui"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "clap",
  "falx",

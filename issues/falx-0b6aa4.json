@@ -1,0 +1,28 @@
+{
+  "id": "falx-0b6aa4",
+  "title": "Release falx 0.3.0, falx-cli 0.3.0 and falx-gui 0.2.1",
+  "body": "Jack approved on 2026-11-28 a release of what landed on `dev` since 0.2.0: the rendering non-goal, the simpler reference list, hyphenation, widows and orphans, floats by placement, two columns, column switching, `multicols` and PDF figures. `falx` and `falx-cli` take 0.3.0 for breaking changes, `falx-gui` 0.2.1. As for 0.2.0, `dev` merges into `main` in a separate worktree, the tags go on the merge, and Jack pushes with `scripts/push-release` and publishes.",
+  "type": "task",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-29T04:05:11.834124146Z",
+  "updated_at": "2026-11-29T04:05:11.834124146Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "164c240",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

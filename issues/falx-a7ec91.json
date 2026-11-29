@@ -3,20 +3,20 @@
   "title": "A hyphen right after a hyphen costs nothing extra",
   "body": "Since commit fbcc5a4 each hyphen point is a break of fixed cost 50 in `layout/lines.rs`. Nothing discourages consecutive hyphenated lines, and `examples/hyphenation.falx` breaks three lines in a row at hyphens. Jack chose on 2026-11-28 to add a small fixed cost for a line that ends at a hyphen right after one that did.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 2,
   "labels": [],
   "parent": "falx-06ec21",
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/1b37c524",
-  "lease_expires": "2026-11-29T03:42:57.8216579Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-29T03:26:41.130060832Z",
-  "updated_at": "2026-11-29T03:29:40.976317648Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-29T03:37:47.648592566Z",
+  "closed_at": "2026-11-29T03:37:47.648592566Z",
+  "close_reason": "Jack dropped it on 2026-11-28. A small cost cannot change the result, as the note above records, and each fix that could goes beyond a simple line breaker. Three hyphens in a row is rare.",
+  "resolution": "dropped",
   "notes": [
     {
       "id": "2754a356",
@@ -32,6 +32,9 @@
       "commit": "12ce356",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "be35bab",
+      "branch": "dev"
+    }
   }
 }

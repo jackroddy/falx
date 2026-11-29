@@ -91,6 +91,51 @@ mod tests {
         assert!(image);
     }
 
+    /// A page holding one figure of the first page of `falx-page.pdf`.
+    fn pdf_figure() -> (Vec<Page>, Fonts, HashMap<String, Image>) {
+        let source = "\\documentclass{article}\n\\usepackage{graphicx}\n\\begin{document}\n\
+                      \\begin{figure}\\includegraphics[width=4cm]{p.pdf}\\end{figure}\n\
+                      \\end{document}\n";
+        let document = crate::doc::build(source, "today").unwrap();
+        let fonts = Fonts::embedded();
+        let data = include_bytes!("../../../../examples/falx-page.pdf").to_vec();
+        let images = HashMap::from([("p.pdf".to_string(), Image::new(data).unwrap())]);
+        let pages = layout::layout(&document, &fonts, &images).unwrap();
+        (pages, fonts, images)
+    }
+
+    #[test]
+    fn a_pdf_figure_is_a_form_on_its_page() {
+        let (pages, fonts, images) = pdf_figure();
+        let bytes = pdf(&pages, &fonts, &images).unwrap();
+        let doc = lopdf::Document::load_mem(&bytes).unwrap();
+        assert_eq!(doc.get_pages().len(), 1);
+        let page = doc.get_dictionary(doc.get_pages()[&1]).unwrap();
+        let resources = doc.get_dict_in_dict(page, b"Resources").unwrap();
+        let xobjects = doc.get_dict_in_dict(resources, b"XObject").unwrap();
+        let form = xobjects.iter().any(|(_, object)| {
+            let id = object.as_reference().unwrap();
+            let stream = doc.get_object(id).unwrap().as_stream().unwrap();
+            stream.dict.get(b"Subtype").is_ok_and(|t| name(t) == "Form")
+        });
+        assert!(form, "{xobjects:?}");
+    }
+
+    #[test]
+    fn a_raster_draws_a_pdf_figure_as_a_grey_box() {
+        let (pages, fonts, images) = pdf_figure();
+        let r = raster(&pages[0], &fonts, &images, 1.0);
+        let grey = r
+            .rgba
+            .chunks(4)
+            .filter(|p| p == &[0xd0, 0xd0, 0xd0, 255])
+            .count();
+
+        // 4cm wide at the page's 612 by 792, a pixel to the point
+        let (width, height) = (4.0 * 72.0 / 2.54, 4.0 * 72.0 / 2.54 * 792.0 / 612.0);
+        assert!(grey as f32 > 0.9 * width * height, "{grey}");
+    }
+
     #[test]
     fn a_missing_image_is_an_error() {
         let (pages, fonts, _) = paper();

@@ -40,6 +40,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   `\textwidth`. In two columns `\textwidth` is the whole text block,
   and `\columnwidth` and `\linewidth` are a column. Inside a spanning
   float `\linewidth` is the whole text block.
+- A figure can embed a PDF file. falx sets its first page at the size
+  of the page's crop box, with width and height swapped when `/Rotate`
+  turns the page a quarter turn. `render::pdf` embeds the page as a form
+  XObject, so its text and curves stay vectors.
+  `image::Format` has a `Pdf` variant.
+- `render::raster` draws a PDF figure as a grey box of the figure's
+  size.
 
 ### Changed
 

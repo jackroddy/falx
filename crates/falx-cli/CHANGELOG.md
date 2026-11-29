@@ -17,6 +17,8 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   and `p` of its placement argument.
 - `falx render` sets a document with the `twocolumn` class option in two
   columns, with the title, `figure*` and `table*` across both.
+- `falx render` embeds a PDF figure in PDF output. PNG output draws it
+  as a grey box of the figure's size.
 
 ### Changed
 

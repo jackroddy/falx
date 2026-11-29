@@ -6,7 +6,7 @@ use tiny_skia::{
 use ttf_parser::OutlineBuilder;
 
 use crate::fonts::{Face, Fonts};
-use crate::image::Image;
+use crate::image::{Format, Image};
 use crate::layout::{Kind, Page};
 
 /// A page drawn to pixels.
@@ -31,7 +31,8 @@ impl Raster {
 }
 
 /// The page drawn on white, `scale` pixels to the point. A mark whose
-/// image is not in `images` or cannot be decoded is left out.
+/// image is not in `images` or cannot be decoded is left out, and a PDF
+/// image is a grey box.
 pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale: f32) -> Raster {
     let width = (page.width * scale).ceil().max(1.0) as u32;
     let height = (page.height * scale).ceil().max(1.0) as u32;
@@ -87,7 +88,18 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
                 height,
                 path,
             } => {
-                let Some(pixels) = images.get(path).and_then(Image::pixels) else {
+                let Some(image) = images.get(path) else {
+                    continue;
+                };
+                if image.format == Format::Pdf {
+                    let rect = Rect::from_xywh(x * scale, y * scale, width * scale, height * scale);
+                    if let Some(rect) = rect {
+                        paint.set_color_rgba8(PLACEHOLDER, PLACEHOLDER, PLACEHOLDER, 255);
+                        pixmap.fill_rect(rect, &paint, Transform::identity(), None);
+                    }
+                    continue;
+                }
+                let Some(pixels) = image.pixels() else {
                     continue;
                 };
                 let place = Transform::from_row(
@@ -112,6 +124,9 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
         rgba: pixmap.take(),
     }
 }
+
+/// The grey of the box drawn in place of a PDF image.
+const PLACEHOLDER: u8 = 0xd0;
 
 /// Steps to a pixel at which a glyph image is drawn, across and down.
 const STEPS: f32 = 4.0;

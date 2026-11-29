@@ -7,6 +7,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- The viewer opens a document with a PDF figure and shows the figure as
+  a grey box of its size. The page itself shows only in the PDF that
+  `falx render` writes.
+
 ## [0.2.0] - 2026-11-28
 
 ### Added

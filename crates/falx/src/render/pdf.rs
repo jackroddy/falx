@@ -9,6 +9,7 @@ use krilla::image::Image as PdfImage;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule};
+use krilla::pdf::{Pdf, PdfDocument};
 use krilla::surface::Surface;
 use krilla::text::{Font as PdfFont, GlyphId, KrillaGlyph};
 
@@ -56,7 +57,7 @@ struct Drawing<'a> {
     fonts: &'a Fonts,
     images: &'a HashMap<String, Image>,
     pdf_fonts: HashMap<Face, PdfFont>,
-    pdf_images: HashMap<&'a str, PdfImage>,
+    pdf_images: HashMap<&'a str, Embed>,
 
     /// The character each glyph of a face sets, from its cmap, for the
     /// glyphs of formulas, which carry no text of their own.
@@ -96,10 +97,13 @@ impl<'a> Drawing<'a> {
                 height,
                 path,
             } => {
-                let image = self.image(path)?;
+                let embed = self.image(path)?;
                 let size = Size::from_wh(*width, *height).ok_or("an image has no size")?;
                 surface.push_transform(&Transform::from_translate(*x, *y));
-                surface.draw_image(image, size);
+                match embed {
+                    Embed::Image(image) => surface.draw_image(image, size),
+                    Embed::Page(document) => surface.draw_pdf_page(&document, size, 0),
+                }
                 surface.pop();
             }
         }
@@ -174,7 +178,7 @@ impl<'a> Drawing<'a> {
         Ok(font)
     }
 
-    fn image(&mut self, path: &'a str) -> Result<PdfImage, String> {
+    fn image(&mut self, path: &'a str) -> Result<Embed, String> {
         if let Some(image) = self.pdf_images.get(path) {
             return Ok(image.clone());
         }
@@ -183,13 +187,16 @@ impl<'a> Drawing<'a> {
             .get(path)
             .ok_or(format!("no image for `{path}`"))?;
         let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(source.data.clone());
-        let image = match source.format {
-            Format::Png => PdfImage::from_png(data.into(), true),
-            Format::Jpeg => PdfImage::from_jpeg(data.into(), true),
+        let embed = match source.format {
+            Format::Png => PdfImage::from_png(data.into(), true).map(Embed::Image),
+            Format::Jpeg => PdfImage::from_jpeg(data.into(), true).map(Embed::Image),
+            Format::Pdf => Pdf::new(Arc::new(source.data.clone()))
+                .map(|pdf| Embed::Page(PdfDocument::new(Arc::new(pdf))))
+                .map_err(|_| "a damaged PDF file".to_string()),
         }
         .map_err(|e| format!("cannot embed `{path}`: {e}"))?;
-        self.pdf_images.insert(path, image.clone());
-        Ok(image)
+        self.pdf_images.insert(path, embed.clone());
+        Ok(embed)
     }
 
     /// The character glyph `id` of `face` sets, when its cmap maps one
@@ -212,6 +219,13 @@ impl<'a> Drawing<'a> {
         });
         map.get(&id).copied()
     }
+}
+
+/// An image as krilla draws it: pixels, or a page of another PDF.
+#[derive(Clone)]
+enum Embed {
+    Image(PdfImage),
+    Page(PdfDocument),
 }
 
 fn fill(colour: Colour) -> Fill {

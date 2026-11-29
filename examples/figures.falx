@@ -92,4 +92,15 @@ A \texttt{minipage} holds a table, and the figure puts it next to an image.
 Space in a line of text takes \texttt{\textbackslash hspace}: a gap of 2em\hspace{2em}and
 one of 10mm\hspace{10mm}sit in this sentence.
 
+\section{A PDF figure}
+Figure~\ref{fig:pdf} embeds the first page of a PDF that falx wrote. The page
+goes into the output as vector drawing, so its text stays sharp at any zoom.
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.5\linewidth]{falx-page.pdf}
+  \caption{A page of falx output, set as a figure.}
+  \label{fig:pdf}
+\end{figure}
+
 \end{document}

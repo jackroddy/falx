@@ -7,6 +7,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- A source may leave out `\documentclass` and `\begin{document}`.
+  Without `\documentclass`, falx sets an article at 10pt on letter
+  paper in one column. Without `\begin{document}`, the body starts at
+  the first text or command that the preamble does not take.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

@@ -824,7 +824,8 @@ const PACKAGES: &[(&str, &[&str])] = &[
 ];
 
 /// Build the document from its source. `today` is the text `\today`
-/// and a missing `\date` print.
+/// and a missing `\date` print. The source may leave out
+/// `\documentclass` and `\begin{document}`.
 pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let nodes = lang::parse(source)?;
     let mut builder = Builder {
@@ -837,17 +838,16 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
         columns: 1,
         blocks: Vec::new(),
     };
-    let mut body = None;
-    let mut class = false;
-    for node in &nodes {
+    let mut body: Option<&[Node<'_>]> = None;
+    let mut preamble = false;
+    for (n, node) in nodes.iter().enumerate() {
         match node {
-            Node::Space(_) | Node::Par(_) => {}
+            Node::Space(_) | Node::Par(_) => continue,
             Node::Command(c) if c.name == "documentclass" => {
+                if preamble {
+                    return Err(Error::new("`\\documentclass` must come first", node.span()));
+                }
                 builder.class(c, &mut document)?;
-                class = true;
-            }
-            node if !class => {
-                return Err(Error::new("`\\documentclass` must come first", node.span()));
             }
             Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
             Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
@@ -856,32 +856,32 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
             Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
                 builder.meta(c)?;
             }
-            Node::Environment(e) if e.name == "document" && body.is_none() => body = Some(e),
-            node => {
-                return Err(Error::new(
-                    "only `\\documentclass`, `\\usepackage`, `\\bibliographystyle`, `\\definecolor`, \
-                     `\\DeclareUnicodeCharacter`, `\\title`, \
-                     `\\author` and `\\date` may come before `\\begin{document}`",
-                    node.span(),
-                ));
+            Node::Environment(e) if e.name == "document" => {
+                let Body::Nodes(inner) = &e.body else {
+                    unreachable!("document is a text environment")
+                };
+                if let Some(node) = nodes[n + 1..]
+                    .iter()
+                    .find(|node| !matches!(node, Node::Space(_) | Node::Par(_)))
+                {
+                    return Err(Error::new(
+                        "nothing may come after `\\end{document}`",
+                        node.span(),
+                    ));
+                }
+                body = Some(inner);
+                break;
+            }
+            // a source without `\begin{document}` starts its body
+            // at the first node the preamble does not take
+            _ => {
+                body = Some(&nodes[n..]);
+                break;
             }
         }
+        preamble = true;
     }
-    if !class {
-        return Err(Error::new(
-            "a document starts with `\\documentclass{article}`",
-            0..0,
-        ));
-    }
-    let Some(body) = body else {
-        return Err(Error::new(
-            "the document has no `\\begin{document}`",
-            source.len()..source.len(),
-        ));
-    };
-    let Body::Nodes(nodes) = &body.body else {
-        unreachable!("document is a text environment")
-    };
+    let nodes = body.unwrap_or_default();
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
     Ok(document)
@@ -1204,7 +1204,7 @@ impl Builder {
             | "author"
             | "date" => {
                 return Err(Error::new(
-                    format!("`\\{}` belongs before `\\begin{{document}}`", c.name),
+                    format!("`\\{}` belongs before the document's text", c.name),
                     c.span.clone(),
                 ));
             }
@@ -3186,7 +3186,7 @@ mod tests {
                 "\\documentclass{article}\\begin{document}\n\
                  \\DeclareUnicodeCharacter{03B1}{\\ensuremath{\\upalpha}}\\end{document}"
             ),
-            "2:1: `\\DeclareUnicodeCharacter` belongs before `\\begin{document}`"
+            "2:1: `\\DeclareUnicodeCharacter` belongs before the document's text"
         );
     }
 
@@ -3739,11 +3739,37 @@ mod tests {
         );
     }
 
+    fn bare(source: &str) -> Document {
+        build(source, "1 January 2026").unwrap_or_else(|e| panic!("{}", e.display(source)))
+    }
+
+    #[test]
+    fn boilerplate_is_optional() {
+        let body = "\\section{A}\nText $x$.\n";
+        assert!(bare(body).same_as(&doc(body)));
+        let preamble = "\\title{T}\n\\begin{document}\n\\maketitle\nText.\n\\end{document}\n";
+        let class = format!("\\documentclass{{article}}\n{preamble}");
+        assert!(bare(preamble).same_as(&bare(&class)));
+        let implicit = "\\title{T}\n\\maketitle\nText.\n";
+        assert!(bare(implicit).same_as(&bare(&class)));
+        let options = bare("\\documentclass[12pt,a4paper]{article}\nText.\n");
+        assert_eq!((options.size, options.paper), (12.0, Paper::A4));
+        assert!(bare("").blocks.is_empty());
+    }
+
     #[test]
     fn errors() {
         assert_eq!(
-            error("\\begin{document}\\end{document}"),
-            "1:1: `\\documentclass` must come first"
+            error("\\usepackage{url}\n\\documentclass{article}"),
+            "2:1: `\\documentclass` must come first"
+        );
+        assert_eq!(
+            error("Text.\n\\title{T}"),
+            "2:1: `\\title` belongs before the document's text"
+        );
+        assert_eq!(
+            error("\\begin{document}\\end{document}\nText."),
+            "2:1: nothing may come after `\\end{document}`"
         );
         assert_eq!(
             error("\\documentclass{book}"),

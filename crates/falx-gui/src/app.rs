@@ -417,13 +417,27 @@ impl App {
                 ..fill
             };
             ui.group(body, |ui| {
-                if self.sidebar {
-                    jump = self.sidebar(ui);
-                    ui.separator();
-                }
                 let doc = &mut self.docs[self.active];
                 let (loaded, highlight) = (doc.loaded.as_ref(), doc.highlight);
                 clicked = doc.pages.show(ui, &mut self.pane, loaded, highlight);
+                if self.sidebar {
+                    let over = Spec {
+                        id: ui.id("sidebar-over"),
+                        flow: Flow::Row,
+                        height: Length::Fill(1),
+                        float: Some(Point { x: 0, y: 0 }),
+                        look: Look {
+                            fill: Some(ui.palette().background),
+                            ..Look::default()
+                        },
+                        click: true,
+                        ..Spec::default()
+                    };
+                    ui.group(over, |ui| {
+                        jump = self.sidebar(ui);
+                        ui.separator();
+                    });
+                }
             });
             self.banner(ui);
         });
@@ -539,6 +553,29 @@ impl App {
     /// mark that asks to close it, and the file's path in a tooltip. A
     /// click on a tab shows its document. The blank document has no tab.
     fn tabs(&mut self, ui: &mut Ui) {
+        let bar = Spec {
+            flow: Flow::Row,
+            width: Length::Fill(1),
+            ..Spec::default()
+        };
+        ui.group(bar, |ui| {
+            // a tab laid out in a clipped box of no width:
+            // it draws nothing and takes no click, but holds the bar
+            // at a tab's height with no tab open, so the pages stay
+            // put when the first one opens
+            let hidden = Spec {
+                width: Length::Px(0),
+                clip: true,
+                ..Spec::default()
+            };
+            ui.group(hidden, |ui| {
+                ui.tabs(ui.id("tab-height"), &[""], &mut 0, true);
+            });
+            self.tab_strip(ui);
+        });
+    }
+
+    fn tab_strip(&mut self, ui: &mut Ui) {
         let open: Vec<usize> = (0..self.docs.len())
             .filter(|&i| !self.docs[i].blank)
             .collect();

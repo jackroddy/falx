@@ -40,10 +40,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 - `:FalxView` in another buffer opens that buffer in a tab of its own.
   The viewer used to replace the document it showed.
-
 - The error strip floats over the bottom of the window, so nothing
   moves when it appears or goes. It used to sit above the toolbar and
   push the toolbar, sidebar and pages down.
+- The pages sidebar floats over the left edge of the pages. Opening it
+  used to push the pages right and, at fit width, scale them down.
+- The tab bar keeps its height while no document is open, so the first
+  tab no longer pushes the pages down.
 
 ## [0.2.1] - 2026-11-28
 

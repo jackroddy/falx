@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-28T09:18:32.302999724Z",
-  "updated_at": "2026-11-28T09:18:32.302999724Z",
+  "updated_at": "2026-11-30T20:01:21.434684386Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "c59bdee0",
+      "at": "2026-11-30T20:01:21.434683666Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "The constants decision on `falx-e243c9` settled one piece of falx syntax early. A constant is defined on its own line before the body as `const name = value`, and today's LaTeX-inspired reader accepts it, so constants did not wait for this decision. A falx writer will need to write that form. Its notes record why.",
+      "commit": "9b84a09",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "e0d3800",

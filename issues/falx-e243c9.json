@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T00:50:49.936278392Z",
-  "updated_at": "2026-11-30T01:04:10.393930063Z",
+  "updated_at": "2026-11-30T01:05:09.231999173Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -47,6 +47,14 @@
       "at": "2026-11-30T01:04:10.393929263Z",
       "author": "Jack Roddy/da8619f3",
       "text": "How `doc::Document` holds constants, decided by Jack on 2026-11-29. The reader keeps each constant. It does not expand it.\n\n- `Document` gains `constants`, each a name and its value source, in definition order. The LaTeX writer writes each one as `\\newcommand{\\name}{value}` in the preamble.\n- A use in text becomes a new `Inline::Constant` holding the name, the inlines `doc` read from the value at that use, and the use's span. Layout sets the inlines. The LaTeX writer writes `\\name`, or `\\name{}` where a space follows.\n- A use in math stays in `Formula::source` as written. The math parser takes the table of constants, names and source text only, and reads a value in place when it meets its name. `math` still knows nothing about documents. The writer already writes a formula's source unchanged.\n- Text a constant produced maps to the use for click-to-source, not to the definition.\n\nRejected: `doc` rewriting each formula's source with the values filled in. That breaks the byte offsets that errors and click-to-source use, and the writer would write the expanded math back out.",
+      "commit": "8f2f8ac",
+      "branch": "dev"
+    },
+    {
+      "id": "ac2714f6",
+      "at": "2026-11-30T01:05:09.231998483Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "`Document::same_as` and constants, decided by Jack on 2026-11-29. Constants are part of the document.\n\n- Two documents match only when they define the same constants, with the same names and values in the same order, and use them in the same places.\n- A use of `\\tool` and `nail` written out are different documents, though they set the same text.\n- A definition that nothing uses still counts.\n\nRejected: comparing only what each use produced. A writer that expanded every constant would then pass the round-trip tests while losing the constants. The rule in `CLAUDE.md` that collapses LaTeX spellings covers two ways of writing one thing, such as `\\newcommand` and `\\newcommand*` with no arguments. A constant is a name the author chose to keep, so it is not a spelling.",
       "commit": "8f2f8ac",
       "branch": "dev"
     }

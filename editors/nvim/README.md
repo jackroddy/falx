@@ -17,8 +17,9 @@ To run the plugin from a checkout, point `dir` at this directory:
 ```
 
 `:FalxView` starts `falx-gui --stdio` for the current buffer. Run in another
-buffer, it moves the open viewer to that buffer. Run in the buffer the viewer
-shows, it closes it. The viewer draws the buffer as you type. A click on a page
+buffer, it moves the open viewer to that buffer, which opens in a tab of its
+own. Click another tab in the viewer and neovim shows that tab's file. Run in
+the buffer the viewer shows, it closes it. The viewer draws the buffer as you type. A click on a page
 moves the cursor to the source of the text clicked. The cursor in the buffer
 shows on the page as a translucent rectangle. An error in the source shows as
 a diagnostic. `falx-gui` has to be on the path.

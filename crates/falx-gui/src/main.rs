@@ -1,9 +1,10 @@
-//! falx-gui: a viewer for falx documents. It shows the pages of a file
-//! and draws them again when the file is saved, or shows the source an
-//! editor sends over stdin or a socket.
+//! falx-gui: a viewer for falx documents. It shows the pages of each
+//! file in a tab and draws them again when the file is saved, or shows
+//! the source an editor sends over stdin or a socket.
 
 mod app;
 mod config;
+mod document;
 mod geometry;
 mod link;
 mod load;
@@ -11,6 +12,7 @@ mod loader;
 mod neovim;
 mod pages;
 mod rasters;
+mod tabs;
 mod timing;
 mod wake;
 
@@ -26,12 +28,13 @@ use clap::Parser;
 #[command(name = "falx-gui", about = "a viewer for falx documents")]
 struct Cli {
     /// Show the source an editor sends as JSON lines on stdin, and answer on stdout
-    #[arg(long, conflicts_with = "file")]
+    #[arg(long, conflicts_with = "files")]
     stdio: bool,
 
-    /// The document to show [default: choose one in a dialog]
+    /// The documents to show, one tab each, with the last in front
+    /// [default: choose one in a dialog]
     #[arg(value_name = "file")]
-    file: Option<PathBuf>,
+    files: Vec<PathBuf>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -45,7 +48,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var_os("USER").as_deref(),
         std::process::id(),
     );
-    let mut app = app::App::new(wake, cli.file, cli.stdio, socket, config::settings());
+    let mut app = app::App::new(wake, cli.files, cli.stdio, socket, config::settings());
     window.run(|ui| app.frame(ui));
     Ok(())
 }

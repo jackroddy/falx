@@ -1,10 +1,9 @@
-//! The window: a bar, and a column of pages that follows the file on
-//! disk or the source an editor sends.
+//! The window: a bar, a tab for each document, and a column of pages
+//! that follows a file on disk or the source an editor sends.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 
 use crate::config::Settings;
 use falx::layout;
@@ -13,15 +12,17 @@ use una::{
     Style, Ui,
 };
 
+use crate::document::Document;
 use crate::link::{Editor, Link, Outgoing};
-use crate::load::{Failure, Loaded, read};
+use crate::load::Loaded;
 use crate::loader::{Done, Loader};
 use crate::neovim;
-use crate::pages::{Pages, Zoom, thumb_size};
+use crate::pages::{Pane, Zoom, thumb_size};
+use crate::tabs;
 use crate::timing;
 use crate::wake::Wake;
 
-/// How often the file is checked for a change, in milliseconds.
+/// How often the files are checked for a change, in milliseconds.
 const DISK_CHECK: u64 = 500;
 
 /// A frame that takes longer than this is reported when timing is on.
@@ -42,56 +43,47 @@ const ZOOM_COMMANDS: [(&str, &str, &str, Zoom); 3] = [
 ];
 
 pub struct App {
-    /// The file the source belongs to. Images are read from its folder.
-    file: Option<PathBuf>,
-
     /// The link an editor sends the source over: stdin with `--stdio`,
     /// else a socket, or nothing when the socket could not be made.
     link: Option<Link>,
 
-    /// The editor linked now. While one is, the file is not checked.
+    /// The editor linked now. While one is, no file is checked.
     editor: Editor,
 
     /// Whether falx-gui runs with `--stdio`, and so never follows a file.
     stdio: bool,
 
-    /// The text of the last load, good or not.
-    source: String,
+    /// The colours each document's pages are drawn in.
+    settings: Settings,
 
-    /// The editor's cursor, as a byte offset into `source`.
+    /// The documents open, one to a tab.
+    docs: Vec<Document>,
+
+    /// The index in `docs` of the document shown.
+    active: usize,
+
+    /// The editor's cursor, as a byte offset into the linked document's
+    /// source.
     cursor: Option<usize>,
 
-    /// The page and the bounds of what the cursor is in.
-    highlight: Option<(usize, layout::Rect)>,
-
-    /// The line a click on the render found when there is no editor,
-    /// or why "Edit in neovim" did not open neovim.
+    /// The line a click on the render found when the editor does not
+    /// show the document, or why "Edit in neovim" did not open neovim.
     notice: Option<String>,
 
-    /// The modification time of `file` when it was last read.
-    seen: Option<SystemTime>,
-
-    /// When the file is next checked, in the milliseconds of `Ui::now_ms`.
+    /// When the files are next checked, in the milliseconds of
+    /// `Ui::now_ms`.
     next_check: u64,
 
     /// The thread that loads documents.
     loader: Loader,
 
-    /// Loads with an `id` below this belong to a file that was closed.
-    accepted_from: u64,
-
-    /// The last document that loaded.
-    loaded: Option<Arc<Loaded>>,
-
-    /// The last failed load, cleared by a good one.
-    error: Option<Failure>,
-
-    pages: Pages,
+    /// The raster threads and the surface, shared by every document.
+    pane: Pane,
 
     title: String,
 
-    /// Whether the close dialog is open.
-    closing: bool,
+    /// What the open dialog asks to close.
+    closing: Option<Closing>,
 
     /// Whether the sidebar of pages shows.
     sidebar: bool,
@@ -100,13 +92,23 @@ pub struct App {
     picking: bool,
 }
 
+/// What the dialog that asks before closing is about.
+#[derive(Clone, Copy)]
+enum Closing {
+    /// The viewer's window.
+    Window,
+    /// The tab at this index.
+    Tab(usize),
+}
+
 impl App {
     /// The window's state, with pages drawn in `settings`. With `stdio`,
-    /// the source comes from an editor on stdin, and `file` is ignored.
-    /// Without it, an editor can link over the socket at `socket`.
+    /// the source comes from an editor on stdin, and `files` are ignored.
+    /// Without it, each of `files` opens in a tab, the last one shown,
+    /// and an editor can link over the socket at `socket`.
     pub fn new(
         wake: Wake,
-        file: Option<PathBuf>,
+        files: Vec<PathBuf>,
         stdio: bool,
         socket: PathBuf,
         settings: Settings,
@@ -121,32 +123,34 @@ impl App {
                 .ok()
         };
         let mut app = App {
-            file: None,
             link,
             editor,
             stdio,
-            source: String::new(),
+            settings,
+            docs: vec![Document::blank(settings)],
+            active: 0,
             cursor: None,
-            highlight: None,
             notice: None,
-            seen: None,
             next_check: 0,
             loader,
-            accepted_from: 1,
-            loaded: None,
-            error: None,
-            pages: Pages::start(wake.clone(), settings),
+            pane: Pane::start(wake, settings),
             title: String::new(),
-            closing: false,
+            closing: None,
             sidebar: false,
             picking: false,
         };
-        match file {
-            _ if stdio => {}
-            Some(file) => app.open(file),
-            None => app.picking = true,
+        if !stdio {
+            for file in files {
+                app.open(file);
+            }
+            app.picking = app.docs[app.active].blank;
         }
         app
+    }
+
+    /// The document shown.
+    fn doc(&self) -> &Document {
+        &self.docs[self.active]
     }
 
     /// Show the file picker while `picking`, and open the file it
@@ -155,7 +159,7 @@ impl App {
         if !self.picking {
             return;
         }
-        let folder = (self.file.as_deref().and_then(Path::parent))
+        let folder = (self.doc().file.as_deref().and_then(Path::parent))
             .filter(|folder| !folder.as_os_str().is_empty())
             .unwrap_or(Path::new("."));
         let start = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
@@ -176,127 +180,182 @@ impl App {
         }
     }
 
+    /// Show `file` in its tab, or in a new tab when none has it.
     fn open(&mut self, file: PathBuf) {
-        self.file = Some(file);
-        self.loaded = None;
-        self.accepted_from = self.loader.next_id();
-        self.pages.clear();
-        self.reload();
+        // the editor names a file by its absolute path, so a file
+        // named here relative to the working folder finds its tab
+        // when the editor sends its text
+        let file = std::path::absolute(&file).unwrap_or(file);
+        let i = match tabs::find(&self.docs, Some(&file)) {
+            Some(i) => i,
+            None => {
+                let mut doc = Document::new(Some(file), self.settings);
+                doc.reload(&self.loader);
+                tabs::add(&mut self.docs, doc)
+            }
+        };
+        self.activate(i);
     }
 
-    fn reload(&mut self) {
-        let Some(file) = &self.file else { return };
-        self.seen = modified(file);
-        match read(file) {
-            Ok(source) => self.submit(source),
-            Err(failure) => self.error = Some(failure),
+    /// Show the document in tab `i`.
+    fn activate(&mut self, i: usize) {
+        if i != self.active {
+            self.active = i;
+            self.shown_changed();
         }
     }
 
-    /// Read the file again if it changed since the last check, and ask
-    /// for a frame at the next one.
+    /// Clear the bar's notice and the pane for the document now shown,
+    /// and with an editor linked, ask it to show the document's file
+    /// when it shows another.
+    fn shown_changed(&mut self) {
+        self.notice = None;
+
+        // the raster threads draw for the shown document alone
+        self.pane.begin();
+        let doc = &mut self.docs[self.active];
+        doc.pages.forget_laid();
+        if self.editor.is_linked()
+            && !doc.linked
+            && let Some(file) = &doc.file
+        {
+            self.editor.send(&Outgoing::Open {
+                path: file.to_string_lossy().into_owned(),
+            });
+        }
+    }
+
+    /// Close tab `i`.
+    fn close_tab(&mut self, i: usize) {
+        let shown = i == self.active;
+        let blank = Document::blank(self.settings);
+        self.active = tabs::close(&mut self.docs, self.active, i, blank);
+        if shown {
+            self.shown_changed();
+        }
+    }
+
+    /// Read each file again that changed since the last check, unless an
+    /// editor is linked, and ask for a frame at the next check.
     fn check_disk(&mut self, ui: &mut Ui) {
-        if self.editor.is_linked() {
-            // the editor's text can differ from the file, so the first
-            // check after the editor goes reads the file again
-            self.seen = None;
-            return;
-        }
-        if self.file.is_none() {
+        if self.editor.is_linked() || self.docs.iter().all(|d| d.file.is_none()) {
             return;
         }
         let now = ui.now_ms();
         if now >= self.next_check {
             self.next_check = now + DISK_CHECK;
-            if let Some(file) = &self.file
-                && changed(self.seen, modified(file))
-            {
-                self.reload();
+            for doc in &mut self.docs {
+                if doc.changed_on_disk() {
+                    doc.reload(&self.loader);
+                }
             }
         }
         ui.wake_at(self.next_check);
     }
 
-    /// Send `source` to the loader. The pages change when its result
-    /// arrives.
-    fn submit(&mut self, source: String) {
-        self.loader.submit(source, self.file.clone());
-    }
-
-    /// Show the loads that finished, oldest first.
+    /// Show the loads that finished, oldest first, each in the tab of
+    /// its file. A load of the editor's source links its tab, and opens
+    /// one when none has its file. Any other load whose tab has closed
+    /// is dropped.
     fn receive_loads(&mut self) {
         for done in self.loader.finished() {
-            if done.id >= self.accepted_from {
-                self.apply(done);
-            }
+            let file = done.file.as_deref();
+            let i = if done.from_editor {
+                self.link_to(file)
+            } else {
+                match tabs::find(&self.docs, file) {
+                    Some(i) => i,
+                    None => continue,
+                }
+            };
+            self.apply(i, done);
         }
     }
 
-    /// Show a loaded document, or keep the last pages and note the error.
-    fn apply(&mut self, done: Done) {
+    /// The tab of the editor's source of `file`. A file other than the
+    /// linked one means the editor moved, and its tab is linked and
+    /// shown, opened when no tab has it.
+    fn link_to(&mut self, file: Option<&Path>) -> usize {
+        let linked = self.docs.iter().position(|d| d.linked);
+        if let Some(i) = linked
+            && self.docs[i].file.as_deref() == file
+        {
+            return i;
+        }
+        if let Some(i) = linked {
+            self.docs[i].linked = false;
+            self.docs[i].highlight = None;
+        }
+        let i = tabs::find(&self.docs, file).unwrap_or_else(|| {
+            let doc = Document::new(file.map(Path::to_path_buf), self.settings);
+            tabs::add(&mut self.docs, doc)
+        });
+        self.docs[i].linked = true;
+        self.activate(i);
+        i
+    }
+
+    /// Show a loaded document in tab `i`, or keep its last pages and
+    /// note the error.
+    fn apply(&mut self, i: usize, done: Done) {
+        let shown = i == self.active;
+        let doc = &mut self.docs[i];
         match done.outcome {
             Ok(loaded) => {
-                self.adopt(Arc::new(loaded));
-                self.error = None;
-                self.notice = None;
+                let new = Arc::new(loaded);
+                let old = doc.loaded.replace(new.clone());
+                let unchanged = |k| old.as_ref().is_some_and(|old| page_unchanged(old, &new, k));
+                doc.pages.adopt(new.pages.len(), unchanged);
+                if shown {
+                    // the requests drawn so far are of the old load
+                    self.pane.begin();
+                    self.notice = None;
+                }
+                doc.error = None;
             }
-            Err(failure) => self.error = Some(failure),
+            Err(failure) => doc.error = Some(failure),
         }
-        self.source = done.source;
-        self.file = done.file;
-        self.locate_cursor();
+        doc.source = done.source;
+        if doc.linked {
+            doc.locate(self.cursor);
+        }
     }
 
-    /// Make `new` the document. A page that draws as the page at its
-    /// index did keeps its raster.
-    fn adopt(&mut self, new: Arc<Loaded>) {
-        let old = self.loaded.replace(new.clone());
-        let unchanged = |k| old.as_ref().is_some_and(|old| page_unchanged(old, &new, k));
-        self.pages.adopt(new.pages.len(), unchanged);
-    }
-
-    fn locate_cursor(&mut self) {
-        self.highlight = match (&self.loaded, self.cursor) {
-            (Some(loaded), Some(cursor)) => layout::place_of(&loaded.pages, cursor),
-            _ => None,
-        };
-    }
-
-    /// Move the highlight to the editor's newest cursor, or drop it
-    /// when no editor is linked.
+    /// Move the highlight of the linked document to the editor's newest
+    /// cursor. Once the editor has gone, drop the highlight and the link,
+    /// and read every file again at the next check.
     fn follow_cursor(&mut self) {
         let offset = self.link.as_ref().and_then(Link::cursor);
         if !self.editor.is_linked() {
-            if self.cursor.take().is_some() {
-                self.highlight = None;
+            self.cursor = None;
+            if self.docs.iter().any(|d| d.linked) {
+                for doc in &mut self.docs {
+                    doc.linked = false;
+                    doc.highlight = None;
+
+                    // the editor's text can differ from the file
+                    doc.seen = None;
+                }
             }
         } else if let Some(offset) = offset {
             self.cursor = Some(offset);
-            self.locate_cursor();
+            if let Some(doc) = self.docs.iter_mut().find(|d| d.linked) {
+                doc.locate(self.cursor);
+            }
         }
     }
 
     /// Point the editor at the source of the click, or name its line when
-    /// there is no editor.
+    /// the editor does not show the document.
     fn go_to(&mut self, offset: usize) {
-        if self.editor.is_linked() {
+        let doc = &mut self.docs[self.active];
+        if self.editor.is_linked() && doc.linked {
             self.editor.send(&Outgoing::Goto { offset });
             self.cursor = Some(offset);
-            self.locate_cursor();
+            doc.locate(self.cursor);
         } else {
-            let (line, _) = falx::lang::line_column(&self.source, offset);
+            let (line, _) = falx::lang::line_column(&doc.source, offset);
             self.notice = Some(format!("drawn by line {line}"));
-        }
-    }
-
-    fn name(&self) -> String {
-        match &self.file {
-            Some(file) => file
-                .file_name()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .into(),
-            None => "no file".into(),
         }
     }
 
@@ -319,20 +378,24 @@ impl App {
             self.sidebar = !self.sidebar;
         }
         if ui.close_requested() {
-            self.closing = true;
+            self.closing = Some(Closing::Window);
         }
         if self.link.as_ref().is_some_and(Link::ended) {
             ui.close();
         }
-        self.follow_cursor();
+
+        // the loads first, so a load of the editor's that arrived
+        // after the editor went is unlinked in this frame
         self.receive_loads();
+        self.follow_cursor();
         self.check_disk(ui);
-        self.pages.receive(ui);
-        let pages = self.loaded.as_ref().map_or(&[][..], |l| &l.pages[..]);
+        let doc = &mut self.docs[self.active];
+        doc.pages.receive(ui, &mut self.pane);
+        let pages = doc.loaded.as_ref().map_or(&[][..], |l| &l.pages[..]);
         if let Some(step) = zoom {
-            self.pages.step_zoom(step, pages);
+            doc.pages.step_zoom(step, pages);
         }
-        let title = format!("{} - falx", self.name());
+        let title = format!("{} - falx", doc.name());
         if title != self.title {
             ui.set_title(&title);
             self.title = title;
@@ -347,6 +410,7 @@ impl App {
         let mut clicked = None;
         ui.group(fill, |ui| {
             self.bar(ui);
+            self.tabs(ui);
             ui.separator();
             let body = Spec {
                 flow: Flow::Row,
@@ -357,25 +421,27 @@ impl App {
                     jump = self.sidebar(ui);
                     ui.separator();
                 }
-                clicked = self.pages.show(ui, self.loaded.as_ref(), self.highlight);
+                let doc = &mut self.docs[self.active];
+                let (loaded, highlight) = (doc.loaded.as_ref(), doc.highlight);
+                clicked = doc.pages.show(ui, &mut self.pane, loaded, highlight);
             });
             self.banner(ui);
         });
-        if let Some(loaded) = &self.loaded {
+        let doc = &mut self.docs[self.active];
+        if let Some(loaded) = &doc.loaded {
             if let Some(k) = jump {
-                self.pages.scroll_to_page(k, &loaded.pages);
+                doc.pages.scroll_to_page(k, &loaded.pages);
             }
             if self.sidebar {
-                self.pages.keep_thumbs(loaded, thumb_width(ui));
+                doc.pages
+                    .keep_thumbs(&mut self.pane, loaded, thumb_width(ui));
             }
         }
         if let Some(offset) = clicked {
             self.go_to(offset);
         }
         self.pick(ui);
-        if self.closing {
-            self.confirm_close(ui);
-        }
+        self.confirm_close(ui);
 
         let took = start.elapsed();
         if timing::on() && took > SLOW_FRAME {
@@ -383,10 +449,12 @@ impl App {
         }
     }
 
-    /// The last error, one line of the source's font to each line of it,
-    /// on red, floating over the bottom of the window.
+    /// The shown document's last error, one line of the source's font to
+    /// each line of it, on red, floating over the bottom of the window.
     fn banner(&self, ui: &mut Ui) {
-        let Some(error) = &self.error else { return };
+        let Some(error) = &self.doc().error else {
+            return;
+        };
         let palette = ui.palette().clone();
         let style = Style::small(&palette);
         let pad = style.px(ui, style.padding);
@@ -446,10 +514,11 @@ impl App {
                 }
                 ui.space(Length::Cells(1));
             }
-            ui.label(&self.name());
+            let doc = &self.docs[self.active];
+            ui.label(&doc.name());
             ui.space(Length::Cells(2));
-            ui.label(&self.pages.zoom_label());
-            if self.loader.pending() || self.pages.drawing() {
+            ui.label(&doc.pages.zoom_label());
+            if self.loader.pending() || self.pane.drawing() {
                 ui.space(Length::Cells(2));
                 ui.spinner();
             }
@@ -461,17 +530,44 @@ impl App {
             let close = ui.icon_button(ui.id("close"), CLOSE_ICON);
             ui.tooltip(close, "close falx-gui");
             if close.clicked {
-                self.closing = true;
+                self.closing = Some(Closing::Window);
             }
         });
+    }
+
+    /// One tab for each document open, by its file's name, with a close
+    /// mark that asks to close it, and the file's path in a tooltip. A
+    /// click on a tab shows its document. The blank document has no tab.
+    fn tabs(&mut self, ui: &mut Ui) {
+        let open: Vec<usize> = (0..self.docs.len())
+            .filter(|&i| !self.docs[i].blank)
+            .collect();
+        if open.is_empty() {
+            return;
+        }
+        let names: Vec<String> = open.iter().map(|&i| self.docs[i].name()).collect();
+        let labels: Vec<&str> = names.iter().map(String::as_str).collect();
+        let mut shown = open.iter().position(|&i| i == self.active).unwrap_or(0);
+        let signal = ui.tabs(ui.id("tabs"), &labels, &mut shown, true);
+        if let Some((tab, pill)) = signal.hovered
+            && let Some(file) = &self.docs[open[tab]].file
+        {
+            ui.tooltip(pill, &file.to_string_lossy());
+        }
+        if let Some(closed) = signal.closed {
+            self.closing = Some(Closing::Tab(open[closed]));
+        } else if open[shown] != self.active {
+            self.activate(open[shown]);
+        }
     }
 
     /// A thumbnail of each page with its number under it, the one that
     /// fills most of the view selected. The answer is the page clicked,
     /// if one was.
-    fn sidebar(&mut self, ui: &mut Ui) -> Option<usize> {
-        let pages = self.loaded.as_ref().map_or(&[][..], |l| &l.pages[..]);
-        let current = self.pages.current(pages);
+    fn sidebar(&self, ui: &mut Ui) -> Option<usize> {
+        let doc = self.doc();
+        let pages = doc.loaded.as_ref().map_or(&[][..], |l| &l.pages[..]);
+        let current = doc.pages.current(pages);
         let style = Style::small(ui.palette());
         let pad = style.px(ui, style.padding);
         let width = thumb_width(ui);
@@ -501,7 +597,7 @@ impl App {
                     };
                     let mut clicked = false;
                     let signal = ui.group(card, |ui| {
-                        clicked = match self.pages.thumb(k) {
+                        clicked = match doc.pages.thumb(k) {
                             Some(image) => ui.image(image).clicked,
                             None => {
                                 let (width, height) = thumb_size(width, page);
@@ -509,7 +605,7 @@ impl App {
                                     width: Length::Px(width),
                                     height: Length::Px(height),
                                     look: Look {
-                                        fill: Some(rgba(self.pages.paper())),
+                                        fill: Some(rgba(doc.pages.paper())),
                                         ..Look::default()
                                     },
                                     ..Spec::default()
@@ -536,11 +632,11 @@ impl App {
         chosen
     }
 
-    /// Open neovim on the file, linked to this viewer over the socket,
-    /// or say in the bar why not.
+    /// Open neovim on the shown document's file, linked to this viewer
+    /// over the socket, or say in the bar why not.
     fn edit_in_neovim(&mut self) {
         let socket = self.link.as_ref().and_then(Link::socket);
-        let why_not = match (&self.file, socket) {
+        let why_not = match (&self.doc().file, socket) {
             _ if self.stdio => Some("falx-gui runs with --stdio".to_string()),
             _ if self.editor.is_linked() => Some("an editor is linked already".to_string()),
             (None, _) => Some("no file to edit".to_string()),
@@ -550,8 +646,13 @@ impl App {
         self.notice = why_not;
     }
 
-    /// Ask whether to close the viewer, and close it on Close.
+    /// Ask whether to close what `closing` names, and close it on Close.
     fn confirm_close(&mut self, ui: &mut Ui) {
+        let Some(closing) = self.closing else { return };
+        let question = match closing {
+            Closing::Window => "Close falx-gui?".to_string(),
+            Closing::Tab(i) => format!("Close {}?", self.docs[i].name()),
+        };
         let choices = [
             Choice {
                 label: "Close",
@@ -563,11 +664,14 @@ impl App {
             },
         ];
         let id = ui.id("close dialog");
-        if let Some(answer) = ui.dialog(id, "Close falx-gui?", "", &choices) {
-            self.closing = false;
-            if answer == Answer::Choice(0) {
-                ui.close();
-            }
+        let Some(answer) = ui.dialog(id, &question, "", &choices) else {
+            return;
+        };
+        self.closing = None;
+        match closing {
+            Closing::Window if answer == Answer::Choice(0) => ui.close(),
+            Closing::Tab(i) if answer == Answer::Choice(0) => self.close_tab(i),
+            _ => {}
         }
     }
 }
@@ -589,16 +693,6 @@ fn rgba(colour: falx::colour::Colour) -> [f32; 4] {
     ]
 }
 
-fn modified(file: &Path) -> Option<SystemTime> {
-    fs::metadata(file).and_then(|m| m.modified()).ok()
-}
-
-/// Whether a file seen with modification time `seen` needs reading again
-/// now that it has `now`. A file that appears or vanishes has changed.
-fn changed(seen: Option<SystemTime>, now: Option<SystemTime>) -> bool {
-    seen != now
-}
-
 /// Whether page `k` of `new` draws as page `k` of `old` did: the same
 /// marks in the same places, and the same image files behind its images.
 pub fn page_unchanged(old: &Loaded, new: &Loaded, k: usize) -> bool {
@@ -618,16 +712,103 @@ pub fn page_unchanged(old: &Loaded, new: &Loaded, k: usize) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
     use super::*;
 
+    /// A source that loads, or with `bad`, one with a command falx does
+    /// not know.
+    fn source(bad: bool) -> &'static str {
+        if bad {
+            "\\documentclass{article}\n\\begin{document}\n\\nope\n\\end{document}\n"
+        } else {
+            "\\documentclass{article}\n\\begin{document}\nHi.\n\\end{document}\n"
+        }
+    }
+
+    /// Send the text of `path` over `stream` and give the answer.
+    fn send_text(
+        stream: &UnixStream,
+        answers: &mut impl BufRead,
+        text: &str,
+        path: &str,
+    ) -> String {
+        let message = serde_json::json!({"type": "text", "text": text, "path": path});
+        writeln!(&*stream, "{message}").unwrap();
+        let mut line = String::new();
+        answers.read_line(&mut line).unwrap();
+        line
+    }
+
+    /// Take loads until `done` holds of `app`.
+    fn receive_until(app: &mut App, done: impl Fn(&App) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while !done(app) {
+            assert!(Instant::now() < deadline, "timed out");
+            std::thread::sleep(Duration::from_millis(5));
+            app.receive_loads();
+        }
+    }
+
     #[test]
-    fn a_file_changes_when_its_time_does() {
-        let t = SystemTime::UNIX_EPOCH;
-        let later = t + Duration::from_secs(1);
-        assert!(!changed(Some(t), Some(t)));
-        assert!(changed(Some(t), Some(later)));
-        assert!(changed(Some(t), None));
-        assert!(changed(None, Some(t)));
-        assert!(!changed(None, None));
+    fn the_text_of_a_second_file_opens_and_links_a_second_tab() {
+        let socket =
+            std::env::temp_dir().join(format!("falx-gui-test-tabs-{}.sock", std::process::id()));
+        let mut app = App::new(
+            Arc::new(|| {}),
+            Vec::new(),
+            false,
+            socket.clone(),
+            Settings::default(),
+        );
+        assert!(app.doc().blank);
+
+        let stream = UnixStream::connect(&socket).unwrap();
+        let mut answers = BufReader::new(stream.try_clone().unwrap());
+        let answer = send_text(&stream, &mut answers, source(true), "/a/one.falx");
+        assert!(answer.contains("\"error\""), "{answer}");
+        receive_until(&mut app, |app| !app.doc().blank);
+        assert_eq!(app.docs.len(), 1);
+        assert!(app.docs[0].linked);
+        assert!(app.docs[0].error.is_some());
+
+        let answer = send_text(&stream, &mut answers, source(false), "/a/two.falx");
+        assert_eq!(answer, "{\"type\":\"ok\"}\n");
+        receive_until(&mut app, |app| {
+            app.docs.len() == 2 && app.docs[1].loaded.is_some()
+        });
+        assert_eq!(app.active, 1);
+        assert_eq!(app.docs[1].file.as_deref(), Some(Path::new("/a/two.falx")));
+        assert!(app.docs[1].linked && app.docs[1].error.is_none());
+        let first = &app.docs[0];
+        assert!(!first.linked);
+        assert_eq!(first.file.as_deref(), Some(Path::new("/a/one.falx")));
+        assert_eq!(first.source, source(true));
+        assert!(first.error.is_some());
+
+        // back to the first file, its tab is shown and linked again
+        // and no third tab opens
+        send_text(&stream, &mut answers, source(false), "/a/one.falx");
+        receive_until(&mut app, |app| app.docs[0].error.is_none());
+        assert_eq!((app.docs.len(), app.active), (2, 0));
+        assert!(app.docs[0].linked && !app.docs[1].linked);
+
+        drop(app);
+        assert!(!socket.exists());
+    }
+
+    #[test]
+    fn each_file_named_opens_in_one_tab_with_the_last_named_shown() {
+        let socket =
+            std::env::temp_dir().join(format!("falx-gui-test-files-{}.sock", std::process::id()));
+        let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+        let [a, b] = ["figures.falx", "paper.falx"].map(|f| examples.join(f));
+        let files = vec![a.clone(), b.clone(), a.clone()];
+        let app = App::new(Arc::new(|| {}), files, false, socket, Settings::default());
+        let open: Vec<_> = app.docs.iter().filter_map(|d| d.file.clone()).collect();
+        assert_eq!(open, [a, b]);
+        assert_eq!(app.active, 0);
+        assert!(!app.picking);
     }
 }

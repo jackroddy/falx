@@ -1,5 +1,6 @@
 //! The column of pages: the pages near the view, drawn by the raster
-//! threads and laid side by side into one app-drawn pane.
+//! threads and laid side by side into one app-drawn pane. Each document
+//! keeps its own `Pages`, and every document shares one `Pane`.
 
 use std::ops::Range;
 use std::sync::Arc;
@@ -59,8 +60,35 @@ pub enum Zoom {
     Fit,
 }
 
-pub struct Pages {
+/// The raster threads and the surface the pages of the shown document
+/// are laid on.
+pub struct Pane {
     rasters: Rasters,
+    surface: Surface,
+}
+
+impl Pane {
+    pub fn start(wake: Wake, settings: Settings) -> Pane {
+        Pane {
+            rasters: Rasters::start(wake, RASTER_THREADS, settings.palette),
+            surface: Surface::new(),
+        }
+    }
+
+    /// Drop every request and result asked for so far.
+    pub fn begin(&mut self) {
+        self.rasters.begin();
+    }
+
+    /// Whether the raster threads have pages to draw.
+    pub fn drawing(&self) -> bool {
+        self.rasters.pending()
+    }
+}
+
+/// One document's pages: their rasters and thumbnails, its zoom and
+/// where its view is.
+pub struct Pages {
     paper: Colour,
     background: Colour,
 
@@ -82,12 +110,11 @@ pub struct Pages {
     wanted_scale: f32,
     wanted_since: u64,
 
-    surface: Surface,
-
     /// The pane's offset into the column, and its size, as of the last frame.
     view: View,
 
-    /// The buffer on the surface, or `None` before the first.
+    /// The buffer on the surface, or `None` before the first, and while
+    /// another document's pages are on it.
     laid: Option<Laid>,
 
     /// Whether a raster landed or the pages changed since the buffer was
@@ -136,9 +163,8 @@ struct Laid {
 }
 
 impl Pages {
-    pub fn start(wake: Wake, settings: Settings) -> Pages {
+    pub fn new(settings: Settings) -> Pages {
         Pages {
-            rasters: Rasters::start(wake, RASTER_THREADS, settings.palette),
             paper: settings.palette.paper,
             background: settings.background,
             drawn: Vec::new(),
@@ -147,7 +173,6 @@ impl Pages {
             shown_zoom: 1.0,
             wanted_scale: 0.0,
             wanted_since: 0,
-            surface: Surface::new(),
             view: View {
                 offset: Point::default(),
                 rect: Rect::new(Point::default(), 0.0, 0.0),
@@ -157,17 +182,16 @@ impl Pages {
         }
     }
 
-    /// Forget every page, for a new file.
-    pub fn clear(&mut self) {
-        self.drawn.clear();
-        self.thumbs.clear();
-        self.rasters.begin();
+    /// Lay the pages out again at the next `show`, since the surface
+    /// holds another document's.
+    pub fn forget_laid(&mut self) {
         self.laid = None;
     }
 
     /// Take a new load of `count` pages. A page for which `unchanged`
     /// holds keeps its raster and thumbnail, and the others keep theirs
-    /// on screen until they are drawn again.
+    /// on screen until they are drawn again. The pane's requests for the
+    /// old load are the caller's to drop.
     pub fn adopt(&mut self, count: usize, unchanged: impl Fn(usize) -> bool) {
         self.drawn.resize_with(count, || None);
         for (k, slot) in self.drawn.iter_mut().enumerate() {
@@ -185,19 +209,13 @@ impl Pages {
                 thumb.current = false;
             }
         }
-        self.rasters.begin();
         self.stale = true;
     }
 
-    /// Whether the raster threads have pages to draw.
-    pub fn drawing(&self) -> bool {
-        self.rasters.pending()
-    }
-
-    /// Keep the pages the threads finished drawing, and load each
-    /// thumbnail into una.
-    pub fn receive(&mut self, ui: &mut Ui) {
-        for drawing in self.rasters.finished() {
+    /// Keep the pages the threads of `pane` finished drawing, and load
+    /// each thumbnail into una.
+    pub fn receive(&mut self, ui: &mut Ui, pane: &mut Pane) {
+        for drawing in pane.rasters.finished() {
             match drawing.slot {
                 Slot::Page(k) => {
                     if let Some(slot) = self.drawn.get_mut(k) {
@@ -227,13 +245,13 @@ impl Pages {
 
     /// Ask for the thumbnail of each page of `loaded` at `width` pixels
     /// wide, where it is missing, out of date or drawn at another width.
-    pub fn keep_thumbs(&mut self, loaded: &Arc<Loaded>, width: i32) {
+    pub fn keep_thumbs(&mut self, pane: &mut Pane, loaded: &Arc<Loaded>, width: i32) {
         self.thumbs.resize_with(loaded.pages.len(), || None);
         for (k, page) in loaded.pages.iter().enumerate() {
             let scale = thumb_scale(width, page);
             let drawn = self.thumbs[k].as_ref();
             if drawn.is_none_or(|t| !t.current || scale_is_stale(t.scale, scale)) {
-                self.rasters.ask(loaded, Slot::Thumb(k), scale);
+                pane.rasters.ask(loaded, Slot::Thumb(k), scale);
             }
         }
     }
@@ -298,23 +316,24 @@ impl Pages {
     pub fn show(
         &mut self,
         ui: &mut Ui,
+        pane: &mut Pane,
         loaded: Option<&Arc<Loaded>>,
         highlight: Option<(usize, layout::Rect)>,
     ) -> Option<usize> {
         let pages = loaded.map_or(&[][..], |l| &l.pages[..]);
         let (heights, widest) = (heights(pages), widest(pages));
         let bars = self.bars(&heights, widest);
-        let pane = ui.scrolled_surface(&mut self.surface, bars.0, bars.1);
-        let (width, height) = (pane.size.0 as f32, pane.size.1 as f32);
+        let shown = ui.scrolled_surface(&mut pane.surface, bars.0, bars.1);
+        let (width, height) = (shown.size.0 as f32, shown.size.1 as f32);
         self.view.rect = Rect::new(Point::default(), width, height);
-        if let Some(x) = pane.scrolled_to.0 {
+        if let Some(x) = shown.scrolled_to.0 {
             self.view.offset.x = x as f32;
         }
-        if let Some(y) = pane.scrolled_to.1 {
+        if let Some(y) = shown.scrolled_to.1 {
             self.view.offset.y = y as f32;
         }
 
-        let signal = pane.signal;
+        let signal = shown.signal;
         let (across, down) = (signal.scrolled.0 as f32, signal.scrolled.1 as f32);
         if let Some(pinch) = signal.pinched {
             let zoom = clamp_zoom(self.shown_zoom * pinch.scale as f32);
@@ -347,9 +366,9 @@ impl Pages {
         let loaded = loaded?;
         let top = self.view.offset.y;
         let near = pages_between(top - height, top + 2.0 * height, zoom, &heights);
-        self.keep_sharp(ui, loaded, near);
-        if pane.size.0 > 0 && pane.size.1 > 0 {
-            self.present(ui, pages, highlight);
+        self.keep_sharp(ui, &mut pane.rasters, loaded, near);
+        if shown.size.0 > 0 && shown.size.1 > 0 {
+            self.present(ui, &mut pane.surface, pages, highlight);
         }
 
         let (x, y) = signal.at.filter(|_| signal.clicked)?;
@@ -387,7 +406,13 @@ impl Pages {
     /// at a scale that is no longer wanted, and drop the pages far from
     /// them. A page drawn at another scale waits for the scale to hold
     /// still for `ZOOM_SETTLE`.
-    fn keep_sharp(&mut self, ui: &mut Ui, loaded: &Arc<Loaded>, near: Range<usize>) {
+    fn keep_sharp(
+        &mut self,
+        ui: &mut Ui,
+        rasters: &mut Rasters,
+        loaded: &Arc<Loaded>,
+        near: Range<usize>,
+    ) {
         let count = loaded.pages.len();
         self.drawn.resize_with(count, || None);
         let scale = self.shown_zoom;
@@ -400,7 +425,7 @@ impl Pages {
         for (k, slot) in self.drawn.iter_mut().enumerate() {
             if !keep.contains(&k) {
                 *slot = None;
-                self.rasters.forget(Slot::Page(k));
+                rasters.forget(Slot::Page(k));
             }
         }
         let settled = self.wanted_since + ZOOM_SETTLE;
@@ -419,7 +444,7 @@ impl Pages {
                 Some(_) => false,
             };
             if ask {
-                self.rasters.ask(loaded, Slot::Page(k), wanted);
+                rasters.ask(loaded, Slot::Page(k), wanted);
             }
         }
     }
@@ -428,7 +453,13 @@ impl Pages {
     /// new buffer if the last one is short of the view or out of date.
     /// While the zoom moves, the surface stretches the last buffer, until
     /// the zoom settles or the view nears the buffer's edge.
-    fn present(&mut self, ui: &mut Ui, pages: &[Page], highlight: Option<(usize, layout::Rect)>) {
+    fn present(
+        &mut self,
+        ui: &mut Ui,
+        surface: &mut Surface,
+        pages: &[Page],
+        highlight: Option<(usize, layout::Rect)>,
+    ) {
         let (heights, widest) = (heights(pages), widest(pages));
         let zoom = self.shown_zoom;
         let pane = (self.view.rect.width, self.view.rect.height);
@@ -471,7 +502,7 @@ impl Pages {
                 let took = start.elapsed().as_secs_f64() * 1e3;
                 eprintln!("lay {width} by {height}: {took:.1} ms");
             }
-            self.surface.present(buffer);
+            surface.present(buffer);
             self.laid = Some(Laid {
                 area,
                 zoom,
@@ -482,7 +513,7 @@ impl Pages {
         }
         if let Some(laid) = self.laid {
             let shown = shown_area(self.view, zoom, laid.zoom, &heights, widest);
-            self.surface.view(
+            surface.view(
                 (shown.min.x - laid.area.min.x) as f64,
                 (shown.min.y - laid.area.min.y) as f64,
                 shown.width as f64,

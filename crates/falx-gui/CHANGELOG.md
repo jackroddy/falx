@@ -18,8 +18,28 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   keeps its colour, black included. The viewer reads the file once, at
   startup. It reports a file it cannot read or parse on stderr, then
   draws in the default palette.
+- The viewer holds several documents, one to a tab under the toolbar.
+  A tab shows its file's name, or "untitled" for a buffer with no name,
+  with the full path in a tooltip. Each document keeps its own source,
+  pages, error, scroll and zoom. The window title names the document
+  shown. A click on a tab's close mark opens a dialog that asks whether
+  to close it.
+- `falx-gui` takes several files and opens each in a tab, with the last
+  one shown.
+- A `text` message for a file with no tab opens one, and a `text` for a
+  file in a tab shows that tab. That document is the linked one.
+  falx-gui sends `ok`, `error` and `goto` about the linked document
+  alone, and draws the editor's cursor on it. With no editor linked,
+  each tab follows its own file on disk.
+- falx-gui sends `{"type":"open","path":"/a/c.falx"}` when you show a
+  tab that the editor does not show. The neovim plugin then shows that
+  file in the window of the linked buffer, with `:edit` when no buffer
+  has it loaded, and moves the link there.
 
 ### Changed
+
+- `:FalxView` in another buffer opens that buffer in a tab of its own.
+  The viewer used to replace the document it showed.
 
 - The error strip floats over the bottom of the window, so nothing
   moves when it appears or goes. It used to sit above the toolbar and

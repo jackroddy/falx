@@ -27,11 +27,15 @@ pub struct Done {
     pub id: u64,
     pub source: String,
     pub file: Option<PathBuf>,
+
+    /// Whether the editor sent the source.
+    pub from_editor: bool,
     pub outcome: Result<Loaded, Failure>,
 }
 
-/// The one job waiting for the thread. A job that arrives while another
-/// waits replaces it, because only the newest source is worth loading.
+/// The jobs waiting for the thread, oldest first, at most one to a
+/// file. A job that arrives while another of its file waits replaces
+/// it, because only the newest source of a file is worth loading.
 #[derive(Default)]
 struct Waiting {
     state: Mutex<State>,
@@ -40,7 +44,7 @@ struct Waiting {
 
 #[derive(Default)]
 struct State {
-    job: Option<Job>,
+    jobs: Vec<Job>,
 
     /// The `id` of the last job put.
     last: u64,
@@ -53,7 +57,11 @@ impl Waiting {
         let mut state = self.state.lock().unwrap();
         state.last += 1;
         let id = state.last;
-        state.job = Some(Job {
+
+        // the replaced job leaves its place, so the jobs stay in the
+        // order of their ids and the newest finishes last
+        state.jobs.retain(|job| job.file != file);
+        state.jobs.push(Job {
             id,
             source,
             file,
@@ -63,20 +71,15 @@ impl Waiting {
         id
     }
 
-    /// The `id` the next job gets.
-    fn next_id(&self) -> u64 {
-        self.state.lock().unwrap().last + 1
-    }
-
-    /// The waiting job, or `None` once the loader is closed.
+    /// The oldest waiting job, or `None` once the loader is closed.
     fn take(&self) -> Option<Job> {
         let mut state = self.state.lock().unwrap();
         loop {
             if state.closed {
                 return None;
             }
-            if let Some(job) = state.job.take() {
-                return Some(job);
+            if !state.jobs.is_empty() {
+                return Some(state.jobs.remove(0));
             }
             state = self.arrived.wait(state).unwrap();
         }
@@ -87,8 +90,9 @@ impl Waiting {
         self.state.lock().unwrap().last
     }
 
-    fn is_empty(&self) -> bool {
-        self.state.lock().unwrap().job.is_none()
+    /// Whether a job of the editor's waits.
+    fn editor_waits(&self) -> bool {
+        self.state.lock().unwrap().jobs.iter().any(|job| job.answer)
     }
 
     fn close(&self) {
@@ -108,7 +112,7 @@ pub struct Loader {
 impl Loader {
     /// Start the thread. It calls `wake` when a load finishes. For a
     /// job queued to be answered, it also tells `editor` whether the
-    /// source has an error, unless a newer job waits.
+    /// source has an error, unless a newer job of the editor's waits.
     pub fn start(wake: Wake, editor: Editor) -> Loader {
         let waiting = Arc::new(Waiting::default());
         let (tx, done) = channel();
@@ -123,7 +127,7 @@ impl Loader {
                 if timing::on() {
                     eprintln!("load {}: {:.1} ms", job.id, took.as_secs_f64() * 1e3);
                 }
-                if job.answer && queue.is_empty() {
+                if job.answer && !queue.editor_waits() {
                     editor.send(&match &outcome {
                         Ok(_) => Outgoing::Ok,
                         Err(failure) => Outgoing::Error {
@@ -136,6 +140,7 @@ impl Loader {
                     id: job.id,
                     source: job.source,
                     file: job.file,
+                    from_editor: job.answer,
                     outcome,
                 };
                 if tx.send(result).is_err() {
@@ -151,15 +156,11 @@ impl Loader {
         }
     }
 
-    /// Queue `source` of `file`, replacing a job that has not started,
-    /// and answer the job's `id`. Images are read from the file's folder.
+    /// Queue `source` of `file`, replacing a job of that file that has
+    /// not started, and answer the job's `id`. Images are read from the
+    /// file's folder.
     pub fn submit(&self, source: String, file: Option<PathBuf>) -> u64 {
         self.waiting.put(source, file, false)
-    }
-
-    /// The `id` the next job gets.
-    pub fn next_id(&self) -> u64 {
-        self.waiting.next_id()
     }
 
     /// A way to queue jobs from another thread.
@@ -188,8 +189,9 @@ impl Loader {
 pub struct Queue(Arc<Waiting>);
 
 impl Queue {
-    /// Queue the editor's `source` of `file`, replacing a job that has
-    /// not started. The loader tells the editor whether it has an error.
+    /// Queue the editor's `source` of `file`, replacing a job of that
+    /// file that has not started. The loader tells the editor whether
+    /// it has an error.
     pub fn submit(&self, source: String, file: Option<PathBuf>) {
         self.0.put(source, file, true);
     }
@@ -213,10 +215,27 @@ mod tests {
         for _ in 0..3 {
             waiting.put(String::new(), None, false);
         }
-        assert_eq!(waiting.next_id(), 4);
         assert_eq!(waiting.take().unwrap().id, 3);
         waiting.close();
         assert!(waiting.take().is_none());
+    }
+
+    #[test]
+    fn a_job_of_another_file_waits_beside_it_in_order() {
+        let waiting = Waiting::default();
+        let (a, b) = (
+            Some(PathBuf::from("/a.falx")),
+            Some(PathBuf::from("/b.falx")),
+        );
+        waiting.put(String::new(), a.clone(), false);
+        waiting.put(String::new(), b.clone(), true);
+        waiting.put(String::new(), a.clone(), false);
+        assert!(waiting.editor_waits());
+        let first = waiting.take().unwrap();
+        assert_eq!((first.id, first.file), (2, b));
+        assert!(!waiting.editor_waits());
+        let second = waiting.take().unwrap();
+        assert_eq!((second.id, second.file), (3, a));
     }
 
     #[test]

@@ -1,7 +1,7 @@
 -- The falx viewer for a buffer: falx-gui started with --stdio, or one
 -- already running whose socket is in $FALX_SOCKET, sent the buffer's
--- text and cursor as JSON lines, and answering with the source's error
--- and with clicks on the render.
+-- text and cursor as JSON lines, and answering with the source's error,
+-- with clicks on the render, and with the file of a tab shown there.
 
 local M = {}
 
@@ -67,6 +67,15 @@ local function position(buf, offset)
   return row, offset - vim.api.nvim_buf_get_offset(buf, row - 1)
 end
 
+-- the buffer whose name is `path`, if one has it
+local function buffer_of(path)
+  for _, b in ipairs(vim.api.nvim_list_bufs()) do
+    if vim.api.nvim_buf_get_name(b) == path then
+      return b
+    end
+  end
+end
+
 local function receive(message)
   local buf = view.buf
   if message.type == "goto" then
@@ -89,6 +98,27 @@ local function receive(message)
     })
   elseif message.type == "ok" then
     vim.diagnostic.reset(ns, buf)
+  elseif message.type == "open" then
+    -- the person switched tabs in the viewer: show that file in the
+    -- window of the buffer shown so far, and move the viewer to it,
+    -- which sends its text back for the tab to show
+    local win = vim.fn.bufwinid(buf)
+    if win ~= -1 then
+      vim.api.nvim_set_current_win(win)
+    end
+    local target = buffer_of(message.path)
+    local ok, err = pcall(function()
+      if target and vim.api.nvim_buf_is_loaded(target) then
+        vim.cmd.buffer(target)
+      else
+        vim.cmd.edit(vim.fn.fnameescape(message.path))
+      end
+    end)
+    if not ok then
+      vim.notify("falx: cannot open " .. message.path .. ": " .. err, vim.log.levels.ERROR)
+      return
+    end
+    M.switch()
   end
 end
 

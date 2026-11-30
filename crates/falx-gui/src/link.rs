@@ -9,11 +9,16 @@
 //! out  {"type":"goto","offset":96}
 //! out  {"type":"error","offset":40,"message":"unknown command `\\foo`"}
 //! out  {"type":"ok"}
+//! out  {"type":"open","path":"/a/c.falx"}
 //! ```
 //!
 //! Offsets count bytes from the start of the text. falx-gui closes when
-//! stdin closes. When a socket's editor goes, falx-gui follows its file
+//! stdin closes. When a socket's editor goes, falx-gui follows its files
 //! on disk again and waits for the next editor.
+//!
+//! falx-gui keeps each path the editor sends in a tab of its own. An
+//! `open` asks the editor to show the file of the tab the person
+//! switched to and send its text.
 
 use std::ffi::OsStr;
 use std::fs::{self, DirBuilder};
@@ -49,6 +54,9 @@ pub enum Outgoing {
     Error { offset: usize, message: String },
     /// The source has no error.
     Ok,
+    /// Show this file, and send its text in place of the text sent so
+    /// far.
+    Open { path: String },
 }
 
 /// The editor linked now, if one is, shared by the window and the
@@ -262,6 +270,13 @@ mod tests {
         assert_eq!(
             serde_json::to_string(&error).unwrap(),
             r#"{"type":"error","offset":4,"message":"no `\\foo`"}"#
+        );
+        let open = Outgoing::Open {
+            path: "/a/c.falx".into(),
+        };
+        assert_eq!(
+            serde_json::to_string(&open).unwrap(),
+            r#"{"type":"open","path":"/a/c.falx"}"#
         );
     }
 

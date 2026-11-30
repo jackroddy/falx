@@ -113,8 +113,41 @@ local function hooks(b)
 end
 check("the first buffer's autocmds are gone", hooks(buf) == 0, tostring(hooks(buf)))
 check("the second buffer has them", hooks(second) > 0, tostring(hooks(second)))
+
+-- the viewer's "open" for a tab whose buffer is loaded shows that
+-- buffer and moves the link to it
+falx._receive({ type = "error", offset = 0, message = "no" })
+before = #sent_messages("text")
+falx._receive({ type = "open", path = vim.api.nvim_buf_get_name(buf) })
+sent = wait_for("text", before + 1)
+check("open shows the loaded buffer", vim.api.nvim_get_current_buf() == buf, tostring(vim.api.nvim_get_current_buf()))
+check(
+  "and sends its text",
+  #sent > before and sent[#sent].path == vim.api.nvim_buf_get_name(buf) and sent[#sent].text:find("gamma", 1, true) ~= nil,
+  vim.inspect(sent[#sent])
+)
+check("and moves the autocmds to it", hooks(buf) > 0 and hooks(second) == 0, hooks(buf) .. " " .. hooks(second))
+local left = vim.diagnostic.get(second, { severity = vim.diagnostic.severity.ERROR })
+check("and clears the diagnostics of the buffer it left", #left == 0, vim.inspect(left))
+
+-- an "open" for a file no buffer has loaded edits it
+local third = vim.fn.tempname() .. ".falx"
+vim.fn.writefile({ "third" }, third)
+before = #sent_messages("text")
+falx._receive({ type = "open", path = third })
+sent = wait_for("text", before + 1)
+local shown = vim.api.nvim_get_current_buf()
+check("open edits a file no buffer has", vim.api.nvim_buf_get_name(shown) == third, vim.api.nvim_buf_get_name(shown))
+check(
+  "and sends its text",
+  #sent > before and sent[#sent].path == third and sent[#sent].text == "third\n",
+  vim.inspect(sent[#sent])
+)
+check("and moves the autocmds to it", hooks(shown) > 0 and hooks(buf) == 0, hooks(shown) .. " " .. hooks(buf))
+
 falx.toggle()
-check("toggle in the shown buffer closes the viewer", hooks(second) == 0)
+check("toggle in the shown buffer closes the viewer", hooks(shown) == 0)
+vim.fn.delete(third)
 
 -- a viewer that fails: it reads one line, writes a panic to stderr and
 -- exits with status 101, as a Rust panic does

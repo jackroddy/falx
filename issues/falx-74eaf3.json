@@ -13,11 +13,20 @@
   "lease_expires": "2026-11-30T19:50:27.863563081Z",
   "defer_until": null,
   "created_at": "2026-11-30T19:34:48.641326321Z",
-  "updated_at": "2026-11-30T19:35:27.863563081Z",
+  "updated_at": "2026-11-30T19:44:00.237520084Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "2bcea324",
+      "at": "2026-11-30T19:44:00.237519414Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "Correction to the opening of this issue: the plugin already had `M.switch`, so `:FalxView` in another buffer already moved the link to that buffer over the same channel. The work on the plugin side was the `open` message and `buffer_of`, not `switch`.",
+      "commit": "647f537",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "647f537",

@@ -3,26 +3,29 @@
   "title": "A document defines constants with const or newcommand",
   "body": "falx reads no macros today. `\\newcommand` is an unknown command, an error with a line and column. The decision on `falx-e243c9` settled how constants work, and its notes hold the reasoning and the counts behind it.\n\n## Proposal\n\n### Syntax\n\n- A constant is defined on its own line before the body, as `const name = value`. Today's LaTeX-inspired reader accepts these lines among the preamble commands.\n- The value is the rest of the line, trimmed at both ends.\n- The name is letters only. A name falx already knows in text or math, such as `\\section` or `\\text`, is an error at the definition, as is a second definition of a name.\n- A use is written `\\name`. A use keeps the space after it, unlike every other command. `\\name{}` reads as a use followed by an empty group.\n\n### LaTeX definitions\n\n- The reader takes `\\newcommand{\\name}{value}`, `\\newcommand\\name{value}` and `\\newcommand*` with no arguments as constants, only in the preamble.\n- A definition with an argument count, `\\renewcommand` and `\\providecommand` stay errors. `\\def` stays an unknown command.\n- A single newline in a value reads as a space. A blank line in a value is an error.\n- A trailing `\\xspace` in a value is dropped. `\\xspace` anywhere else is an unknown command.\n\n### Values\n\n- A value is source text, read where it is used. In text it is read as text, and in math as math.\n- An error inside a value names the line and column in the definition, and the use that read it.\n- A value may use a constant defined before it.\n\n### Document\n\n- `Document` gains `constants`, each a name and its value source, in definition order.\n- A use in text becomes `Inline::Constant`, holding the name, the inlines read from the value, and the use's span. Text a constant produced maps to the use for click-to-source.\n- A use in math stays in `Formula::source`. The math parser takes the table of constants and reads a value in place.\n- `Document::same_as` compares constants and their uses. `\\tool` and `nail` written out are different documents.\n\n### LaTeX writer\n\n- Each constant is written as `\\newcommand{\\name}{value}` in the preamble.\n- A use in text is written `\\name`, or `\\name{}` where a space follows.\n- Formula source is written unchanged.\n\n## Out of scope\n\n- Definitions with parameters.\n- `\\fpeval` and other arithmetic.\n- Values that span lines in `const` syntax.\n- Checking `const` names against the names LaTeX and its packages define.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/da8619f3",
-  "lease_expires": "2026-11-30T01:23:25.703714112Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T01:08:22.337232876Z",
-  "updated_at": "2026-11-30T01:08:25.703714112Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-30T01:31:31.823888483Z",
+  "closed_at": "2026-11-30T01:31:31.823888483Z",
+  "close_reason": "Landed in 7fea794. The commit message lists what goes past the spec. examples/constants.falx shows each form.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "8f2f8ac",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "7fea794",
+      "branch": "dev"
+    }
   }
 }

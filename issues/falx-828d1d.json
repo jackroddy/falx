@@ -1,0 +1,28 @@
+{
+  "id": "falx-828d1d",
+  "title": "The viewer's error strip moves the whole window down",
+  "body": "`App::banner` in `crates/falx-gui/src/app.rs` draws the last error as a red strip at the top of the window, above the toolbar, in the window's normal layout. When an error appears, the toolbar, sidebar and pages all move down by the strip's height, and they move back up when the error is fixed.\n\n## Proposal\n\nThe strip looks exactly as it does today. It floats over the window at the bottom edge, through una's `Spec::float`, so nothing else moves when it comes and goes. A click on the strip stops at the strip rather than reaching the page under it.",
+  "type": "bug",
+  "status": "open",
+  "priority": 1,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-30T19:20:29.564756328Z",
+  "updated_at": "2026-11-30T19:20:29.564756328Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "7fea794",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

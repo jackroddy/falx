@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T00:50:49.936278392Z",
-  "updated_at": "2026-11-30T00:58:51.755637983Z",
+  "updated_at": "2026-11-30T01:03:00.432150656Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -31,6 +31,14 @@
       "at": "2026-11-30T00:58:51.755636963Z",
       "author": "Jack Roddy/da8619f3",
       "text": "LaTeX definitions that read as constants, decided by Jack on 2026-11-29.\n\n- The reader accepts `\\newcommand{\\name}{value}`, `\\newcommand\\name{value}` and `\\newcommand*` with no arguments. The star only restricts arguments, so with none it means the same thing.\n- A definition with an argument count, such as `[1]`, stays an error. Parameters are the later feature.\n- `\\renewcommand` and `\\providecommand` stay errors. Each overrides or guards a name already taken, and in falx that is always a clash.\n- `\\def` stays an unknown command. In the nail paper's sources every `\\def` belongs to one copied block that builds an `fquote` environment with `@` names and `[#1]` parameters. None of them is a text replacement, against 253 uses of `\\newcommand`. It can be added if a real paper needs it.\n- A definition goes only in the preamble, where `const` goes. In the body it is the \"belongs before the document's text\" error.\n- The value must fit one `const` line. A single newline in it reads as a space. A blank line in it is an error.",
+      "commit": "8f2f8ac",
+      "branch": "dev"
+    },
+    {
+      "id": "14462d01",
+      "at": "2026-11-30T01:03:00.432149916Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "What a constant's value may hold, decided by Jack on 2026-11-29.\n\n- A value is source text, read where it is used. A use in text reads it as text, and a use inside math reads it as math. A value is not parsed once at its definition. This is how the nail paper's math values work, such as `\\texttt{i}^\\texttt{th}`, which carry no `$` of their own.\n- An error inside a value names the line and column in the definition, and the use that read it.\n- A value may use a constant defined before it. Because a constant must come before any constant that uses it, no constant can reach itself.\n- A trailing `\\xspace` in a `\\newcommand` value is accepted and dropped, since a use already keeps the space after it. `\\xspace` anywhere else is an unknown command.\n- `\\fpeval` stays an unknown command. Arithmetic is a separate feature.\n- A value that calls a command falx does not know is the same unknown-command error it would be anywhere else. That includes a parameterised definition, until that feature exists.\n\nThe counts behind this come from the 93 no-argument definitions in the nail paper's `commands.tex`.\n\n| kind | count |\n|---|---|\n| text with commands | 33 |\n| plain text or a number | 26 |\n| math | 15 |\n| uses another constant | 15 |\n| computed with `\\fpeval` | 4 |\n\n28 of the 93 end in `\\xspace`. 4 call one of the 10 macros that `commands.tex` defines with arguments. Some others call commands defined in none of the paper's `.tex` files, such as `\\param` and `\\statepath`.",
       "commit": "8f2f8ac",
       "branch": "dev"
     }

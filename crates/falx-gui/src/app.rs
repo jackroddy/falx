@@ -9,7 +9,8 @@ use std::time::{Duration, Instant, SystemTime};
 use crate::config::Settings;
 use falx::layout;
 use una::{
-    Align, Answer, Choice, Face, Flow, Length, Look, PickFile, PickMode, Picked, Spec, Style, Ui,
+    Align, Answer, Choice, Face, Flow, Length, Look, PickFile, PickMode, Picked, Point, Spec,
+    Style, Ui,
 };
 
 use crate::link::{Editor, Link, Outgoing};
@@ -345,7 +346,6 @@ impl App {
         let mut jump = None;
         let mut clicked = None;
         ui.group(fill, |ui| {
-            self.banner(ui);
             self.bar(ui);
             ui.separator();
             let body = Spec {
@@ -359,6 +359,7 @@ impl App {
                 }
                 clicked = self.pages.show(ui, self.loaded.as_ref(), self.highlight);
             });
+            self.banner(ui);
         });
         if let Some(loaded) = &self.loaded {
             if let Some(k) = jump {
@@ -383,35 +384,46 @@ impl App {
     }
 
     /// The last error, one line of the source's font to each line of it,
-    /// on red.
+    /// on red, floating over the bottom of the window.
     fn banner(&self, ui: &mut Ui) {
         let Some(error) = &self.error else { return };
         let palette = ui.palette().clone();
         let style = Style::small(&palette);
         let pad = style.px(ui, style.padding);
         let spec = Spec {
+            id: ui.id("error"),
             width: Length::Fill(1),
             pad: [pad; 4],
             look: Look {
                 fill: Some(palette.red),
                 ..Look::default()
             },
+            click: true,
             ..Spec::default()
         };
-        ui.group(spec, |ui| {
-            for line in error.shown.lines() {
-                ui.leaf(Spec {
-                    text: line,
-                    width: Length::Text,
-                    height: Length::Text,
-                    face: Face::Chrome,
-                    look: Look {
-                        text: Some(palette.background),
-                        ..Look::default()
-                    },
-                    ..Spec::default()
-                });
-            }
+        let over = Spec {
+            width: Length::Fill(1),
+            height: Length::Fill(1),
+            float: Some(Point { x: 0, y: 0 }),
+            ..Spec::default()
+        };
+        ui.group(over, |ui| {
+            ui.space(Length::Fill(1));
+            ui.group(spec, |ui| {
+                for line in error.shown.lines() {
+                    ui.leaf(Spec {
+                        text: line,
+                        width: Length::Text,
+                        height: Length::Text,
+                        face: Face::Chrome,
+                        look: Look {
+                            text: Some(palette.background),
+                            ..Look::default()
+                        },
+                        ..Spec::default()
+                    });
+                }
+            });
         });
     }
 

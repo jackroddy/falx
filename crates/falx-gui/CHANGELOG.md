@@ -19,6 +19,12 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   startup. It reports a file it cannot read or parse on stderr, then
   draws in the default palette.
 
+### Changed
+
+- The error strip floats over the bottom of the window, so nothing
+  moves when it appears or goes. It used to sit above the toolbar and
+  push the toolbar, sidebar and pages down.
+
 ## [0.2.1] - 2026-11-28
 
 ### Added

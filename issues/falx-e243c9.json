@@ -1,0 +1,28 @@
+{
+  "id": "falx-e243c9",
+  "title": "How does falx define constants, and how do they map to LaTeX's newcommand?",
+  "body": "falx reads no macros today. `\\newcommand`, `\\renewcommand`, `\\providecommand` and `\\def` are unknown commands, so `lang` reports each one as an error with a line and column. A paper converted from LaTeX usually defines short text replacements such as these.\n\n```latex\n\\newcommand{\\R}{\\mathbb{R}}\n\\newcommand{\\tool}{\\textsc{nail}}\n```\n\nThe model on `falx-a2a793` turns text replacements into named constants. Jack named the concept constants in falx on 2026-11-29. A constant is a name for a fixed piece of content. It takes no parameters. Reused formatting with parameters is a separate feature.\n\n## To decide\n\n- The syntax for defining and using a constant in falx's own syntax. That syntax is still open on `falx-b1567c`, so this part waits on it or is settled together with it.\n- Which LaTeX definitions the reader takes as constants. The narrowest choice is `\\newcommand{\\name}{body}` with no argument count. A definition with arguments, `\\renewcommand` and `\\def` stay errors.\n- What a constant's body may hold. The choices are plain text, any inline content such as `\\textsc{nail}`, or math such as `\\mathbb{R}`. A math constant is only valid where math is, so the reader has to check each use against its mode.\n- How `doc::Document` holds a constant. It can keep the definition and each use, or expand each use in the reader.\n- Whether `Document::same_as` treats a use of `\\R` as the same document as `\\mathbb{R}` written out.\n- What happens when a constant's name is a command falx already knows, such as `\\section`.\n\n## Options for the Document\n\n- Keep the constant: `Document` holds each definition and each use. The LaTeX writer writes `\\newcommand{\\R}{\\mathbb{R}}` in the preamble and `\\R` at each use, and a falx writer writes the falx form. Both directions keep the constant. `doc`, layout and both writers have to handle a new inline kind.\n- Expand in the reader: each use becomes its body, and `Document` never sees a constant. This adds the least code, but the constant is gone on a trip through a writer. A LaTeX paper read into falx would come out with every `\\R` written out.\n\nThe lean is to keep the constant, since a trip in both directions is the point of the feature.",
+  "type": "decision",
+  "status": "open",
+  "priority": 2,
+  "labels": [],
+  "parent": null,
+  "blocked_by": [],
+  "related": [],
+  "assignee": null,
+  "lease_expires": null,
+  "defer_until": null,
+  "created_at": "2026-11-30T00:50:49.936278392Z",
+  "updated_at": "2026-11-30T00:50:49.936278392Z",
+  "closed_at": null,
+  "close_reason": null,
+  "resolution": null,
+  "notes": [],
+  "stamps": {
+    "created": {
+      "commit": "8f2f8ac",
+      "branch": "dev"
+    },
+    "closed": null
+  }
+}

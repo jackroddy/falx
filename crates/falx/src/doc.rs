@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use crate::colour::Colour;
+pub use crate::lang::Constant;
 use crate::lang::{self, Arg, Body, Command, Environment, Error, Label, Math, Node, Span};
 use crate::math;
 
@@ -17,6 +18,8 @@ pub struct Document {
     /// The number of text columns: 2 with the `twocolumn` class option,
     /// and 1 otherwise.
     pub columns: u8,
+    /// The constants the preamble defines, in definition order.
+    pub constants: Vec<Constant>,
     pub blocks: Vec<Block>,
 }
 
@@ -47,12 +50,14 @@ impl Document {
             paper,
             size,
             columns,
+            constants,
             blocks,
         } = self.normalised();
         let other = other.normalised();
         paper == other.paper
             && size == other.size
             && columns == other.columns
+            && constants == other.constants
             && blocks == other.blocks
     }
 
@@ -60,6 +65,7 @@ impl Document {
     /// trimmed, with its typed characters written as commands.
     pub fn normalised(&self) -> Document {
         let mut document = self.clone();
+        document.constants.iter_mut().for_each(|c| c.start = 0);
         normalise_blocks(&mut document.blocks);
         document
     }
@@ -148,6 +154,10 @@ fn normalise_inlines(inlines: &mut [Inline]) {
             Inline::Math(formula, _) => normalise_formula(formula),
             Inline::Ref(r) => r.span = 0..0,
             Inline::Cite(c) => c.span = 0..0,
+            Inline::Constant { inlines, span, .. } => {
+                *span = 0..0;
+                normalise_inlines(inlines);
+            }
             Inline::Space | Inline::Tie | Inline::LineBreak => {}
             Inline::Kern(_) | Inline::Skip(_) => {}
         }
@@ -217,8 +227,10 @@ pub(crate) fn for_each_cite(blocks: &mut [Block], f: &mut dyn FnMut(&mut Citatio
 
 fn cites(inlines: &mut [Inline], f: &mut dyn FnMut(&mut Citation)) {
     for inline in inlines {
-        if let Inline::Cite(c) = inline {
-            f(c);
+        match inline {
+            Inline::Cite(c) => f(c),
+            Inline::Constant { inlines, .. } => cites(inlines, f),
+            _ => {}
         }
     }
 }
@@ -779,6 +791,14 @@ pub enum Inline {
     Ref(Reference),
     /// A `\cite`, `\citep` or `\citet`.
     Cite(Citation),
+    /// A use of a constant in text: the text its value sets in the style
+    /// around the use, every span in which is the use's.
+    Constant {
+        name: String,
+        style: Style,
+        inlines: Vec<Inline>,
+        span: Span,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -828,15 +848,18 @@ const PACKAGES: &[(&str, &[&str])] = &[
 /// and a missing `\date` print. The source may leave out
 /// `\documentclass` and `\begin{document}`.
 pub fn build(source: &str, today: &str) -> Result<Document, Error> {
-    let nodes = lang::parse(source)?;
+    let tree = lang::parse(source)?;
+    let nodes = tree.nodes;
     let mut builder = Builder {
         today: today.to_string(),
+        constants: tree.constants,
         ..Builder::default()
     };
     let mut document = Document {
         paper: Paper::Letter,
         size: 10.0,
         columns: 1,
+        constants: Vec::new(),
         blocks: Vec::new(),
     };
     let mut body: Option<&[Node<'_>]> = None;
@@ -844,19 +867,17 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     for (n, node) in nodes.iter().enumerate() {
         match node {
             Node::Space(_) | Node::Par(_) => continue,
-            Node::Command(c) if c.name == "documentclass" => {
-                if preamble {
+            Node::Command(c) if lang::PREAMBLE.contains(&c.name) => match c.name {
+                "documentclass" if preamble => {
                     return Err(Error::new("`\\documentclass` must come first", node.span()));
                 }
-                builder.class(c, &mut document)?;
-            }
-            Node::Command(c) if c.name == "usepackage" => builder.packages(c)?,
-            Node::Command(c) if c.name == "bibliographystyle" => builder.bib_style(c)?,
-            Node::Command(c) if c.name == "definecolor" => builder.define_colour(c)?,
-            Node::Command(c) if c.name == "DeclareUnicodeCharacter" => declared_character(c)?,
-            Node::Command(c) if matches!(c.name, "title" | "author" | "date") => {
-                builder.meta(c)?;
-            }
+                "documentclass" => builder.class(c, &mut document)?,
+                "usepackage" => builder.packages(c)?,
+                "bibliographystyle" => builder.bib_style(c)?,
+                "definecolor" => builder.define_colour(c)?,
+                "DeclareUnicodeCharacter" => declared_character(c)?,
+                _ => builder.meta(c)?,
+            },
             Node::Environment(e) if e.name == "document" => {
                 let Body::Nodes(inner) = &e.body else {
                     unreachable!("document is a text environment")
@@ -885,12 +906,28 @@ pub fn build(source: &str, today: &str) -> Result<Document, Error> {
     let nodes = body.unwrap_or_default();
     document.blocks = builder.blocks(nodes, Style::default())?;
     builder.resolve(&mut document.blocks)?;
+    document.constants = builder.constants;
     Ok(document)
+}
+
+/// The error in a formula that starts at byte `start` and may use
+/// `constants`, at its place in the source.
+pub(crate) fn formula_error(e: math::Error, start: usize, constants: &[Constant]) -> Error {
+    let shift = |at: usize, span: Span| at + span.start..at + span.end;
+    match e.constant {
+        None => Error::new(e.message, shift(start, e.span)),
+        Some((i, used)) => Error {
+            message: e.message,
+            span: shift(constants[i].start, e.span),
+            used: Some(shift(start, used)),
+        },
+    }
 }
 
 #[derive(Default)]
 struct Builder {
     today: String,
+    constants: Vec<Constant>,
     /// The colours `\definecolor` has defined, by name.
     colours: HashMap<String, Colour>,
     title: Option<Vec<Inline>>,
@@ -1905,6 +1942,7 @@ impl Builder {
                 out.push(Inline::Math(formula, style.colour));
             }
             Node::Command(c) => self.inline_command(c, style, out)?,
+            Node::Constant(name, span) => out.push(self.constant(name, span, style)?),
             node => {
                 return Err(Error::new(
                     "this does not belong inside a line of text",
@@ -2055,6 +2093,42 @@ impl Builder {
             }
         };
         push_text(out, text, style, &c.span);
+        Ok(())
+    }
+
+    /// The use of the constant `name` at `span`, its value read as text
+    /// in `style`.
+    fn constant(&mut self, name: &str, span: &Span, style: Style) -> Result<Inline, Error> {
+        let i = self
+            .constants
+            .iter()
+            .position(|c| c.name == name)
+            .expect("the parser reads a use only of a constant it has read");
+        let Constant { value, start, .. } = self.constants[i].clone();
+        let mut inlines = Vec::new();
+        let read = lang::parse_value(&value, &self.constants[..i])
+            .and_then(|nodes| self.run(&nodes, style, &mut inlines))
+            .and_then(|()| self.check_formulas(&inlines, &self.constants[..i]));
+        read.map_err(|e| e.in_value(start, span))?;
+        let mut inlines = trim(inlines);
+        at_use(&mut inlines, span);
+        Ok(Inline::Constant {
+            name: name.to_string(),
+            style,
+            inlines,
+            span: span.clone(),
+        })
+    }
+
+    /// Check the formulas a constant's value sets in text, which layout
+    /// would find only at the use.
+    fn check_formulas(&self, inlines: &[Inline], constants: &[Constant]) -> Result<(), Error> {
+        for inline in inlines {
+            if let Inline::Math(formula, _) = inline {
+                math::check(&formula.source, constants)
+                    .map_err(|e| formula_error(e, formula.start, constants))?;
+            }
+        }
         Ok(())
     }
 
@@ -2225,6 +2299,10 @@ impl Builder {
 
     fn resolve_inlines(&self, inlines: &mut [Inline]) -> Result<(), Error> {
         for inline in inlines {
+            if let Inline::Constant { inlines, .. } = inline {
+                self.resolve_inlines(inlines)?;
+                continue;
+            }
             let Inline::Ref(r) = inline else {
                 continue;
             };
@@ -2552,6 +2630,20 @@ fn blank_commands(source: &mut String, commands: &[&str]) -> bool {
     found
 }
 
+/// Give every span in `inlines` the span of the use that set them.
+fn at_use(inlines: &mut [Inline], used: &Span) {
+    for inline in inlines {
+        match inline {
+            Inline::Text(_, _, span) | Inline::Constant { span, .. } => *span = used.clone(),
+            Inline::Math(formula, _) => formula.start = used.start,
+            Inline::Ref(r) => r.span = used.clone(),
+            Inline::Cite(c) => c.span = used.clone(),
+            Inline::Space | Inline::Tie | Inline::LineBreak => {}
+            Inline::Kern(_) | Inline::Skip(_) => {}
+        }
+    }
+}
+
 fn trim(mut inlines: Vec<Inline>) -> Vec<Inline> {
     while matches!(inlines.last(), Some(Inline::Space)) {
         inlines.pop();
@@ -2629,6 +2721,7 @@ mod tests {
                 Inline::Ref(r) => r.number.clone(),
                 Inline::Cite(c) => format!("<{}>", c.keys.join(",")),
                 Inline::Math(f, _) => format!("${}$", f.source),
+                Inline::Constant { inlines, .. } => format!("[{}]", text(inlines)),
             })
             .collect()
     }
@@ -3769,6 +3862,120 @@ mod tests {
         let options = bare("\\documentclass[12pt,a4paper]{article}\nText.\n");
         assert_eq!((options.size, options.paper), (12.0, Paper::A4));
         assert!(bare("").blocks.is_empty());
+    }
+
+    fn paragraph(d: &Document) -> &[Inline] {
+        let Some(Block::Paragraph { inlines, .. }) = d.blocks.first() else {
+            panic!("{:?}", d.blocks)
+        };
+        inlines
+    }
+
+    #[test]
+    fn const_and_newcommand_define_the_same_constant() {
+        let body = "The \\tool works.\n";
+        let forms = [
+            "const tool = nail\n",
+            "\\newcommand{\\tool}{nail}\n",
+            "\\newcommand\\tool{nail}\n",
+            "\\newcommand*{\\tool}{nail\\xspace}\n",
+        ];
+        let first = bare(&format!("{}{body}", forms[0]));
+        for form in forms {
+            assert!(first.same_as(&bare(&format!("{form}{body}"))), "{form}");
+        }
+        assert_eq!(first.constants.len(), 1);
+        assert_eq!(text(paragraph(&first)), "The [nail] works.");
+    }
+
+    #[test]
+    fn a_constant_is_part_of_the_document() {
+        let used = bare("const tool = nail\nThe \\tool works.\n");
+        assert!(!used.same_as(&bare("const tool = nail\nThe nail works.\n")));
+        assert!(!used.same_as(&bare("const tool = hammer\nThe \\tool works.\n")));
+        let unused = bare("const tool = nail\nThe nail works.\n");
+        assert!(!unused.same_as(&bare("The nail works.\n")));
+        let order = bare("const a = x\nconst b = y\nText.\n");
+        assert!(!order.same_as(&bare("const b = y\nconst a = x\nText.\n")));
+        assert!(used.same_as(&bare(
+            "const tool = nail\n\n% shifted\nThe \\tool  works.\n"
+        )));
+    }
+
+    #[test]
+    fn a_use_reads_its_value_as_text_in_the_style_around_it() {
+        let d = bare("const tool = \\emph{nail}\n\\textbf{a \\tool} and \\tool{}s\n");
+        let inlines = paragraph(&d);
+        assert_eq!(text(inlines), "a [nail] and [nail]s");
+        let Inline::Constant {
+            style,
+            inlines: set,
+            span,
+            ..
+        } = &inlines[2]
+        else {
+            panic!("{inlines:?}")
+        };
+        assert!(style.bold);
+        let Inline::Text(_, inner, inner_span) = &set[0] else {
+            panic!()
+        };
+        assert!(inner.bold && inner.italic);
+        assert_eq!(inner_span, span);
+    }
+
+    #[test]
+    fn a_value_uses_a_constant_defined_before_it() {
+        let d = bare("const a = x\n\\newcommand{\\b}{\\a{} y}\nSee \\b.\n");
+        assert_eq!(text(paragraph(&d)), "See [[x] y].");
+    }
+
+    #[test]
+    fn a_math_constant_stays_in_the_formula_source() {
+        let d = bare("const ith = \\texttt{i}^\\texttt{th}\nThe $\\ith$ entry.\n");
+        let Inline::Math(formula, _) = &paragraph(&d)[2] else {
+            panic!()
+        };
+        assert_eq!(formula.source, "\\ith");
+    }
+
+    #[test]
+    fn an_error_in_a_value_names_the_definition_and_the_use() {
+        assert_eq!(
+            error("const tool = \\textsc{nail}\nThe \\tool."),
+            "1:14: falx does not know `\\textsc` (in the constant used at 2:5)"
+        );
+        assert_eq!(
+            error("const a = \\textsc{x}\nconst b = \\a\nThe \\b."),
+            "1:11: falx does not know `\\textsc` (in the constant used at 3:5)"
+        );
+        assert_eq!(
+            error("const a = \\b\nconst b = x\nThe \\a."),
+            "1:11: falx does not know `\\b` (in the constant used at 3:5)"
+        );
+        assert_eq!(
+            error("const sq = $x \\foo$\nThe \\sq."),
+            "1:15: `\\foo` is not a command falx knows (in the constant used at 2:5)"
+        );
+        assert_eq!(
+            error("const R = \\mathbb{R}\nconst s = $\\R \\foo$\n\\s"),
+            "2:15: `\\foo` is not a command falx knows (in the constant used at 3:1)"
+        );
+        assert_eq!(
+            error("const R = \\mathbb{R}\nThe \\R."),
+            "1:11: falx does not know `\\mathbb` (in the constant used at 2:5)"
+        );
+    }
+
+    #[test]
+    fn a_reference_and_a_citation_in_a_value_resolve() {
+        let d = bare(
+            "\\usepackage{natbib}\nconst see = see \\ref{s} and \\cite{k}\n\\section{A}\\label{s}\n\\see.\n",
+        );
+        let Some(Block::Paragraph { inlines, .. }) = d.blocks.get(1) else {
+            panic!()
+        };
+        assert_eq!(text(inlines), "[see 1 and <k>].");
     }
 
     #[test]

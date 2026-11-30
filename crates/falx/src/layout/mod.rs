@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use crate::colour::Colour;
 use crate::doc::{
-    AlignKind, Bibitem, Block, Citation, Document, Inline, Item, Placement, Reference, Style,
+    self, AlignKind, Bibitem, Block, Constant, Document, Inline, Item, Placement, Reference, Style,
     Table, Width,
 };
 use crate::fonts::{Face, Fonts};
@@ -259,6 +259,7 @@ pub fn layout_with_warnings(
     };
     let mut setter = Setter {
         fonts,
+        constants: &document.constants,
         images,
         sizes,
         widths: Widths::split(text, document.columns),
@@ -310,6 +311,7 @@ pub fn layout_with_warnings(
 
 struct Setter<'a> {
     fonts: &'a Fonts,
+    constants: &'a [Constant],
     images: &'a HashMap<String, Image>,
     sizes: Sizes,
     /// The current column and text widths. `line` is the column.
@@ -390,12 +392,8 @@ impl Setter<'_> {
             Block::Equation {
                 number, formula, ..
             } => {
-                let set = math::layout(self.fonts, &formula.source, true, size).map_err(|e| {
-                    Error::new(
-                        e.message,
-                        formula.start + e.span.start..formula.start + e.span.end,
-                    )
-                })?;
+                let set = math::layout(self.fonts, &formula.source, self.constants, true, size)
+                    .map_err(|e| doc::formula_error(e, formula.start, self.constants))?;
                 let (height, depth) = (set.height, set.depth);
                 let x = left + (width - set.width) / 2.0;
                 let mut marks: Vec<Mark> = paragraph::math_marks(set, formula.span(), None)
@@ -410,12 +408,11 @@ impl Setter<'_> {
             Block::Align { kind, rows } => {
                 let sources: Vec<&str> = rows.iter().map(|r| r.formula.source.as_str()).collect();
                 let gather = *kind == AlignKind::Gather;
-                let set = math::layout_rows(self.fonts, &sources, gather, width, size).map_err(
-                    |(i, e)| {
-                        let start = rows[i].formula.start;
-                        Error::new(e.message, start + e.span.start..start + e.span.end)
-                    },
-                )?;
+                let set =
+                    math::layout_rows(self.fonts, &sources, self.constants, gather, width, size)
+                        .map_err(|(i, e)| {
+                            doc::formula_error(e, rows[i].formula.start, self.constants)
+                        })?;
                 let (height, depth) = (set.math.height, set.math.depth);
                 let source = rows[0].formula.start..rows[rows.len() - 1].formula.span().end;
                 let mut marks: Vec<Mark> = paragraph::math_marks(set.math, source, None)
@@ -581,6 +578,7 @@ impl Setter<'_> {
     ) -> Result<(), Error> {
         let lines = paragraph::set(
             self.fonts,
+            self.constants,
             inlines,
             size,
             self.widths.at_line(width),
@@ -699,7 +697,7 @@ impl Setter<'_> {
         } else {
             (3.25 * ex, 1.5 * ex)
         };
-        let title: Vec<Inline> = title
+        let title: Vec<Inline> = paragraph::flattened(title)
             .iter()
             .map(|i| match i {
                 Inline::Text(t, style, source) => Inline::Text(
@@ -717,13 +715,6 @@ impl Setter<'_> {
                     },
                     ..r.clone()
                 }),
-                Inline::Cite(c) => Inline::Cite(Citation {
-                    style: Style {
-                        bold: true,
-                        ..c.style
-                    },
-                    ..c.clone()
-                }),
                 other => other.clone(),
             })
             .collect();
@@ -732,6 +723,7 @@ impl Setter<'_> {
         self.entries.push(Entry::Skip(above));
         let mut lines = paragraph::set(
             self.fonts,
+            self.constants,
             &title,
             size,
             self.widths.at_line(width),
@@ -821,6 +813,7 @@ impl Setter<'_> {
             let label = match &item.label {
                 Some(label) => paragraph::set(
                     self.fonts,
+                    self.constants,
                     label,
                     size,
                     self.widths.at_line(width),
@@ -895,6 +888,7 @@ impl Setter<'_> {
         // \@makecaption centers a caption that fits on one line
         let mut lines = paragraph::set(
             self.fonts,
+            self.constants,
             &inlines,
             size,
             self.widths.at_line(width),
@@ -904,6 +898,7 @@ impl Setter<'_> {
         if lines.len() == 1 {
             lines = paragraph::set(
                 self.fonts,
+                self.constants,
                 &inlines,
                 size,
                 self.widths.at_line(width),
@@ -922,7 +917,13 @@ impl Setter<'_> {
     }
 
     fn set_table(&mut self, table: &Table, width: f32, size: f32) -> Result<table::Set, Error> {
-        let set = table::set(self.fonts, table, size, self.widths.at_line(width))?;
+        let set = table::set(
+            self.fonts,
+            self.constants,
+            table,
+            size,
+            self.widths.at_line(width),
+        )?;
         if set.width > width + 0.5 {
             self.warnings.push(Warning {
                 message: format!(

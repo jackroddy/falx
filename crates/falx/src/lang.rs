@@ -12,6 +12,9 @@ pub type Span = Range<usize>;
 pub struct Error {
     pub message: String,
     pub span: Span,
+    /// The use of a constant that read `span`, when `span` is in the
+    /// constant's value.
+    pub used: Option<Span>,
 }
 
 impl Error {
@@ -19,13 +22,37 @@ impl Error {
         Error {
             message: message.into(),
             span,
+            used: None,
         }
     }
 
-    /// The error as `line:column: message`, counting both from 1.
+    /// The error as `line:column: message`, counting both from 1, with
+    /// the line and column of the use that read it when it is in a
+    /// constant's value.
     pub fn display(&self, source: &str) -> String {
         let (line, column) = line_column(source, self.span.start);
-        format!("{line}:{column}: {}", self.message)
+        match &self.used {
+            Some(used) => {
+                let (at_line, at_column) = line_column(source, used.start);
+                format!(
+                    "{line}:{column}: {} (in the constant used at {at_line}:{at_column})",
+                    self.message
+                )
+            }
+            None => format!("{line}:{column}: {}", self.message),
+        }
+    }
+
+    /// The error found reading the value of a constant that starts at
+    /// byte `start`, for the use at `used`.
+    pub(crate) fn in_value(mut self, start: usize, used: &Span) -> Error {
+        // an error that already names a use is in the value of a
+        // constant this value uses, and its span is in the source
+        if self.used.is_none() {
+            self.span = start + self.span.start..start + self.span.end;
+        }
+        self.used = Some(used.clone());
+        self
     }
 }
 
@@ -47,6 +74,29 @@ pub fn line_column(source: &str, offset: usize) -> (usize, usize) {
     (line, before[start..].chars().count() + 1)
 }
 
+/// A constant a source defines with `const` or `\newcommand`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Constant {
+    /// The name without the backslash.
+    pub name: String,
+    /// The source text of the value, read where the constant is used.
+    pub value: String,
+    /// The byte the value starts at in the source.
+    //
+    // a value keeps the length of the source it came from, since a line
+    // break in it reads as one space, so its byte `i` is the source's
+    // byte `start + i`
+    pub start: usize,
+}
+
+/// A source read into its top-level nodes, and the constants it
+/// defines in definition order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tree<'a> {
+    pub nodes: Vec<Node<'a>>,
+    pub constants: Vec<Constant>,
+}
+
 /// A piece of the source tree.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Node<'a> {
@@ -63,6 +113,8 @@ pub enum Node<'a> {
     /// A `{ ... }` group.
     Group(Vec<Node<'a>>, Span),
     Command(Command<'a>),
+    /// A use of a constant, its name without the backslash.
+    Constant(&'a str, Span),
     Environment(Environment<'a>),
     Math(Math<'a>),
 }
@@ -75,7 +127,8 @@ impl Node<'_> {
             | Node::Par(span)
             | Node::Tie(span)
             | Node::Amp(span)
-            | Node::Group(_, span) => span.clone(),
+            | Node::Group(_, span)
+            | Node::Constant(_, span) => span.clone(),
             Node::Command(command) => command.span.clone(),
             Node::Environment(environment) => environment.span.clone(),
             Node::Math(math) => math.span.clone(),
@@ -317,6 +370,19 @@ pub const ENVIRONMENTS: &[EnvironmentSignature] = &[
     env("gather*", &[], Content::Math),
 ];
 
+/// The commands that keep a source without `\begin{document}` in its
+/// preamble, as `doc::build` reads them.
+pub const PREAMBLE: &[&str] = &[
+    "documentclass",
+    "usepackage",
+    "bibliographystyle",
+    "definecolor",
+    "DeclareUnicodeCharacter",
+    "title",
+    "author",
+    "date",
+];
+
 pub fn command(name: &str) -> Option<&'static Signature> {
     COMMANDS.iter().find(|s| s.name == name)
 }
@@ -325,11 +391,34 @@ pub fn environment(name: &str) -> Option<&'static EnvironmentSignature> {
     ENVIRONMENTS.iter().find(|s| s.name == name)
 }
 
-/// Read a whole source file into its top-level nodes.
-pub fn parse(source: &str) -> Result<Vec<Node<'_>>, Error> {
-    let mut parser = Parser { source, at: 0 };
+/// Read a whole source file into its top-level nodes and the constants
+/// its preamble defines.
+pub fn parse(source: &str) -> Result<Tree<'_>, Error> {
+    let mut parser = Parser {
+        source,
+        at: 0,
+        preamble: true,
+        known: &[],
+        defined: Vec::new(),
+    };
     let nodes = parser.nodes(Stop::End)?;
-    Ok(nodes)
+    Ok(Tree {
+        nodes,
+        constants: parser.defined,
+    })
+}
+
+/// Read the value of a constant as text, which may use the `constants`
+/// defined before it. Spans are bytes of `value`.
+pub fn parse_value<'a>(value: &'a str, constants: &[Constant]) -> Result<Vec<Node<'a>>, Error> {
+    let mut parser = Parser {
+        source: value,
+        at: 0,
+        preamble: false,
+        known: constants,
+        defined: Vec::new(),
+    };
+    parser.nodes(Stop::End)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -340,12 +429,19 @@ enum Stop<'s> {
     Environment(&'s str),
 }
 
-struct Parser<'a> {
+struct Parser<'a, 'c> {
     source: &'a str,
     at: usize,
+    /// Whether the top level is still in the preamble, where constants
+    /// are defined.
+    preamble: bool,
+    /// The constants defined before the source being read.
+    known: &'c [Constant],
+    /// The constants the source defines, in order.
+    defined: Vec<Constant>,
 }
 
-impl<'a> Parser<'a> {
+impl<'a> Parser<'a, '_> {
     fn peek(&self) -> Option<char> {
         self.source[self.at..].chars().next()
     }
@@ -359,6 +455,19 @@ impl<'a> Parser<'a> {
         let mut nodes = Vec::new();
         loop {
             let start = self.at;
+            if stop == Stop::End && self.preamble {
+                if nodes.last().is_some_and(|node| !keeps_preamble(node)) {
+                    self.preamble = false;
+                } else if self.const_line()? {
+                    continue;
+                } else if self.rest().starts_with("\\newcommand")
+                    && !self.rest()["\\newcommand".len()..]
+                        .starts_with(|c: char| c.is_ascii_alphabetic())
+                {
+                    self.newcommand()?;
+                    continue;
+                }
+            }
             let Some(c) = self.peek() else {
                 return match stop {
                     Stop::End => Ok(nodes),
@@ -539,7 +648,16 @@ impl<'a> Parser<'a> {
                     start..self.at,
                 ));
             }
+            "newcommand" => {
+                return Err(Error::new(
+                    "`\\newcommand` belongs before the document's text",
+                    start..self.at,
+                ));
+            }
             _ => {}
+        }
+        if letters > 0 && self.constant(name) {
+            return Ok(Some(Node::Constant(name, start..self.at)));
         }
         let Some(signature) = command(name) else {
             return Err(Error::new(
@@ -561,6 +679,143 @@ impl<'a> Parser<'a> {
             args,
             span: start..self.at,
         })))
+    }
+
+    fn constant(&self, name: &str) -> bool {
+        self.known
+            .iter()
+            .chain(&self.defined)
+            .any(|c| c.name == name)
+    }
+
+    /// Read a `const name = value` line, when the source is at the start
+    /// of one. False when it is not.
+    fn const_line(&mut self) -> Result<bool, Error> {
+        let line_start = self.source[..self.at].rfind('\n').map_or(0, |i| i + 1);
+        if !self.source[line_start..self.at]
+            .trim_start_matches([' ', '\t'])
+            .is_empty()
+        {
+            return Ok(false);
+        }
+        let line = self.rest().split('\n').next().unwrap_or_default();
+        let Some(after) = line.strip_prefix("const") else {
+            return Ok(false);
+        };
+        if !after.starts_with([' ', '\t']) {
+            return Ok(false);
+        }
+        let name_at = line.len() - after.trim_start().len();
+        let name_len = line[name_at..]
+            .find(|c: char| c.is_whitespace() || c == '=')
+            .unwrap_or(line.len() - name_at);
+        let Some(value) = line[name_at + name_len..].trim_start().strip_prefix('=') else {
+            return Ok(false);
+        };
+        let at = self.at;
+        let name = &line[name_at..name_at + name_len];
+        let value_at = line.len() - value.len();
+        // a `%` starts a comment here as it does in the rest of the
+        // source, and the comment is no part of the value
+        let value = &value[..comment_start(value)];
+        let lead = value.len() - value.trim_start().len();
+        let start = at + value_at + lead;
+        let span = at + name_at..at + name_at + name_len;
+        self.define(name, span, value.trim(), start)?;
+        self.at += line.len();
+        Ok(true)
+    }
+
+    /// Read a `\newcommand` that defines a constant, from its backslash.
+    fn newcommand(&mut self) -> Result<(), Error> {
+        self.at += "\\newcommand".len();
+        if self.peek() == Some('*') {
+            self.at += 1;
+        }
+        self.skip_spaces();
+        let braced = self.peek() == Some('{');
+        if braced {
+            self.at += 1;
+            self.skip_spaces();
+        }
+        if self.peek() != Some('\\') {
+            return Err(Error::new(
+                "`\\newcommand` takes the name of a command here",
+                self.at..self.at,
+            ));
+        }
+        let name_at = self.at + 1;
+        let name_len = self.source[name_at..]
+            .find(|c: char| !c.is_ascii_alphabetic())
+            .unwrap_or(self.source.len() - name_at);
+        if name_len == 0 {
+            return Err(Error::new(
+                "a constant's name is letters only",
+                self.at..self.at + 1,
+            ));
+        }
+        let name = &self.source[name_at..name_at + name_len];
+        self.at = name_at + name_len;
+        if braced {
+            self.skip_spaces();
+            if self.peek() != Some('}') {
+                return Err(Error::new(
+                    "a constant's name is letters only",
+                    name_at - 1..self.at,
+                ));
+            }
+            self.at += 1;
+        }
+        self.skip_spaces();
+        if self.peek() == Some('[') {
+            return Err(Error::new(
+                "falx reads `\\newcommand` only as a constant, which takes no arguments",
+                self.at..self.at + 1,
+            ));
+        }
+        if self.peek() != Some('{') {
+            return Err(Error::new(
+                "`\\newcommand` takes its value in `{...}` here",
+                self.at..self.at,
+            ));
+        }
+        self.at += 1;
+        let value_start = self.at;
+        let raw = self.raw('{')?;
+        if let Some(i) = blank_line(raw) {
+            return Err(Error::new(
+                "a constant's value cannot hold a blank line",
+                value_start + i..value_start + i + 1,
+            ));
+        }
+        // the rest of the source reads `\xspace` as unknown, and a use
+        // keeps the space after it without one
+        let value = raw.trim_end().strip_suffix("\\xspace").unwrap_or(raw);
+        let value = value.replace('\n', " ");
+        self.define(name, name_at - 1..name_at + name_len, &value, value_start)
+    }
+
+    /// Add the constant `name`, which the definition names at `span`.
+    fn define(&mut self, name: &str, span: Span, value: &str, start: usize) -> Result<(), Error> {
+        if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphabetic()) {
+            return Err(Error::new("a constant's name is letters only", span));
+        }
+        if known_command(name) {
+            return Err(Error::new(
+                format!("the constant `\\{name}` would hide falx's command `\\{name}`"),
+                span,
+            ));
+        }
+        if self.constant(name) {
+            return Err(Error::new(format!("`\\{name}` is already defined"), span));
+        }
+        check_value(value, start)?;
+        self.defined.push(Constant {
+            name: name.to_string(),
+            value: value.to_string(),
+            start,
+        });
+        Ok(())
     }
 
     fn args(&mut self, params: &[Param], owner: &str) -> Result<Vec<Option<Arg<'a>>>, Error> {
@@ -776,6 +1031,90 @@ impl<'a> Parser<'a> {
     }
 }
 
+/// Whether `node`, at the top level, leaves the source in its preamble.
+fn keeps_preamble(node: &Node<'_>) -> bool {
+    match node {
+        Node::Space(_) | Node::Par(_) => true,
+        Node::Command(c) => PREAMBLE.contains(&c.name),
+        _ => false,
+    }
+}
+
+/// Whether `\name` is a command falx reads in text or in math.
+fn known_command(name: &str) -> bool {
+    command(name).is_some()
+        || matches!(name, "begin" | "end" | "newcommand")
+        || crate::math::knows(name)
+}
+
+/// The byte where a `%` comment starts in `text`, or its length.
+fn comment_start(text: &str) -> usize {
+    let mut chars = text.char_indices();
+    while let Some((i, c)) = chars.next() {
+        match c {
+            '\\' => {
+                chars.next();
+            }
+            '%' => return i,
+            _ => {}
+        }
+    }
+    text.len()
+}
+
+/// The byte of the line break that starts a blank line in `text`.
+fn blank_line(text: &str) -> Option<usize> {
+    let mut lines = text.match_indices('\n').map(|(i, _)| i).peekable();
+    while let Some(i) = lines.next() {
+        if let Some(&next) = lines.peek()
+            && text[i + 1..next].trim().is_empty()
+        {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Check that a constant's value, which starts at byte `start`, can be
+/// written back as the body of a `\newcommand`.
+fn check_value(value: &str, start: usize) -> Result<(), Error> {
+    let mut opened = Vec::new();
+    let mut chars = value.char_indices();
+    while let Some((i, c)) = chars.next() {
+        let at = start + i;
+        match c {
+            '\\' if chars.next().is_none() => {
+                return Err(Error::new(
+                    "a constant's value cannot end in `\\`",
+                    at..at + 1,
+                ));
+            }
+            '\\' => {}
+            '{' => opened.push(at),
+            '}' if opened.pop().is_none() => {
+                return Err(Error::new("this `}` closes nothing", at..at + 1));
+            }
+            '#' => {
+                return Err(Error::new(
+                    "`#` is only for macro parameters; write `\\#`",
+                    at..at + 1,
+                ));
+            }
+            '%' => {
+                return Err(Error::new(
+                    "falx does not read a comment inside a constant's value",
+                    at..at + 1,
+                ));
+            }
+            _ => {}
+        }
+    }
+    match opened.pop() {
+        Some(at) => Err(Error::new("this `{` is never closed", at..at + 1)),
+        None => Ok(()),
+    }
+}
+
 /// Whether falx accepts the typed character `c` in text.
 pub(crate) fn sets_in_text(c: char) -> bool {
     // the characters that falx's text faces can draw and that pdflatex
@@ -921,7 +1260,9 @@ mod tests {
     use super::*;
 
     fn parse_ok(source: &str) -> Vec<Node<'_>> {
-        parse(source).unwrap_or_else(|e| panic!("{}", e.display(source)))
+        parse(source)
+            .unwrap_or_else(|e| panic!("{}", e.display(source)))
+            .nodes
     }
 
     fn error(source: &str) -> String {
@@ -1242,6 +1583,169 @@ mod tests {
             panic!()
         };
         assert_eq!(e.args[1].as_ref().unwrap().raw(), "@{}lp{3cm}@{}");
+    }
+
+    fn constants(source: &str) -> Vec<(String, String)> {
+        let tree = parse(source).unwrap_or_else(|e| panic!("{}", e.display(source)));
+        tree.constants
+            .into_iter()
+            .map(|c| (c.name, c.value))
+            .collect()
+    }
+
+    fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
+        list.iter()
+            .map(|(n, v)| (n.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn const_lines_in_the_preamble_define_constants() {
+        let source = "\\documentclass{article}\nconst tool =  nail gun  \n  const n=3 % a note\n\\title{The \\tool}\nconst R = \\mathbb{R}\nText.\n";
+        assert_eq!(
+            constants(source),
+            pairs(&[("tool", "nail gun"), ("n", "3"), ("R", "\\mathbb{R}")])
+        );
+        let tree = parse(source).unwrap();
+        let start = tree.constants[0].start;
+        assert_eq!(&source[start..start + 8], "nail gun");
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|n| matches!(n, Node::Text("const", _)))
+        );
+    }
+
+    #[test]
+    fn a_const_line_after_the_preamble_is_text() {
+        assert!(constants("Text.\nconst a = b\n").is_empty());
+        assert!(constants("\\begin{document}\nconst a = b\n\\end{document}").is_empty());
+        assert!(constants("\\usepackage{url} const a = b\n").is_empty());
+        // without an `=` the line is the start of the body
+        let nodes = parse_ok("const is a keyword\n");
+        assert!(matches!(nodes[0], Node::Text("const", _)));
+    }
+
+    #[test]
+    fn newcommand_defines_a_constant_in_each_form() {
+        let source = "\\newcommand{\\a}{x}\n\\newcommand\\b{y}\n\\newcommand*{ \\c }{z}\n\
+                      \\newcommand {\\d} {two\n  lines}\n\\newcommand{\\e}{nail\\xspace}\n";
+        assert_eq!(
+            constants(source),
+            pairs(&[
+                ("a", "x"),
+                ("b", "y"),
+                ("c", "z"),
+                ("d", "two   lines"),
+                ("e", "nail")
+            ])
+        );
+    }
+
+    #[test]
+    fn a_use_keeps_the_space_after_it() {
+        let nodes = parse_ok("const tool = nail\nthe \\tool works \\tool{}s");
+        // the line break that ends the definition is a space
+        assert!(matches!(
+            &nodes[..],
+            [
+                Node::Space(_),
+                Node::Text("the", _),
+                Node::Space(_),
+                Node::Constant("tool", _),
+                Node::Space(_),
+                Node::Text("works", _),
+                Node::Space(_),
+                Node::Constant("tool", _),
+                Node::Group(empty, _),
+                Node::Text("s", _),
+            ] if empty.is_empty()
+        ));
+        let Node::Constant(_, span) = &nodes[3] else {
+            panic!()
+        };
+        assert_eq!(span.len(), "\\tool".len());
+    }
+
+    #[test]
+    fn a_value_reads_the_constants_defined_before_it() {
+        let tree = parse("const a = x\nconst b = \\a y\n").unwrap();
+        let nodes = parse_value(&tree.constants[1].value, &tree.constants[..1]).unwrap();
+        assert!(matches!(nodes[0], Node::Constant("a", _)));
+        assert_eq!(
+            parse_value("\\b", &tree.constants[..1])
+                .unwrap_err()
+                .display("\\b"),
+            "1:1: falx does not know `\\b`"
+        );
+    }
+
+    #[test]
+    fn definitions_that_are_not_constants_are_errors() {
+        assert_eq!(
+            error("const my_tool = x"),
+            "1:7: a constant's name is letters only"
+        );
+        assert_eq!(
+            error("\\newcommand{\\my_tool}{x}"),
+            "1:13: a constant's name is letters only"
+        );
+        assert_eq!(
+            error("const section = x"),
+            "1:7: the constant `\\section` would hide falx's command `\\section`"
+        );
+        assert_eq!(
+            error("\\newcommand{\\frac}{x}"),
+            "1:13: the constant `\\frac` would hide falx's command `\\frac`"
+        );
+        assert_eq!(
+            error("const text = x"),
+            "1:7: the constant `\\text` would hide falx's command `\\text`"
+        );
+        assert_eq!(
+            error("const a = x\n\\newcommand{\\a}{y}"),
+            "2:13: `\\a` is already defined"
+        );
+        assert_eq!(
+            error("\\newcommand{\\a}[1]{#1}"),
+            "1:16: falx reads `\\newcommand` only as a constant, which takes no arguments"
+        );
+        assert_eq!(
+            error("\\renewcommand{\\a}{x}"),
+            "1:1: falx does not know `\\renewcommand`"
+        );
+        assert_eq!(
+            error("\\providecommand{\\a}{x}"),
+            "1:1: falx does not know `\\providecommand`"
+        );
+        assert_eq!(error("\\def\\a{x}"), "1:1: falx does not know `\\def`");
+        assert_eq!(
+            error("Text.\n\\newcommand{\\a}{x}"),
+            "2:1: `\\newcommand` belongs before the document's text"
+        );
+        assert_eq!(
+            error("\\newcommand{\\a}{one\n  \ntwo}"),
+            "1:20: a constant's value cannot hold a blank line"
+        );
+        assert_eq!(
+            error("\\newcommand{\\a}{x\\xspace y}\nText \\xspace"),
+            "2:6: falx does not know `\\xspace`"
+        );
+        assert_eq!(error("const a = x}"), "1:12: this `}` closes nothing");
+        assert_eq!(error("const a = {x"), "1:11: this `{` is never closed");
+        assert_eq!(
+            error("const a = x\\"),
+            "1:12: a constant's value cannot end in `\\`"
+        );
+        assert_eq!(
+            error("const a = #"),
+            "1:11: `#` is only for macro parameters; write `\\#`"
+        );
+        assert_eq!(
+            error("\\newcommand{\\a}{50% off\n}"),
+            "1:19: falx does not read a comment inside a constant's value"
+        );
     }
 
     #[test]

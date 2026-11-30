@@ -1,7 +1,7 @@
 //! Setting a `tabular`: column widths, row heights and rules, after
 //! LaTeX's `array` package and booktabs.
 
-use crate::doc::{Cell, CellAlign, Column, Gap, Row as DocRow, Rule, Spec, Table, Trim};
+use crate::doc::{Cell, CellAlign, Column, Constant, Gap, Row as DocRow, Rule, Spec, Table, Trim};
 use crate::fonts::Fonts;
 use crate::lang::{Error, Span};
 use crate::layout::paragraph::{self, Align};
@@ -104,7 +104,13 @@ fn rules_start(gap: Gap, at: usize) -> f32 {
 
 /// Set `table` at `size`, with `widths` the lengths a `p` column's width
 /// may name.
-pub fn set(fonts: &Fonts, table: &Table, size: f32, widths: Widths) -> Result<Set, Error> {
+pub fn set(
+    fonts: &Fonts,
+    constants: &[Constant],
+    table: &Table,
+    size: f32,
+    widths: Widths,
+) -> Result<Set, Error> {
     let spec = &table.spec;
     let n = spec.columns.len();
     let skip = baseline_skip(size);
@@ -112,9 +118,9 @@ pub fn set(fonts: &Fonts, table: &Table, size: f32, widths: Widths) -> Result<Se
     let mut items = Vec::with_capacity(table.rows.len());
     for row in &table.rows {
         match row {
-            DocRow::Cells(cells) => {
-                items.push(Item::Cells(place(fonts, cells, spec, size, widths)?))
-            }
+            DocRow::Cells(cells) => items.push(Item::Cells(place(
+                fonts, constants, cells, spec, size, widths,
+            )?)),
             DocRow::Rule(rule, source) => items.push(Item::Rule(rule, source)),
         }
     }
@@ -258,6 +264,7 @@ struct Bar {
 
 fn place<'a>(
     fonts: &Fonts,
+    constants: &[Constant],
     cells: &'a [Cell],
     spec: &Spec,
     size: f32,
@@ -275,6 +282,7 @@ fn place<'a>(
                 let width = widths.resolve(width);
                 let lines = paragraph::set(
                     fonts,
+                    constants,
                     &cell.inlines,
                     size,
                     widths.at_line(width),
@@ -285,8 +293,15 @@ fn place<'a>(
             }
             None => {
                 let unbounded = widths.at_line(UNBOUNDED);
-                let lines =
-                    paragraph::set(fonts, &cell.inlines, size, unbounded, 0.0, Align::Left)?;
+                let lines = paragraph::set(
+                    fonts,
+                    constants,
+                    &cell.inlines,
+                    size,
+                    unbounded,
+                    0.0,
+                    Align::Left,
+                )?;
                 let natural = lines.first().map_or(0.0, |l| extent(&l.marks));
                 (lines, natural)
             }
@@ -443,7 +458,7 @@ mod tests {
             column: 345.0,
             text: 345.0,
         };
-        set(&Fonts::embedded(), table, 10.0, widths).unwrap()
+        set(&Fonts::embedded(), &[], table, 10.0, widths).unwrap()
     }
 
     fn width_of(text: &str) -> f32 {

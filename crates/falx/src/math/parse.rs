@@ -8,7 +8,7 @@ use std::ops::Range;
 
 use super::Error;
 use crate::fonts::Face;
-use crate::lang;
+use crate::lang::{self, Constant};
 
 /// What an atom is to the spacing around it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,17 +241,18 @@ fn text_len(source: &str) -> usize {
     source.len()
 }
 
-/// `src`, LaTeX math, as a list of noads.
-pub fn parse(src: &str) -> Result<Vec<Noad>, Error> {
-    Parser::new(src).list(End::Eof, 0..0)
+/// `src`, LaTeX math, as a list of noads. A use of one of `constants`
+/// reads its value in place.
+pub fn parse(src: &str, constants: &[Constant]) -> Result<Vec<Noad>, Error> {
+    Parser::new(src, constants).list(End::Eof, 0..0)
 }
 
 /// `src`, one row of an alignment, as its cells. Each cell after the
 /// first, third and so on starts with an empty atom when `pairs`, as
 /// amsmath's right and left columns do, so that a `=` there is spaced as a
 /// relation after an atom.
-pub fn cells(src: &str, pairs: bool) -> Result<Vec<Vec<Noad>>, Error> {
-    let mut parser = Parser::new(src);
+pub fn cells(src: &str, pairs: bool, constants: &[Constant]) -> Result<Vec<Vec<Noad>>, Error> {
+    let mut parser = Parser::new(src, constants);
     let mut cells = Vec::new();
     loop {
         let mut cell = parser.list(End::Row, 0..0)?;
@@ -347,6 +348,7 @@ struct Parser<'a> {
     at: usize,
     alphabet: Alphabet,
     ended: Ended,
+    constants: &'a [Constant],
 }
 
 fn empty() -> Noad {
@@ -357,14 +359,31 @@ fn prime() -> Noad {
     Noad::Atom(Atom::new(Class::Ord, Nucleus::Char('\u{2032}')))
 }
 
-impl Parser<'_> {
-    fn new(src: &str) -> Parser<'_> {
+impl<'a> Parser<'a> {
+    fn new(src: &'a str, constants: &'a [Constant]) -> Parser<'a> {
         Parser {
             src,
             at: 0,
             alphabet: Alphabet::Default,
             ended: Ended::Row,
+            constants,
         }
+    }
+
+    /// The value of the constant `name` read as math, when it is one.
+    /// `span` is the use.
+    fn constant(&self, name: &str, span: Range<usize>) -> Option<Result<Vec<Noad>, Error>> {
+        let i = self.constants.iter().position(|c| c.name == name)?;
+        // a value sees only the constants defined before it, so no
+        // value can reach itself
+        let mut inner = Parser::new(&self.constants[i].value, &self.constants[..i]);
+        inner.alphabet = self.alphabet;
+        Some(inner.list(End::Eof, 0..0).map_err(|mut e| {
+            // the span stays in the value of the innermost constant,
+            // and the use is the outermost
+            e.constant = Some((e.constant.map_or(i, |(inner, _)| inner), span));
+            e
+        }))
     }
 
     fn peek(&self) -> Option<char> {
@@ -491,7 +510,10 @@ impl Parser<'_> {
                                 ));
                             }
                         },
-                        _ => out.push(self.command(&name, span)?),
+                        _ => match self.constant(&name, span.clone()) {
+                            Some(value) => out.extend(value?),
+                            None => out.push(self.command(&name, span)?),
+                        },
                     }
                 }
                 c => out.push(self.char_noad(c, at..self.at)?),
@@ -514,6 +536,9 @@ impl Parser<'_> {
                         format!("`\\{name}` cannot be an argument; put it in braces"),
                         span,
                     ));
+                }
+                if let Some(value) = self.constant(&name, span.clone()) {
+                    return value;
                 }
                 Ok(vec![self.command(&name, span)?])
             }
@@ -1096,6 +1121,57 @@ pub fn package(name: &str) -> Option<&'static str> {
     }
 }
 
+/// The commands the parser reads that no table holds, and the ones
+/// `doc` takes out of an alignment's rows.
+const STRUCTURE: &[&str] = &[
+    "frac",
+    "sqrt",
+    "mathrm",
+    "operatorname",
+    "mathop",
+    "ensuremath",
+    "mkern",
+    "bmod",
+    "mod",
+    "pmod",
+    "mathbf",
+    "mathit",
+    "mathcal",
+    "mathbb",
+    "mathsf",
+    "mathtt",
+    "boldsymbol",
+    "displaystyle",
+    "textstyle",
+    "scriptstyle",
+    "scriptscriptstyle",
+    "quad",
+    "qquad",
+    "left",
+    "right",
+    "begin",
+    "end",
+    "begingroup",
+    "endgroup",
+    "limits",
+    "nolimits",
+    "label",
+    "nonumber",
+    "notag",
+];
+
+/// Whether `\name` is a command falx reads in math.
+pub(crate) fn knows(name: &str) -> bool {
+    STRUCTURE.contains(&name)
+        || TEXT_COMMANDS.contains(&name)
+        || ACCENTS.iter().any(|a| a.0 == name)
+        || GREEK.iter().any(|g| g.0 == name)
+        || UPGREEK.iter().any(|g| g.0 == name)
+        || LARGE_OPS.iter().any(|op| op.0 == name)
+        || OPERATOR_NAMES.iter().any(|op| op.0 == name)
+        || symbol(name).is_some()
+}
+
 /// The name of every command the tables hold, which tests set one by one.
 #[cfg(test)]
 pub(crate) fn command_names() -> impl Iterator<Item = &'static str> {
@@ -1515,6 +1591,10 @@ const OPERATOR_NAMES: &[(&str, bool)] = &[
 mod tests {
     use super::*;
 
+    fn parse(src: &str) -> Result<Vec<Noad>, Error> {
+        super::parse(src, &[])
+    }
+
     fn atoms(src: &str) -> Vec<Atom> {
         parse(src)
             .unwrap()
@@ -1831,7 +1911,7 @@ mod tests {
         for name in command_names() {
             let src = format!(r"\{name} x");
             for display in [false, true] {
-                let set = crate::math::layout(&fonts, &src, display, 10.0)
+                let set = crate::math::layout(&fonts, &src, &[], display, 10.0)
                     .unwrap_or_else(|e| panic!("{src}: {e}"));
                 assert!(set.width > 0.0, "{src}");
                 assert!(set.glyphs.iter().all(|g| g.id != 0), "{src} uses .notdef");
@@ -2010,7 +2090,7 @@ mod tests {
 
     #[test]
     fn the_cells_of_a_row_split_at_ampersands() {
-        let cells = cells(r"a &= b & c", true).unwrap();
+        let cells = cells(r"a &= b & c", true, &[]).unwrap();
         assert_eq!(cells.len(), 3);
         assert_eq!(cells[1][0], empty());
         assert_eq!(cells[2].len(), 1);
@@ -2030,8 +2110,67 @@ mod tests {
             r"\text{a} \textrm{a} \textbf{a} \textit{a} \texttt{a\_1}",
             r"\mathtt{GLY}_{\mathtt{x}} \operatorname{tr} a \bmod b \pmod{p} \mod q",
         ] {
-            let set = crate::math::layout(&fonts, src, false, 10.0).unwrap();
+            let set = crate::math::layout(&fonts, src, &[], false, 10.0).unwrap();
             assert!(set.glyphs.iter().all(|g| g.id != 0), "{src} uses .notdef");
         }
+    }
+
+    fn table(list: &[(&str, &str)]) -> Vec<Constant> {
+        list.iter()
+            .map(|(name, value)| Constant {
+                name: name.to_string(),
+                value: value.to_string(),
+                start: 0,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_constant_reads_its_value_in_place() {
+        let constants = table(&[("ith", r"\texttt{i}^\texttt{th}"), ("R", r"\mathbb{R}")]);
+        let with = |src| super::parse(src, &constants).unwrap();
+        assert_eq!(with(r"\ith"), parse(r"\texttt{i}^\texttt{th}").unwrap());
+        assert_eq!(with(r"x \R^2"), parse(r"x \mathbb{R}^2").unwrap());
+        assert_eq!(with(r"\frac\R2"), parse(r"\frac{\mathbb{R}}2").unwrap());
+        assert_eq!(with(r"\mathbf{\R}"), parse(r"\mathbf{\mathbb{R}}").unwrap());
+        assert_eq!(with(r"\R{}^2"), parse(r"\mathbb{R}{}^2").unwrap());
+    }
+
+    #[test]
+    fn a_value_uses_only_the_constants_before_it() {
+        let constants = table(&[("a", "x"), ("b", r"\a + y"), ("c", r"\d"), ("d", "z")]);
+        assert_eq!(
+            super::parse(r"\b", &constants).unwrap(),
+            parse("x + y").unwrap()
+        );
+        let e = super::parse(r"q \c", &constants).unwrap_err();
+        assert_eq!(e.message, r"`\d` is not a command falx knows");
+        assert_eq!((e.span, e.constant), (0..2, Some((2, 2..4))));
+    }
+
+    #[test]
+    fn an_error_in_a_value_names_the_value_and_the_outermost_use() {
+        let constants = table(&[("a", r"x \foo"), ("b", r"y + \a")]);
+        let e = super::parse(r"1 + \b", &constants).unwrap_err();
+        assert_eq!(e.message, r"`\foo` is not a command falx knows");
+        assert_eq!((e.span, e.constant), (2..6, Some((0, 4..6))));
+        let e = cells(r"a &= \b", true, &constants).unwrap_err();
+        assert_eq!(e.constant, Some((0, 5..7)));
+    }
+
+    #[test]
+    fn every_name_the_parser_knows_is_a_command() {
+        for name in STRUCTURE
+            .iter()
+            .filter(|n| !matches!(**n, "label" | "nonumber" | "notag"))
+        {
+            let src = format!(r"\{name}");
+            if let Err(e) = parse(&src) {
+                assert!(!e.message.contains("is not a command falx knows"), "{name}");
+            }
+            assert!(knows(name));
+        }
+        assert!(knows("alpha") && knows("sum") && knows("text") && knows("le"));
+        assert!(!knows("tool"));
     }
 }

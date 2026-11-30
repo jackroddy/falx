@@ -5,6 +5,7 @@ use super::Error;
 use super::font::{MathFont, Variant};
 use super::parse::{self, Align, Array, Atom, Class, Kind, Limits, Noad, Nucleus, Style};
 use crate::fonts::{Face, Fonts};
+use crate::lang::Constant;
 use crate::text::{self, Glyph};
 
 /// A formula set into glyphs and rules, and the box around it. Glyphs and
@@ -76,10 +77,17 @@ impl MathBox {
     }
 }
 
-/// `formula`, LaTeX math, set at `size` points to the em of the math font of
-/// `fonts`, in display style when `display` and in text style otherwise.
-pub fn layout(fonts: &Fonts, formula: &str, display: bool, size: f32) -> Result<MathBox, Error> {
-    let list = parse::parse(formula)?;
+/// `formula`, LaTeX math that may use `constants`, set at `size` points to
+/// the em of the math font of `fonts`, in display style when `display`
+/// and in text style otherwise.
+pub fn layout(
+    fonts: &Fonts,
+    formula: &str,
+    constants: &[Constant],
+    display: bool,
+    size: f32,
+) -> Result<MathBox, Error> {
+    let list = parse::parse(formula, constants)?;
     let mode = Mode {
         style: if display { Style::Display } else { Style::Text },
         cramped: false,
@@ -99,13 +107,14 @@ pub fn layout(fonts: &Fonts, formula: &str, display: bool, size: f32) -> Result<
 pub fn layout_rows(
     fonts: &Fonts,
     rows: &[&str],
+    constants: &[Constant],
     gather: bool,
     width: f32,
     size: f32,
 ) -> Result<Aligned, (usize, Error)> {
     let mut cells = Vec::with_capacity(rows.len());
     for (i, row) in rows.iter().enumerate() {
-        let parsed = parse::cells(row, !gather).map_err(|e| (i, e))?;
+        let parsed = parse::cells(row, !gather, constants).map_err(|e| (i, e))?;
         if gather && parsed.len() > 1 {
             let message = "`gather` has one column; use `align` for cells split by `&`";
             return Err((i, Error::new(message, 0..row.len())));
@@ -965,7 +974,7 @@ mod tests {
     const SIZE: f32 = 20.0;
 
     fn set(src: &str) -> MathBox {
-        layout(&Fonts::embedded(), src, false, SIZE).unwrap()
+        layout(&Fonts::embedded(), src, &[], false, SIZE).unwrap()
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -1034,7 +1043,7 @@ mod tests {
     fn a_display_operator_is_larger_and_takes_its_limits_above_and_below() {
         let fonts = Fonts::embedded();
         let text = set(r"\sum_{i=1}^n");
-        let display = layout(&fonts, r"\sum_{i=1}^n", true, SIZE).unwrap();
+        let display = layout(&fonts, r"\sum_{i=1}^n", &[], true, SIZE).unwrap();
         assert!(display.height + display.depth > text.height + text.depth);
         let op = display
             .glyphs
@@ -1181,8 +1190,8 @@ mod tests {
             "\\text{caf\u{e9}} \\textbf{\u{141}\u{f3}d\u{17a}\u{b7}} \\textit{na\u{ef}ve} \\texttt{\u{f1}\u{20ac}}",
         ] {
             for display in [false, true] {
-                let b =
-                    layout(&fonts, src, display, SIZE).unwrap_or_else(|e| panic!("{src:?}: {e}"));
+                let b = layout(&fonts, src, &[], display, SIZE)
+                    .unwrap_or_else(|e| panic!("{src:?}: {e}"));
                 assert!(b.width > 0.0, "{src:?}");
                 assert!(b.glyphs.iter().all(|g| g.id != 0), "{src:?} uses .notdef");
             }
@@ -1255,7 +1264,7 @@ mod tests {
     }
 
     fn rows(src: &[&str], gather: bool) -> Aligned {
-        layout_rows(&Fonts::embedded(), src, gather, 400.0, SIZE).unwrap()
+        layout_rows(&Fonts::embedded(), src, &[], gather, 400.0, SIZE).unwrap()
     }
 
     #[test]
@@ -1312,13 +1321,14 @@ mod tests {
 
     #[test]
     fn a_cell_that_gather_does_not_have_is_an_error_at_its_row() {
-        let e = layout_rows(&Fonts::embedded(), &["a", "b & c"], true, 400.0, SIZE).unwrap_err();
+        let e =
+            layout_rows(&Fonts::embedded(), &["a", "b & c"], &[], true, 400.0, SIZE).unwrap_err();
         assert_eq!(e.0, 1);
     }
 
     #[test]
     fn an_unknown_command_is_an_error_with_its_byte_range() {
-        let e = layout(&Fonts::embedded(), r"x + \foo y", false, SIZE).unwrap_err();
+        let e = layout(&Fonts::embedded(), r"x + \foo y", &[], false, SIZE).unwrap_err();
         assert_eq!(e.span, 4..8);
         assert!(e.message.contains("foo"));
     }

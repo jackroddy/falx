@@ -1,0 +1,16 @@
+\documentclass{article}
+\usepackage{amssymb}
+const tool = \texttt{nail}
+const edition = 2026
+\newcommand{\R}{\mathbb{R}}
+\newcommand*\ith{\texttt{i}^\texttt{th}\xspace}
+const release = \tool{} \edition
+
+\begin{document}
+\section{Constants}
+A constant names a piece of text or math that the preamble defines once.
+The \tool tool reads each use where it stands, so \tool{}s and
+\textbf{\tool} take the style around them. The \release notes say the same.
+
+In math a constant reads as math: the $\ith$ row of a matrix over $\R^n$.
+\end{document}

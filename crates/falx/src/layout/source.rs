@@ -165,6 +165,68 @@ mod tests {
         assert_eq!(&source[span], "alpha");
     }
 
+    fn laid_out(source: &str) -> Result<Vec<Page>, crate::lang::Error> {
+        let document = crate::doc::build(source, "today").unwrap();
+        crate::layout::layout(&document, &Fonts::embedded(), &HashMap::new())
+    }
+
+    #[test]
+    fn text_a_constant_sets_maps_to_the_use() {
+        let source = "const tool = nail gun\nconst ith = \\texttt{i}^\\texttt{th}\n\
+                      alpha \\tool{} the $\\ith$ beta\n";
+        let pages = laid_out(source).unwrap();
+        let words: Vec<&str> = pages[0]
+            .marks
+            .iter()
+            .filter(|m| !m.source.is_empty())
+            .map(|m| &source[m.source.clone()])
+            .collect();
+        assert_eq!(words, ["alpha", "\\tool", "\\tool", "the", "\\ith", "beta"]);
+    }
+
+    fn positions(source: &str) -> Vec<(String, f32)> {
+        laid_out(source).unwrap()[0]
+            .marks
+            .iter()
+            .filter_map(|m| match &m.kind {
+                Kind::Glyphs { text, .. } => Some((text.clone(), m.x)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_use_is_set_as_its_value_written_out() {
+        let used = "const tool = \\texttt{nail}\nThe \\tool tool, \\textbf{\\tool} b.\n";
+        let written = "The \\texttt{nail} tool, \\textbf{\\texttt{nail}} b.\n";
+        assert_eq!(positions(used), positions(written));
+        let document = crate::doc::build(used, "today").unwrap();
+        let crate::doc::Block::Paragraph { inlines, .. } = &document.blocks[0] else {
+            panic!()
+        };
+        let spaces = inlines
+            .windows(2)
+            .filter(|pair| matches!(pair, [crate::doc::Inline::Space, crate::doc::Inline::Space]))
+            .count();
+        assert_eq!(spaces, 0);
+    }
+
+    #[test]
+    fn an_error_in_a_math_value_names_the_definition_and_the_use() {
+        let source = "const R = \\mathbb{R} \\foo\n\\begin{align}\nx &= \\R\n\\end{align}\n$\\R$\n";
+        let e = laid_out(source).unwrap_err();
+        assert_eq!(
+            e.display(source),
+            "1:22: `\\foo` is not a command falx knows (in the constant used at 3:6)"
+        );
+        let source = "const R = \\mathbb{R} \\foo\nText $x + \\R$.\n";
+        let e = laid_out(source).unwrap_err();
+        assert_eq!(
+            e.display(source),
+            "1:22: `\\foo` is not a command falx knows (in the constant used at 2:11)"
+        );
+    }
+
     #[test]
     fn page_numbers_have_no_source() {
         let (_, pages) = pages("alpha");

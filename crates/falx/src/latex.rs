@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::colour::Colour;
 use crate::doc::{
-    AlignKind, AlignRow, Block, CellAlign, Citation, CiteKind, Document, Formula, Image, Inline,
-    Item, Panel, PanelKind, Placement, Row, Rule, Spacing, Spec, Style, Table, VAlign, Width,
+    AlignKind, AlignRow, Block, CellAlign, Citation, CiteKind, Constant, Document, Formula, Image,
+    Inline, Item, Panel, PanelKind, Placement, Row, Rule, Spacing, Spec, Style, Table, VAlign,
+    Width,
 };
 use crate::math;
 
@@ -70,7 +71,7 @@ impl<'d> Writer<'d> {
     }
 
     /// Write the class, the packages, the Greek letters and the colour
-    /// definitions that the body and the title use.
+    /// definitions that the body and the title use, and the constants.
     fn preamble(&self, out: &mut String) {
         let document = self.document;
         let paper = match document.paper {
@@ -100,6 +101,12 @@ impl<'d> Writer<'d> {
                 "\\definecolor{{{}}}{{HTML}}{{{}}}\n",
                 colour_name(*colour),
                 colour.hex()
+            ));
+        }
+        for constant in &document.constants {
+            out.push_str(&format!(
+                "\\newcommand{{\\{}}}{{{}}}\n",
+                constant.name, constant.value
             ));
         }
     }
@@ -551,7 +558,7 @@ impl<'d> Writer<'d> {
 
     /// Write inlines, leaving out their colour.
     fn uncoloured(&self, inlines: &[Inline], out: &mut String) {
-        for inline in inlines {
+        for (i, inline) in inlines.iter().enumerate() {
             match inline {
                 Inline::Text(text, style, _) => match self.url(inline) {
                     Some(address) => {
@@ -579,6 +586,32 @@ impl<'d> Writer<'d> {
                 }
                 Inline::Ref(r) => self.reference(&r.key, r.paren, r.style, out),
                 Inline::Cite(c) => self.citation(c, out),
+                Inline::Constant {
+                    name,
+                    style,
+                    inlines: set,
+                    ..
+                } => {
+                    // the value is written in the preamble as it was
+                    // read, and its commands need their packages here
+                    self.inlines(set, &mut String::new());
+                    // LaTeX drops the space after a command name, and a
+                    // letter after it would read as part of the name
+                    let apart = match inlines.get(i + 1) {
+                        Some(Inline::Space) => true,
+                        Some(Inline::Text(text, ..)) => {
+                            text.starts_with(|c: char| c.is_ascii_alphabetic())
+                        }
+                        _ => false,
+                    };
+                    styled(*style, out, |out| {
+                        out.push('\\');
+                        out.push_str(name);
+                        if apart {
+                            out.push_str("{}");
+                        }
+                    });
+                }
             }
         }
     }
@@ -621,7 +654,13 @@ impl<'d> Writer<'d> {
         let source = math::typed_as_commands(source);
         // what is left outside ASCII is the text of `\text` and its kin
         self.typed(&source, out);
-        let mut rest = &source[..];
+        self.math_packages(&source, &self.document.constants);
+    }
+
+    /// Record the package of each command and environment in a formula
+    /// that may use `constants`, and in the values of those it uses.
+    fn math_packages(&self, source: &str, constants: &[Constant]) {
+        let mut rest = source;
         while let Some(at) = rest.find('\\') {
             rest = &rest[at + 1..];
             let end = rest
@@ -633,6 +672,11 @@ impl<'d> Writer<'d> {
                 // `\\`, `\{` and the like name no package
                 let skip = rest.chars().next().map_or(0, char::len_utf8);
                 rest = &rest[skip..];
+            } else if let Some(i) = constants.iter().position(|c| c.name == name) {
+                // the preamble writes the value as typed
+                let value = &constants[i].value;
+                value.chars().for_each(|c| self.uses_letter(c));
+                self.math_packages(value, &constants[..i]);
             } else if let Some(package) = math::package(name) {
                 self.uses(package);
             } else if name == "begin"
@@ -703,6 +747,7 @@ fn colour_of(inline: &Inline) -> Option<Option<Colour>> {
         Inline::Ref(r) => Some(r.style.colour),
         Inline::Cite(c) => Some(c.style.colour),
         Inline::Math(_, colour) => Some(*colour),
+        Inline::Constant { style, .. } => Some(style.colour),
         _ => None,
     }
 }
@@ -1694,5 +1739,42 @@ mod tests {
         let words = vec!["word"; 60].join(" ");
         let tex = check(&words);
         assert!(tex.lines().all(|l| l.len() < 80));
+    }
+
+    #[test]
+    fn constants_round_trip_as_newcommand() {
+        let source = "\\usepackage{amsmath,amssymb,xcolor}\nconst tool = nail\n\
+                      \\newcommand{\\R}{\\mathbb{R}}\n\\newcommand*\\ith{\\texttt{i}^\\texttt{th}\\xspace}\n\
+                      const both = \\tool{} and \\emph{more}\nconst unused = x\n\
+                      \\title{On \\tool}\n\\begin{document}\n\\maketitle\n\
+                      The \\tool works, \\tool{}s and \\tool. \\textbf{\\tool} \\emph{a \\both}\n\
+                      \\textcolor{red}{x \\tool} \\tool{} $\\R^2$ and the $\\ith$ row.\n\
+                      \\section{\\tool}\n\\end{document}\n";
+        let document = build(source);
+        let tex = round_trip(&document);
+        assert!(tex.contains(
+            "\\newcommand{\\tool}{nail}\n\\newcommand{\\R}{\\mathbb{R}}\n\
+             \\newcommand{\\ith}{\\texttt{i}^\\texttt{th}}\n\
+             \\newcommand{\\both}{\\tool{} and \\emph{more}}\n\\newcommand{\\unused}{x}\n\
+             \\title{On \\tool}\n"
+        ));
+        assert!(tex.contains("The \\tool{} works, \\tool{}s and \\tool. \\textbf{\\tool{}}"));
+        assert!(tex.contains("\\textit{a} \\textit{\\both{}}"));
+        assert!(tex.contains("\\textcolor{red}{x \\tool} \\tool{} $\\R^2$"));
+        assert!(tex.contains("\\section{\\tool}"));
+        assert!(tex.contains("\\usepackage{amssymb}\n"));
+    }
+
+    #[test]
+    fn a_constant_loads_the_packages_of_its_value() {
+        let source = "\\usepackage{amssymb,url,upgreek}\nconst R = \\mathbb{R}\n\
+                      const site = \\url{https://example.org}\nconst a = \u{3b1}\n\
+                      $\\R$ at \\site{} and \\a.\n";
+        let tex = round_trip(&build(source));
+        assert!(tex.contains("\\usepackage{amssymb}\n"));
+        assert!(tex.contains("\\usepackage{url}\n"));
+        assert!(tex.contains("\\DeclareUnicodeCharacter{03B1}"));
+        let unused = round_trip(&build("const R = \\mathbb{R}\nText.\n"));
+        assert!(!unused.contains("\\usepackage"));
     }
 }

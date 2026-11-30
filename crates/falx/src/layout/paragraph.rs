@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use crate::colour::Colour;
-use crate::doc::{Inline, Style};
+use crate::doc::{self, Constant, Inline, Style};
 use crate::fonts::{Face, Fonts};
 use crate::lang::Error;
 use crate::lang::Span;
@@ -111,6 +111,7 @@ const HYPHEN_PENALTY: f32 = 50.0;
 /// right by `indent`.
 pub fn set(
     fonts: &Fonts,
+    constants: &[Constant],
     inlines: &[Inline],
     size: f32,
     widths: Widths,
@@ -119,7 +120,7 @@ pub fn set(
 ) -> Result<Vec<Line>, Error> {
     let width = widths.line;
     let rigid = align != Align::Justify;
-    let inlines = &*words_of_citations(inlines);
+    let inlines = &*flattened(inlines);
     let mut list = List::default();
     let glue = |width: f32, stretch: f32, shrink: f32| {
         if rigid {
@@ -174,7 +175,9 @@ pub fn set(
                 // a number does not end a sentence
                 last_text = Some(("", r.style));
             }
-            Inline::Cite(_) => unreachable!("`words_of_citations` replaced it"),
+            Inline::Cite(_) | Inline::Constant { .. } => {
+                unreachable!("`flattened` replaced it")
+            }
             Inline::Space | Inline::Tie => {
                 if matches!(inline, Inline::Tie) {
                     list.push(penalty(FORBIDDEN), None);
@@ -197,12 +200,8 @@ pub fn set(
                 list.push(penalty(FORCED), None);
             }
             Inline::Math(formula, colour) => {
-                let set = math::layout(fonts, &formula.source, false, size).map_err(|e| {
-                    Error::new(
-                        e.message,
-                        formula.start + e.span.start..formula.start + e.span.end,
-                    )
-                })?;
+                let set = math::layout(fonts, &formula.source, constants, false, size)
+                    .map_err(|e| doc::formula_error(e, formula.start, constants))?;
                 let width = set.width;
                 let (height, depth) = (set.height, set.depth);
                 let piece = Piece {
@@ -338,19 +337,28 @@ fn hyphen_points(word: &str) -> Vec<usize> {
     points
 }
 
-/// The inlines with each citation as the words of its text.
-fn words_of_citations(inlines: &[Inline]) -> Cow<'_, [Inline]> {
-    if !inlines.iter().any(|i| matches!(i, Inline::Cite(_))) {
+/// The inlines with each citation as the words of its text and each use
+/// of a constant as the inlines it sets.
+pub(crate) fn flattened(inlines: &[Inline]) -> Cow<'_, [Inline]> {
+    if !inlines
+        .iter()
+        .any(|i| matches!(i, Inline::Cite(_) | Inline::Constant { .. }))
+    {
         return Cow::Borrowed(inlines);
     }
     let mut out = Vec::with_capacity(inlines.len());
+    flatten(inlines, &mut out);
+    Cow::Owned(out)
+}
+
+fn flatten(inlines: &[Inline], out: &mut Vec<Inline>) {
     for inline in inlines {
         match inline {
             Inline::Cite(c) => out.extend(c.inlines()),
+            Inline::Constant { inlines, .. } => flatten(inlines, out),
             other => out.push(other.clone()),
         }
     }
-    Cow::Owned(out)
 }
 
 /// The marks of a formula, relative to its start on the baseline.
@@ -493,7 +501,7 @@ mod tests {
     #[test]
     fn a_narrow_justified_paragraph_breaks_inside_words() {
         let fonts = Fonts::embedded();
-        let lines = set(&fonts, &words(LONG), 10.0, NARROW, 0.0, Align::Justify).unwrap();
+        let lines = set(&fonts, &[], &words(LONG), 10.0, NARROW, 0.0, Align::Justify).unwrap();
         let texts = line_texts(&lines);
         assert!(texts.iter().any(|t| t.ends_with('-')), "{texts:?}");
         let joined = texts.join(" ").replace("- ", "");
@@ -503,7 +511,7 @@ mod tests {
     #[test]
     fn ragged_and_mono_text_does_not_hyphenate() {
         let fonts = Fonts::embedded();
-        let lines = set(&fonts, &words(LONG), 10.0, NARROW, 0.0, Align::Left).unwrap();
+        let lines = set(&fonts, &[], &words(LONG), 10.0, NARROW, 0.0, Align::Left).unwrap();
         assert!(!line_texts(&lines).iter().any(|t| t.ends_with('-')));
         let mono = Style {
             mono: true,
@@ -516,7 +524,7 @@ mod tests {
                 other => other,
             })
             .collect();
-        let lines = set(&fonts, &inlines, 10.0, NARROW, 0.0, Align::Justify).unwrap();
+        let lines = set(&fonts, &[], &inlines, 10.0, NARROW, 0.0, Align::Justify).unwrap();
         assert!(!line_texts(&lines).iter().any(|t| t.ends_with('-')));
     }
 }

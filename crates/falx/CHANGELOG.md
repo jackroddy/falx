@@ -15,6 +15,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   the first text or command that the preamble does not take.
 - `colour::Palette` holds the `paper` and `ink` colours of a page. Its
   default is black ink on white paper.
+- A preamble may define constants, each as a `const name = value` line
+  or as `\newcommand{\name}{value}` with no argument count. falx reads
+  the value at each use of `\name`, as text in text and as math in a
+  formula. The space after a use stays. falx reports an error inside a
+  value at its line and column in the definition, and gives the line
+  and column of the use that read it. The LaTeX writer writes each
+  constant as `\newcommand` and each use as `\name`.
 
 ### Changed
 
@@ -27,6 +34,14 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   no longer build the same document.
 - The LaTeX writer writes `\textcolor{black}` around text the source
   set in black. It used to leave black out.
+- `lang::parse` returns a `lang::Tree`, which holds the nodes and the
+  `lang::Constant`s the source defines. `lang::Node` has a `Constant`
+  variant for a use, and `lang::Error` has a `used` field for an error
+  inside a value.
+- `doc::Document` has a `constants` field, and `doc::Inline` has a
+  `Constant` variant for a use in text.
+- `math::layout` and `math::layout_rows` take the table of constants.
+  `math::Error` has a `constant` field for an error inside a value.
 
 ## [0.3.0] - 2026-11-28
 

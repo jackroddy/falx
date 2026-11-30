@@ -3,20 +3,20 @@
   "title": "The viewer holds several files, and the neovim plugin moves between them",
   "body": "`falx-gui` shows one document. `App` in `crates/falx-gui/src/app.rs` holds one source, one loaded result and one `Pages`. The neovim plugin in `editors/nvim/lua/falx/init.lua` keeps at most one link and follows one buffer. `:FalxView` in the followed buffer stops the viewer, and in any other buffer it does nothing useful. The `text` message already carries the buffer's `path`.\n\nJack wants the viewer to hold several files at once and to work with the plugin the way the acre viewer does, matching its behaviour exactly.\n\n## Proposal\n\n### Viewer\n\n- `App` holds a list of documents and the index of the shown one. Each document keeps its own path, source, loaded pages, error, scroll and zoom.\n- A tab bar under the toolbar shows each document's file name, or \"untitled\" for a buffer with no name, with the full path as a tooltip. The window title names the shown document.\n- A tab's x closes it after a confirmation. Closing the shown tab shows the next tab, or else the last. Closing the last tab leaves an empty viewer.\n- With `--stdio` the viewer starts with no tabs. Without it, each file named on the command line opens in a tab, and the last one is shown.\n- A `text` message for a path with no tab opens one, and for a path with a tab shows that tab. That document becomes the linked one. At most one document is linked.\n- `ok`, `error` and `goto` describe the linked document only, as today. A click on a tab that is not linked does not send `goto`.\n- When no editor is linked, each tab watches its own file on disk.\n\n### Protocol\n\n- New viewer-to-editor message `{\"type\":\"open\",\"path\":\"/a/c.falx\"}`, sent when the user shows a tab that is not the linked document and has a path.\n\n### Plugin\n\n- `:FalxView` in a buffer other than the followed one moves the link to that buffer. The plugin clears the old buffer's diagnostics and autocommands, follows the new buffer, and sends its text and cursor over the same channel.\n- `:FalxView` in the followed buffer stops the viewer, as today.\n- On `open`, the plugin focuses the followed buffer's window, shows the buffer named by the path with `:buffer`, or `:edit`s the file when no buffer has it, then moves the link there.\n- Wiping the followed buffer ends the link, as today.\n\n## Out of scope\n\nJack chose to match acre exactly, so these stay out.\n\n- Moving the viewer when the user enters another buffer, with no `:FalxView`.\n- Closing a tab when its buffer is wiped, and any close message.\n- Tracking edits to buffers other than the followed one.",
   "type": "feature",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/da8619f3",
-  "lease_expires": "2026-11-30T19:50:27.863563081Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T19:34:48.641326321Z",
-  "updated_at": "2026-11-30T19:44:00.237520084Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-30T19:58:59.806693944Z",
+  "closed_at": "2026-11-30T19:58:59.806693944Z",
+  "close_reason": "Landed in 9b84a09. The note on this issue corrects what the opening says about `:FalxView`.",
+  "resolution": "done",
   "notes": [
     {
       "id": "2bcea324",
@@ -32,6 +32,9 @@
       "commit": "647f537",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "9b84a09",
+      "branch": "dev"
+    }
   }
 }

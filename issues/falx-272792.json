@@ -3,26 +3,29 @@
   "title": "The first tab pushes the pages down",
   "body": "`App::tabs` in `crates/falx-gui/src/app.rs` draws nothing while no document is open, as in `falx-gui --stdio` before the editor sends text. The bar appears with the first tab and pushes the pages down, which breaks the rule in `CLAUDE.md` under \"The viewer\".\n\n## Proposal\n\nThe tab bar keeps the height of one tab whether or not any tab is open.",
   "type": "bug",
-  "status": "in_progress",
+  "status": "closed",
   "priority": 1,
   "labels": [],
   "parent": null,
   "blocked_by": [],
   "related": [],
   "assignee": "Jack Roddy/da8619f3",
-  "lease_expires": "2026-11-30T20:21:09.525041272Z",
+  "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T20:06:09.506346841Z",
-  "updated_at": "2026-11-30T20:06:09.525041272Z",
-  "closed_at": null,
-  "close_reason": null,
-  "resolution": null,
+  "updated_at": "2026-11-30T20:11:18.855375965Z",
+  "closed_at": "2026-11-30T20:11:18.855375965Z",
+  "close_reason": "Landed in 04c6d75. A hidden tab holds the bar at a tab's height.",
+  "resolution": "done",
   "notes": [],
   "stamps": {
     "created": {
       "commit": "9b84a09",
       "branch": "dev"
     },
-    "closed": null
+    "closed": {
+      "commit": "04c6d75",
+      "branch": "dev"
+    }
   }
 }

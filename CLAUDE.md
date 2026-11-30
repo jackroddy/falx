@@ -99,6 +99,13 @@ that variable the test passes without starting Podman. The script
 builds its image from `scripts/latex/Containerfile` the first time.
 That build needs the network.
 
+## The viewer
+
+Only the user moves the pages in `falx-gui`. Scrolling, zooming,
+resizing the window and switching tabs move them. Nothing else does.
+A strip, bar or panel that comes and goes floats over the pages and
+takes no room from them.
+
 ## Branches
 
 All working changes go on `dev`. Do not open a feature branch unless Jack asks

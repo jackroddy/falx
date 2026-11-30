@@ -13,7 +13,7 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T00:50:49.936278392Z",
-  "updated_at": "2026-11-30T01:05:09.231999173Z",
+  "updated_at": "2026-11-30T01:07:27.535642154Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
@@ -55,6 +55,14 @@
       "at": "2026-11-30T01:05:09.231998483Z",
       "author": "Jack Roddy/da8619f3",
       "text": "`Document::same_as` and constants, decided by Jack on 2026-11-29. Constants are part of the document.\n\n- Two documents match only when they define the same constants, with the same names and values in the same order, and use them in the same places.\n- A use of `\\tool` and `nail` written out are different documents, though they set the same text.\n- A definition that nothing uses still counts.\n\nRejected: comparing only what each use produced. A writer that expanded every constant would then pass the round-trip tests while losing the constants. The rule in `CLAUDE.md` that collapses LaTeX spellings covers two ways of writing one thing, such as `\\newcommand` and `\\newcommand*` with no arguments. A constant is a name the author chose to keep, so it is not a spelling.",
+      "commit": "8f2f8ac",
+      "branch": "dev"
+    },
+    {
+      "id": "d8ad2a6d",
+      "at": "2026-11-30T01:07:27.535641364Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "Name clashes, decided by Jack on 2026-11-29.\n\n- A constant named after a command falx knows is an error at its definition, naming the command it would hide. Both the text command table and the math table count, since a constant can be used in either.\n- A second definition of the same name is an error at the second definition.\n- A `const` whose name LaTeX or a package already defines is not checked. For example, `const year = 2026` is accepted, and the LaTeX writer's `\\newcommand{\\year}{2026}` then fails under pdflatex with \"Command \\year already defined\". Jack accepted that risk. Constants read from a LaTeX source cannot hit it, since that source's own `\\newcommand` already compiled. A check against a list of LaTeX's names, generated in the Podman container for the packages the writer loads, stays possible if it comes up.\n- A command falx adds later with the same name as a constant will stop documents that define it from reading. That is left for whenever it happens.",
       "commit": "8f2f8ac",
       "branch": "dev"
     }

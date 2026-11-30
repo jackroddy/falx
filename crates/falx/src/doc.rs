@@ -774,7 +774,7 @@ pub enum Inline {
     /// that is not in ems.
     Skip(Width),
     /// A formula in the colour of the text around it.
-    Math(Formula, Colour),
+    Math(Formula, Option<Colour>),
     /// A `\ref` or `\eqref`.
     Ref(Reference),
     /// A `\cite`, `\citep` or `\citet`.
@@ -798,7 +798,8 @@ pub struct Style {
     pub bold: bool,
     pub italic: bool,
     pub mono: bool,
-    pub colour: Colour,
+    /// The colour the source sets, or `None` for the ink.
+    pub colour: Option<Colour>,
 }
 
 /// The packages falx implements, each with the options it accepts. A
@@ -1865,7 +1866,7 @@ impl Builder {
         for node in nodes {
             match node {
                 Node::Command(c) if c.name == "color" => {
-                    style.colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                    style.colour = Some(self.colour(c.args[0].as_ref(), required(c, 1))?);
                 }
                 node => self.inline(node, style, out)?,
             }
@@ -1951,7 +1952,7 @@ impl Builder {
         }
         let text = match c.name {
             "textcolor" => {
-                let colour = self.colour(c.args[0].as_ref(), required(c, 1))?;
+                let colour = Some(self.colour(c.args[0].as_ref(), required(c, 1))?);
                 let Some(Arg::Nodes(nodes, _)) = &c.args[2] else {
                     unreachable!("textcolor takes text")
                 };
@@ -3542,7 +3543,7 @@ mod tests {
     }
 
     /// The text and colour of each run of text in the first paragraph.
-    fn runs(d: &Document) -> Vec<(String, Colour)> {
+    fn runs(d: &Document) -> Vec<(String, Option<Colour>)> {
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!("expected a paragraph")
         };
@@ -3555,8 +3556,8 @@ mod tests {
             .collect()
     }
 
-    const RED: Colour = Colour::new(255, 0, 0);
-    const BLUE: Colour = Colour::new(0, 0, 255);
+    const RED: Option<Colour> = Some(Colour::new(255, 0, 0));
+    const BLUE: Option<Colour> = Some(Colour::new(0, 0, 255));
 
     #[test]
     fn textcolor_colours_its_text_only() {
@@ -3564,10 +3565,10 @@ mod tests {
         assert_eq!(
             runs(&d),
             [
-                ("a".into(), Colour::BLACK),
+                ("a".into(), None),
                 ("b".into(), RED),
                 ("c".into(), RED),
-                ("d".into(), Colour::BLACK)
+                ("d".into(), None)
             ]
         );
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
@@ -3580,17 +3581,30 @@ mod tests {
     }
 
     #[test]
+    fn black_the_source_names_is_not_the_ink() {
+        let d = coloured("a \\textcolor{black}{b} {\\color{black} c}");
+        assert_eq!(
+            runs(&d),
+            [
+                ("a".into(), None),
+                ("b".into(), Some(Colour::BLACK)),
+                ("c".into(), Some(Colour::BLACK))
+            ]
+        );
+    }
+
+    #[test]
     fn color_colours_the_rest_of_its_group() {
         let d = coloured("a {b \\color{blue} c {\\color{red} d} e} f");
         assert_eq!(
             runs(&d),
             [
-                ("a".into(), Colour::BLACK),
-                ("b".into(), Colour::BLACK),
+                ("a".into(), None),
+                ("b".into(), None),
                 ("c".into(), BLUE),
                 ("d".into(), RED),
                 ("e".into(), BLUE),
-                ("f".into(), Colour::BLACK)
+                ("f".into(), None)
             ]
         );
     }
@@ -3623,14 +3637,14 @@ mod tests {
             "\\definecolor{grey}{rgb}{0.2,0.2,0.2}\\textcolor{brand}{a}\\textcolor{grey}{b}\
              \\textcolor{brand!50!black}{c}\\textcolor[HTML]{00FF00}{d}\\textcolor[RGB]{0,0,255}{e}",
         );
-        let colours: Vec<Colour> = runs(&d).into_iter().map(|r| r.1).collect();
+        let colours: Vec<Option<Colour>> = runs(&d).into_iter().map(|r| r.1).collect();
         assert_eq!(
             colours,
             [
-                Colour::new(255, 128, 0),
-                Colour::new(51, 51, 51),
-                Colour::new(128, 64, 0),
-                Colour::new(0, 255, 0),
+                Some(Colour::new(255, 128, 0)),
+                Some(Colour::new(51, 51, 51)),
+                Some(Colour::new(128, 64, 0)),
+                Some(Colour::new(0, 255, 0)),
                 BLUE,
             ]
         );
@@ -3642,14 +3656,14 @@ mod tests {
         let Block::Paragraph { inlines, .. } = &d.blocks[0] else {
             panic!()
         };
-        let colours: Vec<Colour> = inlines
+        let colours: Vec<Option<Colour>> = inlines
             .iter()
             .filter_map(|i| match i {
                 Inline::Math(_, colour) => Some(*colour),
                 _ => None,
             })
             .collect();
-        assert_eq!(colours, [RED, BLUE, Colour::BLACK]);
+        assert_eq!(colours, [RED, BLUE, None]);
     }
 
     #[test]

@@ -13,6 +13,20 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   Without `\documentclass`, falx sets an article at 10pt on letter
   paper in one column. Without `\begin{document}`, the body starts at
   the first text or command that the preamble does not take.
+- `colour::Palette` holds the `paper` and `ink` colours of a page. Its
+  default is black ink on white paper.
+
+### Changed
+
+- `render::raster` takes a `Palette`. It fills the page with `paper`
+  and draws each mark that has no colour of its own in `ink`.
+  `render::pdf` draws black on white as before.
+- The colour of `doc::Style`, `Inline::Math` and `layout::Mark` is an
+  `Option<Colour>`, where `None` is the ink. A colour the source names
+  stays `Some`, black included. `\textcolor{black}{x}` and plain `x`
+  no longer build the same document.
+- The LaTeX writer writes `\textcolor{black}` around text the source
+  set in black. It used to leave black out.
 
 ## [0.3.0] - 2026-11-28
 

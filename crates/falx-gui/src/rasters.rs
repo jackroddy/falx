@@ -7,6 +7,7 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use falx::colour::Palette;
 use falx::render;
 
 use crate::load::Loaded;
@@ -136,8 +137,9 @@ pub struct Rasters {
 }
 
 impl Rasters {
-    /// Start `threads` threads. They call `wake` after each page.
-    pub fn start(wake: Wake, threads: usize) -> Rasters {
+    /// Start `threads` threads, which draw in `palette`. They call `wake`
+    /// after each page.
+    pub fn start(wake: Wake, threads: usize, palette: Palette) -> Rasters {
         let queue = Arc::new(Queue::default());
         let current = Arc::new(AtomicU64::new(0));
         let (tx, done) = channel();
@@ -150,7 +152,7 @@ impl Rasters {
                         continue;
                     }
                     let start = Instant::now();
-                    let (width, height, rgba) = draw(&request);
+                    let (width, height, rgba) = draw(&request, palette);
                     if timing::on() {
                         let took = start.elapsed().as_secs_f64() * 1e3;
                         eprintln!(
@@ -227,13 +229,14 @@ impl Drop for Rasters {
     }
 }
 
-fn draw(request: &Request) -> (usize, usize, Vec<u8>) {
+fn draw(request: &Request, palette: Palette) -> (usize, usize, Vec<u8>) {
     let loaded = &request.loaded;
     let (Slot::Page(k) | Slot::Thumb(k)) = request.slot;
     let raster = render::raster(
         &loaded.pages[k],
         &loaded.fonts,
         &loaded.images,
+        palette,
         request.scale,
     );
     (raster.width as usize, raster.height as usize, raster.rgba)
@@ -296,7 +299,7 @@ mod tests {
             .ok()
             .unwrap();
         let loaded = Arc::new(loaded);
-        let mut rasters = Rasters::start(Arc::new(|| {}), 2);
+        let mut rasters = Rasters::start(Arc::new(|| {}), 2, Palette::default());
         rasters.begin();
         rasters.ask(&loaded, Slot::Page(0), 1.0);
         rasters.ask(&loaded, Slot::Page(0), 1.0);

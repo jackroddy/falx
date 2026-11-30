@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
+use crate::config::Settings;
 use falx::layout;
 use una::{
     Align, Answer, Choice, Face, Flow, Length, Look, PickFile, PickMode, Picked, Spec, Style, Ui,
@@ -99,10 +100,16 @@ pub struct App {
 }
 
 impl App {
-    /// The window's state. With `stdio`, the source comes from an editor
-    /// on stdin, and `file` is ignored. Without it, an editor can link
-    /// over the socket at `socket`.
-    pub fn new(wake: Wake, file: Option<PathBuf>, stdio: bool, socket: PathBuf) -> App {
+    /// The window's state, with pages drawn in `settings`. With `stdio`,
+    /// the source comes from an editor on stdin, and `file` is ignored.
+    /// Without it, an editor can link over the socket at `socket`.
+    pub fn new(
+        wake: Wake,
+        file: Option<PathBuf>,
+        stdio: bool,
+        socket: PathBuf,
+        settings: Settings,
+    ) -> App {
         let editor = Editor::default();
         let loader = Loader::start(wake.clone(), editor.clone());
         let link = if stdio {
@@ -127,7 +134,7 @@ impl App {
             accepted_from: 1,
             loaded: None,
             error: None,
-            pages: Pages::start(wake.clone()),
+            pages: Pages::start(wake.clone(), settings),
             title: String::new(),
             closing: false,
             sidebar: false,
@@ -490,7 +497,7 @@ impl App {
                                     width: Length::Px(width),
                                     height: Length::Px(height),
                                     look: Look {
-                                        fill: Some([1.0; 4]),
+                                        fill: Some(rgba(self.pages.paper())),
                                         ..Look::default()
                                     },
                                     ..Spec::default()
@@ -558,6 +565,16 @@ impl App {
 fn thumb_width(ui: &Ui) -> i32 {
     let style = Style::small(ui.palette());
     style.px(ui, THUMB)
+}
+
+fn rgba(colour: falx::colour::Colour) -> [f32; 4] {
+    let channel = |c: u8| c as f32 / 255.0;
+    [
+        channel(colour.red),
+        channel(colour.green),
+        channel(colour.blue),
+        1.0,
+    ]
 }
 
 fn modified(file: &Path) -> Option<SystemTime> {

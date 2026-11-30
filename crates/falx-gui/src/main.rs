@@ -3,6 +3,7 @@
 //! editor sends over stdin or a socket.
 
 mod app;
+mod config;
 mod geometry;
 mod link;
 mod load;
@@ -44,7 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::var_os("USER").as_deref(),
         std::process::id(),
     );
-    let mut app = app::App::new(wake, cli.file, cli.stdio, socket);
+    let mut app = app::App::new(wake, cli.file, cli.stdio, socket, config::settings());
     window.run(|ui| app.frame(ui));
     Ok(())
 }

@@ -81,7 +81,7 @@ fn simulate_edits() {
         .collect();
 
     let mut loader = Loader::start(Arc::new(|| {}), Editor::default());
-    let mut rasters = Rasters::start(Arc::new(|| {}), 3);
+    let mut rasters = Rasters::start(Arc::new(|| {}), 3, falx::colour::Palette::default());
     let mut shown: Option<Arc<Loaded>> = None;
     let mut drawn: HashSet<usize> = HashSet::new();
     let (mut loads, mut drawings, mut rastered) = (Vec::new(), Vec::new(), Vec::new());

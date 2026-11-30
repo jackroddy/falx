@@ -11,7 +11,7 @@ mod tests {
     use std::collections::HashMap;
 
     use super::*;
-    use crate::colour::Colour;
+    use crate::colour::{Colour, Palette};
     use crate::fonts::Fonts;
     use crate::image::Image;
     use crate::layout::{self, Kind, Page};
@@ -124,7 +124,7 @@ mod tests {
     #[test]
     fn a_raster_draws_a_pdf_figure_as_a_grey_box() {
         let (pages, fonts, images) = pdf_figure();
-        let r = raster(&pages[0], &fonts, &images, 1.0);
+        let r = raster(&pages[0], &fonts, &images, Palette::default(), 1.0);
         let grey = r
             .rgba
             .chunks(4)
@@ -143,10 +143,10 @@ mod tests {
         assert!(error.contains("gradient.png"), "{error}");
     }
 
-    /// A page with red text, a blue fraction in red text, and black text.
+    /// A page with red text, text in the ink, and a blue fraction.
     fn coloured_page() -> (Vec<Page>, Fonts) {
         let source = "\\documentclass{article}\n\\usepackage{xcolor}\n\\begin{document}\n\
-                      \\textcolor{red}{Red words} black words \
+                      \\textcolor{red}{Red words} inked words \
                       \\textcolor{blue}{$\\frac{a}{b}$}\n\\end{document}\n";
         let document = crate::doc::build(source, "today").unwrap();
         let fonts = Fonts::embedded();
@@ -157,7 +157,7 @@ mod tests {
     #[test]
     fn marks_carry_the_colour_of_their_text_and_math() {
         let (pages, _) = coloured_page();
-        let colour_of = |want: fn(&Kind) -> bool, colour: Colour| {
+        let colour_of = |want: fn(&Kind) -> bool, colour: Option<Colour>| {
             pages[0]
                 .marks
                 .iter()
@@ -165,16 +165,36 @@ mod tests {
         };
         let glyphs = |k: &Kind| matches!(k, Kind::Glyphs { .. });
         let rule = |k: &Kind| matches!(k, Kind::Rule { .. });
-        assert!(colour_of(glyphs, Colour::new(255, 0, 0)));
-        assert!(colour_of(glyphs, Colour::BLACK));
-        assert!(colour_of(glyphs, Colour::new(0, 0, 255)));
-        assert!(colour_of(rule, Colour::new(0, 0, 255)), "the fraction bar");
+        assert!(colour_of(glyphs, Some(Colour::new(255, 0, 0))));
+        assert!(colour_of(glyphs, None));
+        assert!(!colour_of(glyphs, Some(Colour::BLACK)));
+        assert!(colour_of(glyphs, Some(Colour::new(0, 0, 255))));
+        assert!(
+            colour_of(rule, Some(Colour::new(0, 0, 255))),
+            "the fraction bar"
+        );
+    }
+
+    #[test]
+    fn a_raster_fills_the_paper_and_draws_the_ink_of_its_palette() {
+        let (pages, fonts) = coloured_page();
+        let palette = Palette {
+            paper: Colour::new(30, 30, 46),
+            ink: Colour::new(205, 214, 244),
+        };
+        let r = raster(&pages[0], &fonts, &HashMap::new(), palette, 4.0);
+        let count = |want: &[u8]| r.rgba.chunks(4).filter(|p| *p == want).count();
+        assert_eq!(&r.rgba[..4], [30, 30, 46, 255]);
+        assert!(count(&[30, 30, 46, 255]) > r.rgba.len() / 8);
+        assert!(count(&[205, 214, 244, 255]) > 20);
+        assert!(count(&[255, 0, 0, 255]) > 20);
+        assert_eq!(count(&[255, 255, 255, 255]), 0);
     }
 
     #[test]
     fn a_raster_draws_each_mark_in_its_colour() {
         let (pages, fonts) = coloured_page();
-        let r = raster(&pages[0], &fonts, &HashMap::new(), 4.0);
+        let r = raster(&pages[0], &fonts, &HashMap::new(), Palette::default(), 4.0);
         let count = |want: fn(&[u8]) -> bool| r.rgba.chunks(4).filter(|p| want(p)).count();
         assert!(count(|p| p[0] > 200 && p[1] < 60 && p[2] < 60) > 20);
         assert!(count(|p| p[2] > 200 && p[0] < 60 && p[1] < 60) > 20);
@@ -196,7 +216,7 @@ mod tests {
     #[test]
     fn a_raster_has_the_page_size_in_pixels_and_ink() {
         let (pages, fonts, images) = paper();
-        let r = raster(&pages[0], &fonts, &images, 1.5);
+        let r = raster(&pages[0], &fonts, &images, Palette::default(), 1.5);
         assert_eq!(r.width, (pages[0].width * 1.5).ceil() as u32);
         assert_eq!(r.height, (pages[0].height * 1.5).ceil() as u32);
         assert_eq!(r.rgba.len(), (r.width * r.height * 4) as usize);

@@ -1,6 +1,5 @@
 //! Figures: panels set into rows, with the subcaptions under them.
 
-use crate::colour::Colour;
 use crate::doc::{Image as Figure, Inline, Panel, PanelKind, Spacing, VAlign};
 use crate::lang::Error;
 use crate::layout::pages::LINE_SKIP;
@@ -142,7 +141,7 @@ impl Setter<'_> {
             x,
             y: -h,
             source: figure.span.clone(),
-            colour: Colour::BLACK,
+            colour: None,
             kind: Kind::Image {
                 width: w,
                 height: h,

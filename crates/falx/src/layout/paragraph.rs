@@ -354,7 +354,7 @@ fn words_of_citations(inlines: &[Inline]) -> Cow<'_, [Inline]> {
 }
 
 /// The marks of a formula, relative to its start on the baseline.
-pub fn math_marks(set: MathBox, source: Span, colour: Colour) -> Vec<Mark> {
+pub fn math_marks(set: MathBox, source: Span, colour: Option<Colour>) -> Vec<Mark> {
     let mut marks = Vec::with_capacity(1 + set.rules.len());
     marks.push(Mark {
         x: 0.0,

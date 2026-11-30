@@ -5,6 +5,7 @@ use tiny_skia::{
 };
 use ttf_parser::OutlineBuilder;
 
+use crate::colour::Palette;
 use crate::fonts::{Face, Fonts};
 use crate::image::{Format, Image};
 use crate::layout::{Kind, Page};
@@ -30,20 +31,28 @@ impl Raster {
     }
 }
 
-/// The page drawn on white, `scale` pixels to the point. A mark whose
+/// The page drawn in `palette`, `scale` pixels to the point. A mark whose
 /// image is not in `images` or cannot be decoded is left out, and a PDF
 /// image is a grey box.
-pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale: f32) -> Raster {
+pub fn raster(
+    page: &Page,
+    fonts: &Fonts,
+    images: &HashMap<String, Image>,
+    palette: Palette,
+    scale: f32,
+) -> Raster {
     let width = (page.width * scale).ceil().max(1.0) as u32;
     let height = (page.height * scale).ceil().max(1.0) as u32;
     let mut pixmap = Pixmap::new(width, height).expect("a pixmap of nonzero size");
-    pixmap.fill(Color::WHITE);
+    let paper = palette.paper;
+    pixmap.fill(Color::from_rgba8(paper.red, paper.green, paper.blue, 255));
 
     let mut images_of_glyphs: HashMap<GlyphKey, Option<GlyphImage>> = HashMap::new();
     for mark in &page.marks {
         let (x, y) = (mark.x, mark.y);
+        let colour = mark.colour.unwrap_or(palette.ink);
         let mut paint = Paint::default();
-        paint.set_color_rgba8(mark.colour.red, mark.colour.green, mark.colour.blue, 255);
+        paint.set_color_rgba8(colour.red, colour.green, colour.blue, 255);
         paint.anti_alias = true;
         match &mark.kind {
             Kind::Glyphs { glyphs, .. } => {
@@ -56,7 +65,7 @@ pub fn raster(page: &Page, fonts: &Fonts, images: &HashMap<String, Image>, scale
                         size: (g.size * scale * 64.0).round() as u32,
                         fx: ((gx - gx.floor()) * STEPS).floor() as u8,
                         fy: ((gy - gy.floor()) * STEPS).floor() as u8,
-                        colour: [mark.colour.red, mark.colour.green, mark.colour.blue],
+                        colour: [colour.red, colour.green, colour.blue],
                     };
                     let image = images_of_glyphs
                         .entry(key)

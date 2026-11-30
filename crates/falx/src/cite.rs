@@ -4,7 +4,6 @@
 use std::collections::HashMap;
 
 use crate::bib::{self, Entry};
-use crate::colour::Colour;
 use crate::doc::{
     BibFile, BibStyle, Bibitem, Block, Citation, CiteKind, Document, Inline, Style, for_each_cite,
 };
@@ -344,14 +343,14 @@ const ITALIC: Style = Style {
     bold: false,
     italic: true,
     mono: false,
-    colour: Colour::BLACK,
+    colour: None,
 };
 
 const MONO: Style = Style {
     bold: false,
     italic: false,
     mono: true,
-    colour: Colour::BLACK,
+    colour: None,
 };
 
 /// The entry as the reference list sets it: the authors, the title,

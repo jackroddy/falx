@@ -67,7 +67,7 @@ struct Drawing<'a> {
 impl<'a> Drawing<'a> {
     fn mark(&mut self, surface: &mut Surface, mark: &'a Mark) -> Result<(), String> {
         let (x, y) = (&mark.x, &mark.y);
-        surface.set_fill(Some(fill(mark.colour)));
+        surface.set_fill(Some(fill(mark.colour.unwrap_or(Colour::BLACK))));
         surface.set_stroke(None);
         match &mark.kind {
             Kind::Glyphs { glyphs, text } => {

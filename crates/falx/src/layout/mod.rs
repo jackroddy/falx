@@ -57,8 +57,9 @@ pub struct Mark {
     /// The bytes of the source this mark sets. Marks that falx adds,
     /// such as page numbers, have an empty span.
     pub source: Span,
-    /// The colour of the glyphs or the rule. An image ignores it.
-    pub colour: Colour,
+    /// The colour of the glyphs or the rule, or `None` for the ink.
+    /// An image ignores it.
+    pub colour: Option<Colour>,
     pub kind: Kind,
 }
 
@@ -85,7 +86,7 @@ impl Mark {
             x,
             y,
             source,
-            colour: Colour::BLACK,
+            colour: None,
             kind: Kind::Glyphs { glyphs, text },
         }
     }
@@ -397,11 +398,10 @@ impl Setter<'_> {
                 })?;
                 let (height, depth) = (set.height, set.depth);
                 let x = left + (width - set.width) / 2.0;
-                let mut marks: Vec<Mark> =
-                    paragraph::math_marks(set, formula.span(), Colour::BLACK)
-                        .into_iter()
-                        .map(|m| m.shifted(x, 0.0))
-                        .collect();
+                let mut marks: Vec<Mark> = paragraph::math_marks(set, formula.span(), None)
+                    .into_iter()
+                    .map(|m| m.shifted(x, 0.0))
+                    .collect();
                 if let Some(number) = number {
                     marks.push(self.equation_number(number, left + width, 0.0, size));
                 }
@@ -418,7 +418,7 @@ impl Setter<'_> {
                 )?;
                 let (height, depth) = (set.math.height, set.math.depth);
                 let source = rows[0].formula.start..rows[rows.len() - 1].formula.span().end;
-                let mut marks: Vec<Mark> = paragraph::math_marks(set.math, source, Colour::BLACK)
+                let mut marks: Vec<Mark> = paragraph::math_marks(set.math, source, None)
                     .into_iter()
                     .map(|m| m.shifted(left, 0.0))
                     .collect();

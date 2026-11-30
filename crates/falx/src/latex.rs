@@ -535,7 +535,7 @@ impl<'d> Writer<'d> {
             let mut end = at + 1;
             for (i, inline) in inlines.iter().enumerate().skip(at + 1) {
                 match colour_of(inline) {
-                    Some(other) if other != colour => break,
+                    Some(other) if other != Some(colour) => break,
                     Some(_) => end = i + 1,
                     None => {}
                 }
@@ -697,7 +697,7 @@ impl<'d> Writer<'d> {
 }
 
 /// The colour of an inline that has one: text, a reference or a formula.
-fn colour_of(inline: &Inline) -> Option<Colour> {
+fn colour_of(inline: &Inline) -> Option<Option<Colour>> {
     match inline {
         Inline::Text(_, style, _) => Some(style.colour),
         Inline::Ref(r) => Some(r.style.colour),
@@ -707,9 +707,9 @@ fn colour_of(inline: &Inline) -> Option<Colour> {
     }
 }
 
-/// The colour of an inline when it is not black.
+/// The colour the source sets on an inline.
 fn tint(inline: &Inline) -> Option<Colour> {
-    colour_of(inline).filter(|c| *c != Colour::BLACK)
+    colour_of(inline).flatten()
 }
 
 /// The name a colour takes in the LaTeX: its xcolor name, or one that
@@ -1380,7 +1380,7 @@ mod tests {
         let red = pages[0]
             .marks
             .iter()
-            .filter(|m| m.colour == Colour::new(255, 0, 0))
+            .filter(|m| m.colour == Some(Colour::new(255, 0, 0)))
             .count();
         // "[1]", " and ", "[2]" each set glyphs; the other text is black
         assert!(red >= 2, "{red} red marks");
@@ -1527,7 +1527,9 @@ mod tests {
             "{tex}"
         );
         assert!(tex.contains("\\textcolor{red}{g} \\textcolor{blue}{h} \\textcolor{red}{i}\n"));
-        assert!(tex.contains("\\textcolor{falxFF8040}{j $x$ \\ref{s}} \\textcolor{white}{k} l\n"));
+        assert!(tex.contains(
+            "\\textcolor{falxFF8040}{j $x$ \\ref{s}} \\textcolor{white}{k} \\textcolor{black}{l}\n"
+        ));
         assert!(tex.contains("\\definecolor{falxFF8040}{HTML}{FF8040}\n"));
         assert_eq!(tex.matches("\\definecolor").count(), 1);
         assert_eq!(tex.matches("\\usepackage{xcolor").count(), 1);
@@ -1578,7 +1580,7 @@ mod tests {
         };
         document.blocks.push(Block::Paragraph {
             indent: true,
-            inlines: vec![text(Colour::new(255, 0, 0)), text(Colour::BLACK)],
+            inlines: vec![text(Some(Colour::new(255, 0, 0))), text(None)],
         });
         let tex = write(&document);
         assert!(tex.contains("\\usepackage{xcolor}\n\n\\begin{document}"));

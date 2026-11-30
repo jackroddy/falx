@@ -367,7 +367,7 @@ mod tests {
             x: 0.0,
             y: 0.0,
             source: 0..0,
-            colour: Default::default(),
+            colour: None,
             kind: Kind::Rule {
                 width: 1.0,
                 height: 1.0,

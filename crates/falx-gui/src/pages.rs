@@ -5,9 +5,11 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::time::Instant;
 
+use falx::colour::Colour;
 use falx::layout::{self, Page};
 use una::{Buffer, Format, Image, Span, Style, Surface, Ui};
 
+use crate::config::Settings;
 use crate::geometry::{Point, Rect};
 use crate::load::Loaded;
 use crate::rasters::{Rasters, Slot, scale_is_stale};
@@ -46,8 +48,6 @@ const REACH_ACROSS: f32 = 0.5;
 /// Lines of the chrome font that one wheel notch scrolls.
 const NOTCH: f32 = 3.0;
 
-const GREY: [u8; 4] = [0x60, 0x60, 0x60, 0xff];
-
 /// The rectangle over the source under the editor's cursor, premultiplied.
 const CURSOR: [u8; 4] = [0x60, 0x48, 0x00, 0x60];
 
@@ -61,6 +61,8 @@ pub enum Zoom {
 
 pub struct Pages {
     rasters: Rasters,
+    paper: Colour,
+    background: Colour,
 
     /// One slot for each page: the page drawn near the view, and `None`
     /// for a page too far from it to keep.
@@ -134,9 +136,11 @@ struct Laid {
 }
 
 impl Pages {
-    pub fn start(wake: Wake) -> Pages {
+    pub fn start(wake: Wake, settings: Settings) -> Pages {
         Pages {
-            rasters: Rasters::start(wake, RASTER_THREADS),
+            rasters: Rasters::start(wake, RASTER_THREADS, settings.palette),
+            paper: settings.palette.paper,
+            background: settings.background,
             drawn: Vec::new(),
             thumbs: Vec::new(),
             zoom: None,
@@ -235,6 +239,11 @@ impl Pages {
     }
 
     /// The thumbnail of page `k`, once drawn.
+    /// The colour of a page before it is drawn.
+    pub fn paper(&self) -> Colour {
+        self.paper
+    }
+
     pub fn thumb(&self, k: usize) -> Option<&Image> {
         self.thumbs.get(k)?.as_ref().map(|t| &t.image)
     }
@@ -482,7 +491,7 @@ impl Pages {
         }
     }
 
-    /// The pixels of `area` of the column at `zoom`: grey, with the pages
+    /// The pixels of `area` of the column at `zoom`: the background, with the pages
     /// on it and the cursor's rectangle over them.
     fn lay(
         &self,
@@ -496,8 +505,9 @@ impl Pages {
         let (width, height) = (area.width as usize, area.height as usize);
         let mut buffer = Buffer::new(width as u32, height as u32, Format::Rgba);
         let pixels = buffer.pixels();
+        let background = opaque(self.background);
         for pixel in pixels.as_chunks_mut::<4>().0 {
-            pixel.copy_from_slice(&GREY);
+            pixel.copy_from_slice(&background);
         }
         let column = column_width(widest, zoom, self.view.rect.width);
         let origin = |k: usize| {
@@ -512,7 +522,7 @@ impl Pages {
                 (pages[k].height * zoom).ceil().max(1.0),
             );
             let raster = self.drawn.get(k).and_then(Option::as_ref);
-            blit(pixels, width, height, page, raster);
+            blit(pixels, width, height, page, raster, self.paper);
         }
         if let Some((k, rect)) = highlight
             && k < pages.len()
@@ -538,16 +548,31 @@ fn clipped(rect: Rect, width: usize, height: usize) -> (Range<usize>, Range<usiz
     )
 }
 
+fn opaque(colour: Colour) -> [u8; 4] {
+    [colour.red, colour.green, colour.blue, 0xff]
+}
+
 /// Draw a page whose screen rectangle is `page` into `pixels`, a pane
-/// `width` pixels wide, by the nearest pixel of `raster`, or white while
-/// it has none.
-fn blit(pixels: &mut [u8], width: usize, height: usize, page: Rect, raster: Option<&Raster>) {
+/// `width` pixels wide, by the nearest pixel of `raster`, or in `paper`
+/// while it has none.
+fn blit(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    page: Rect,
+    raster: Option<&Raster>,
+    paper: Colour,
+) {
     let (columns, rows) = clipped(page, width, height);
     let left = page.min.x.round() as isize;
     let top = page.min.y.round() as isize;
     let Some(raster) = raster else {
+        let paper = opaque(paper);
         for y in rows {
-            pixels[(y * width + columns.start) * 4..(y * width + columns.end) * 4].fill(0xff);
+            let row = &mut pixels[(y * width + columns.start) * 4..(y * width + columns.end) * 4];
+            for pixel in row.as_chunks_mut::<4>().0 {
+                pixel.copy_from_slice(&paper);
+            }
         }
         return;
     };
@@ -963,7 +988,13 @@ mod tests {
         for width in [97, 120, 150, 151] {
             let page = &loaded.pages[0];
             let scale = thumb_scale(width, page);
-            let raster = falx::render::raster(page, &loaded.fonts, &loaded.images, scale);
+            let raster = falx::render::raster(
+                page,
+                &loaded.fonts,
+                &loaded.images,
+                falx::colour::Palette::default(),
+                scale,
+            );
             let drawn = (raster.width as i32, raster.height as i32);
             assert_eq!(thumb_size(width, page), drawn);
             assert!((width..=width + 1).contains(&drawn.0));
@@ -990,7 +1021,7 @@ mod tests {
         };
         let mut pixels = vec![0; 3 * 2 * 4];
         let page = Rect::new(Point::new(-1.0, 0.0), 4.0, 2.0);
-        blit(&mut pixels, 3, 2, page, Some(&raster));
+        blit(&mut pixels, 3, 2, page, Some(&raster), Colour::WHITE);
         let row: Vec<u8> = [[255, 0, 0, 255], [0, 0, 255, 255], [0, 0, 255, 255]].concat();
         assert_eq!(pixels, [row.clone(), row].concat());
     }
@@ -1007,7 +1038,7 @@ mod tests {
         };
         let mut pixels = vec![0; 5 * 3 * 4];
         let page = Rect::new(Point::new(1.4, 0.6), 3.0, 2.0);
-        blit(&mut pixels, 5, 3, page, Some(&raster));
+        blit(&mut pixels, 5, 3, page, Some(&raster), Colour::WHITE);
         for y in 0..2 {
             let at = ((y + 1) * 5 + 1) * 4;
             assert_eq!(&pixels[at..at + 12], &rgba[y * 12..y * 12 + 12]);
@@ -1015,7 +1046,7 @@ mod tests {
     }
 
     #[test]
-    fn a_page_without_a_raster_is_white() {
+    fn a_page_without_a_raster_is_its_paper() {
         let mut pixels = vec![0; 2 * 2 * 4];
         blit(
             &mut pixels,
@@ -1023,8 +1054,9 @@ mod tests {
             2,
             Rect::new(Point::new(1.0, 1.0), 5.0, 5.0),
             None,
+            Colour::new(1, 2, 3),
         );
         assert_eq!(&pixels[..12], &[0; 12]);
-        assert_eq!(&pixels[12..], &[255; 4]);
+        assert_eq!(&pixels[12..], &[1, 2, 3, 255]);
     }
 }

@@ -7,6 +7,18 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ## [Unreleased]
 
+### Added
+
+- The viewer draws pages in the palette of `config.toml`. It reads the
+  file from `$XDG_CONFIG_HOME/falx/`, or from `~/.config/falx/` when
+  that variable is unset or empty. The `[palette]` table takes `paper`
+  and `ink` as colours such as `"#1e1e2e"`, and `background` for the
+  pane behind the pages. A key left out keeps its default of white
+  paper, black ink or a grey background. Text the document colours
+  keeps its colour, black included. The viewer reads the file once, at
+  startup. It reports a file it cannot read or parse on stderr, then
+  draws in the default palette.
+
 ## [0.2.1] - 2026-11-28
 
 ### Added

@@ -11,6 +11,22 @@ pub struct Colour {
     pub blue: u8,
 }
 
+/// The colours a page is drawn in where the document sets none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Palette {
+    pub paper: Colour,
+    pub ink: Colour,
+}
+
+impl Default for Palette {
+    fn default() -> Palette {
+        Palette {
+            paper: Colour::WHITE,
+            ink: Colour::BLACK,
+        }
+    }
+}
+
 /// The colours xcolor defines without options, as red, green and blue
 /// between 0 and 1.
 const BASE: &[(&str, [f32; 3])] = &[

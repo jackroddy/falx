@@ -482,6 +482,7 @@ dependencies = [
  "falx",
  "serde",
  "serde_json",
+ "toml",
  "una",
 ]
 

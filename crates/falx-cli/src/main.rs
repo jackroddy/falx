@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::{Context, anyhow, bail};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
+use falx::colour::Palette;
 use falx::doc::Document;
 use falx::fonts::Fonts;
 use falx::image::Image;
@@ -229,7 +230,7 @@ fn render_file(args: RenderArgs) -> anyhow::Result<()> {
             let stem = out.file_stem().unwrap_or_default().to_string_lossy();
             for (k, page) in pages.iter().enumerate() {
                 let path = out.with_file_name(format!("{stem}-{}.png", k + 1));
-                let bytes = render::raster(page, &fonts, &images, args.scale)
+                let bytes = render::raster(page, &fonts, &images, Palette::default(), args.scale)
                     .encode_png()
                     .map_err(|e| anyhow!(e))?;
                 fs::write(&path, bytes).with_context(|| format!("writing {}", path.display()))?;

@@ -13,11 +13,20 @@
   "lease_expires": null,
   "defer_until": null,
   "created_at": "2026-11-30T00:50:49.936278392Z",
-  "updated_at": "2026-11-30T00:50:49.936278392Z",
+  "updated_at": "2026-11-30T00:56:36.083639558Z",
   "closed_at": null,
   "close_reason": null,
   "resolution": null,
-  "notes": [],
+  "notes": [
+    {
+      "id": "b74a024e",
+      "at": "2026-11-30T00:56:36.083638839Z",
+      "author": "Jack Roddy/da8619f3",
+      "text": "Syntax decided by Jack on 2026-11-29.\n\n- A constant is defined on its own line before the body, as `const name = value`. The value is the rest of the line with spaces trimmed from both ends. A value that spans lines waits for a later form.\n- A use is written `\\name`.\n- Today's LaTeX-inspired reader accepts `const` lines among the preamble commands. Constants do not wait for `falx-b1567c`. The LaTeX writer writes each one as `\\newcommand{\\name}{value}`, so its output stays LaTeX.\n- A use keeps the space after it, so `the \\tool works` keeps its space. This differs from every other command, since `lang` drops the spaces after a command name. The LaTeX writer writes `\\tool{}` where a space follows a use. The reader takes `\\tool{}` as a use followed by an empty group, so that output reads back as the same document.\n\nStill open from the syntax side: a name is letters only, since the writer has to produce `\\newcommand{\\name}`. A name that is already a falx command, such as `\\text` in math, is the name-clash question further down.",
+      "commit": "8f2f8ac",
+      "branch": "dev"
+    }
+  ],
   "stamps": {
     "created": {
       "commit": "8f2f8ac",

@@ -65,6 +65,7 @@ pub fn resolve(document: &mut Document, bibs: &HashMap<String, String>) -> Resul
     }
     for entry in &cited {
         let file = sources[entry.key.as_str()];
+        check_crossref(entry, file, &bibs[&file.name])?;
         check_printed(entry, file, &bibs[&file.name])?;
     }
     if style.sorted() {
@@ -163,6 +164,28 @@ const PRINTED: &[&str] = &[
     "isbn",
     "issn",
 ];
+
+/// Refuse a `crossref` field in `entry`. `text` is the file the entry
+/// is from.
+fn check_crossref(entry: &Entry, file: &BibFile, text: &str) -> Result<(), Error> {
+    let Some(field) = entry.fields.iter().find(|f| f.name == "crossref") else {
+        return Ok(());
+    };
+    // the styles print an entry with a crossref in another form, so
+    // printing it as if it stood alone would differ without a word
+    let at = field.offset(0);
+    let error = lang::Error::new(
+        format!(
+            "falx does not read `crossref` yet, which the cited entry `{}` uses",
+            entry.key
+        ),
+        at..at,
+    );
+    Err(Error::new(
+        format!("{}.bib:{}", file.name, error.display(text)),
+        file.span.clone(),
+    ))
+}
 
 /// Check each typed character of the [`PRINTED`] fields of `entry`.
 /// `text` is the file the entry is from.
@@ -809,6 +832,19 @@ mod tests {
         let missing = HashMap::from([("refs".to_string(), String::new())]);
         let error = resolve(&mut document, &missing).expect_err("an error");
         assert_eq!(error.display(source), "3:1: no text for `more.bib`");
+    }
+
+    #[test]
+    fn a_cited_entry_with_a_crossref_is_an_error_at_the_field() {
+        let bib = "@inproceedings{a,\n  title = {T},\n  crossref = {conf}}\n\
+                   @proceedings{conf, title = {C}, year = 2020}\n";
+        assert_eq!(
+            cite_from("plain", bib, "a").unwrap_err(),
+            "4:1: refs.bib:3:15: falx does not read `crossref` yet, which the cited entry `a` uses"
+        );
+        // only a cited entry is refused
+        let bib = format!("{bib}@misc{{b, title = {{B}}}}\n");
+        assert!(cite_from("plain", &bib, "b").is_ok());
     }
 
     fn cite_from(style: &str, bib: &str, keys: &str) -> Result<Document, String> {

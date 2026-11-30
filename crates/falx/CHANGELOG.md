@@ -43,6 +43,13 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 - `math::layout` and `math::layout_rows` take the table of constants.
   `math::Error` has a `constant` field for an error inside a value.
 
+### Fixed
+
+- A cited entry with a `crossref` field is an error at the field's
+  line and column in its `.bib` file. falx used to ignore the field
+  and print the entry as if it stood alone, where bibtex prints it in
+  another form.
+
 ## [0.3.0] - 2026-11-28
 
 ### Added

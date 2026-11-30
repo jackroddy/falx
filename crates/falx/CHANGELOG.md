@@ -49,6 +49,9 @@ and this crate adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
   line and column in its `.bib` file. falx used to ignore the field
   and print the entry as if it stood alone, where bibtex prints it in
   another form.
+- The LaTeX writer loads `graphicx` in every document. Its driver sets
+  the PDF page to the paper size, so pdflatex no longer sets a letter
+  document without a figure on an A4 page.
 
 ## [0.3.0] - 2026-11-28
 

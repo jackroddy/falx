@@ -45,7 +45,10 @@ impl<'d> Writer<'d> {
     fn new(document: &'d Document) -> Writer<'d> {
         Writer {
             document,
-            packages: RefCell::new(BTreeSet::new()),
+            // graphicx loads the driver that sets the PDF page to
+            // the paper size, so every document loads it; without it
+            // pdflatex sets a letter document on an A4 page
+            packages: RefCell::new(BTreeSet::from(["graphicx"])),
             colours: RefCell::new(BTreeSet::new()),
             greek: RefCell::new(BTreeMap::new()),
         }
@@ -1454,7 +1457,8 @@ mod tests {
     fn packages_are_loaded_only_when_needed() {
         let source = "\\documentclass{article}\n\\begin{document}\nText.\n\\end{document}\n";
         let tex = write(&build(source));
-        assert!(!tex.contains("\\usepackage"));
+        assert_eq!(tex.matches("\\usepackage").count(), 1);
+        assert!(tex.contains("\\usepackage{graphicx}\n"));
 
         let mut document = build(source);
         let mono = Style {
@@ -1475,7 +1479,7 @@ mod tests {
             ],
         });
         let tex = write(&document);
-        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{url}\n"));
+        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{graphicx}\n\\usepackage{url}\n"));
     }
 
     #[test]
@@ -1483,7 +1487,7 @@ mod tests {
         let source = "\\documentclass{article}\n\\usepackage{hyperref,amssymb}\n\\begin{document}\n\
                       \\url{https://example.org}\n\\end{document}\n";
         let tex = write(&build(source));
-        assert_eq!(tex.matches("\\usepackage").count(), 1);
+        assert_eq!(tex.matches("\\usepackage").count(), 2);
         assert!(tex.contains("\\usepackage{url}\n"));
     }
 
@@ -1492,14 +1496,18 @@ mod tests {
         let source = "\\documentclass{article}\n\\usepackage{amsmath,amssymb}\n\\begin{document}\n\
                       $\\mathbb{R} \\\\ x$\n\\[\\begin{cases} a \\end{cases}\\]\n\\end{document}\n";
         let tex = write(&build(source));
-        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{amssymb}\n\n"));
+        assert!(
+            tex.contains(
+                "\\usepackage{amsmath}\n\\usepackage{amssymb}\n\\usepackage{graphicx}\n\n"
+            )
+        );
         let source = "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n\
                       $\\text{a} \\begin{array}{c} b \\end{array}$\n\\end{document}\n";
         let tex = write(&build(source));
-        assert!(tex.contains("\\usepackage{amsmath}\n\n"));
+        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{graphicx}\n\n"));
         let source = "\\documentclass{article}\n\\begin{document}\n\
                       $\\begin{array}{c} b \\end{array}$\n\\end{document}\n";
-        assert!(!write(&build(source)).contains("\\usepackage"));
+        assert_eq!(write(&build(source)).matches("\\usepackage").count(), 1);
     }
 
     #[test]
@@ -1720,7 +1728,9 @@ mod tests {
              $\\text{a} \\textrm{b} \\textbf{c} \\textit{d} \\texttt{e\\_f} \\operatorname{tr}$ \
              $a \\bmod b \\pmod{c} \\mod d \\, \\; \\: \\! \\quad x$",
         );
-        assert!(tex.contains("\\usepackage{amsmath}\n\\usepackage{upgreek}\n"));
+        assert!(
+            tex.contains("\\usepackage{amsmath}\n\\usepackage{graphicx}\n\\usepackage{upgreek}\n")
+        );
         assert!(!tex.contains("xcolor"));
         assert!(tex.contains("\\mathtt{GLY}_{\\mathsf{ab}}"));
     }
@@ -1775,6 +1785,6 @@ mod tests {
         assert!(tex.contains("\\usepackage{url}\n"));
         assert!(tex.contains("\\DeclareUnicodeCharacter{03B1}"));
         let unused = round_trip(&build("const R = \\mathbb{R}\nText.\n"));
-        assert!(!unused.contains("\\usepackage"));
+        assert_eq!(unused.matches("\\usepackage").count(), 1);
     }
 }

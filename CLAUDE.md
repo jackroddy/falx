@@ -11,11 +11,24 @@ Work and facts live in foam, not here. `foam ready` lists what is open, and
 
 ## The language
 
-A falx document is a `doc::Document`. falx typesets a `Document`. falx reads
-each syntax it knows into a `Document` and writes a `Document` back out in
-it. Today that is a LaTeX inspired syntax. falx's own syntax is
-still to be designed. Two sources are the same document when the
-`Document`s they build pass `Document::same_as`.
+falx has two syntaxes and one document. falx reads either syntax into a
+`doc::Document` and writes a `Document` out in either.
+
+```text
+falx syntax <--> Document <--> LaTeX syntax
+                    |
+                    v
+                  render
+```
+
+A user can take a source from either syntax to the other at any time.
+falx accepts only the LaTeX that has a meaning in `Document`. falx syntax
+began as a subset of LaTeX because that was convenient. It moves away from
+LaTeX one design decision at a time. Each decision changes falx syntax and
+leaves LaTeX syntax as it is.
+
+Two sources are the same document when the `Document`s they build pass
+`Document::same_as`.
 
 The core rule is that the LaTeX writer's output compiles with `pdflatex`. The
 writer is the only code that reads which LaTeX package a command needs. The
@@ -52,9 +65,8 @@ paragraph, a caption, `\text` inside math, and the rest.
 In math, falx accepts typed Unicode that it has a command for, such as Greek
 letters. The LaTeX writer writes each one as its command.
 
-LaTeX is never installed on Jack's machine. Anything that runs `pdflatex`,
-such as a check of the examples, runs it in a container under rootless
-Podman.
+Never install LaTeX on the host. Anything that runs `pdflatex`, such as a
+check of the examples, runs it in a container under rootless Podman.
 
 ## Layers
 
@@ -108,8 +120,8 @@ takes no room from them.
 
 ## Branches
 
-All working changes go on `dev`. Do not open a feature branch unless Jack asks
-for one.
+All working changes go on `dev`. Do not open a feature branch unless the user
+asks for one.
 
 `main` carries releases and nothing else.
 
